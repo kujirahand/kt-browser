@@ -178,6 +178,7 @@ func looksLikeCredentials(s string) bool {
 	// Track the end and punctuation of each host candidate in one reverse pass.
 	nextEnd, nextSpecial := len(s), len(s)
 	hostMatch := make([]bool, len(s))
+	lastHostAt := -1
 	for i := len(s) - 1; i >= 0; i-- {
 		r, _ := utf8.DecodeRuneInString(s[i:])
 		if s[i] == '/' || s[i] == '?' || s[i] == '#' || unicode.IsSpace(r) {
@@ -188,11 +189,14 @@ func looksLikeCredentials(s string) bool {
 			nextSpecial = i
 		}
 		if s[i] == '@' {
+			if i+1 < nextEnd && lastHostAt < 0 {
+				lastHostAt = i
+			}
 			hostMatch[i] = nextSpecial < nextEnd || strings.EqualFold(s[i+1:nextEnd], "localhost")
 		}
 	}
 	tokenStart := 0
-	hasSlashAt, allDigits := false, true
+	hasSlashAt, allDigits, hasDot := false, true, false
 	slashAfterColon := false
 	for i, r := range s {
 		if r == '@' && prefixOK && i > colon {
@@ -201,6 +205,9 @@ func looksLikeCredentials(s string) bool {
 			if hostMatch[i] || (i+1 < len(s) && !unicode.IsSpace(next)) || !unicode.IsSpace(prev) || slashAfterColon {
 				return true
 			}
+		}
+		if r == ':' && hasDot && i < lastHostAt {
+			return true
 		}
 		if r == ':' && !strings.HasPrefix(s[i+1:], "//") && i < lastAt && i > tokenStart && !hasSlashAt && !allDigits {
 			next, _ := utf8.DecodeRuneInString(s[i+1:])
@@ -215,7 +222,11 @@ func looksLikeCredentials(s string) bool {
 			tokenStart = i + utf8.RuneLen(r)
 			hasSlashAt = false
 			allDigits = true
+			hasDot = false
 		} else {
+			if r == '.' {
+				hasDot = true
+			}
 			if r == '/' || r == '@' {
 				hasSlashAt = true
 			}

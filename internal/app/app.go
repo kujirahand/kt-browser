@@ -1026,7 +1026,9 @@ func (a *App) drawBottomBar(y, w int) {
 		}
 		x0 := x
 		x = a.drawText(x, y, w, label, style)
-		a.addHit(y, x0, x, b.fn)
+		if b.enabled {
+			a.addHit(y, x0, x, b.fn)
+		}
 	}
 
 	x = a.drawText(x, y, w, " ", styleBar)

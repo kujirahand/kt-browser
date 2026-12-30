@@ -826,3 +826,46 @@ func TestNarrowWideTextIsVisible(t *testing.T) {
 		})
 	}
 }
+
+func TestDisabledBottomButtonsPreserveURLInput(t *testing.T) {
+	a, screen := newTestApp(t, 110, 24)
+	a.enterURLMode()
+	for _, r := range "example" {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+	}
+	a.draw()
+	for _, x := range []int{0, core.DisplayWidth("[●] 再読込  "), core.DisplayWidth("[●] 再読込  [←] 戻る  ")} {
+		a.handleMouse(tcell.NewEventMouse(x, 23, tcell.Button1, 0))
+		a.handleMouse(tcell.NewEventMouse(x, 23, tcell.ButtonNone, 0))
+		if a.mode != modeURL || string(a.input) != "example" {
+			t.Fatalf("click at %d: mode = %v, input = %q", x, a.mode, string(a.input))
+		}
+		a.draw()
+		if got := rowText(screen, 1, 110); !strings.HasPrefix(got, "URL> example") {
+			t.Fatalf("input row after click at %d: %q", x, got)
+		}
+	}
+}
+
+func TestWrappedLinkLabelNavigates(t *testing.T) {
+	var mu sync.Mutex
+	var requests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests = append(requests, r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<p>%s<a href="/next">link</a></p>`, strings.Repeat("a", 78))
+	}))
+	defer srv.Close()
+	a, _ := newTestApp(t, 80, 24)
+	a.open(srv.URL + "/page")
+	a.draw()
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '0', 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(requests, []string{"/page", "/next"}) {
+		t.Fatalf("requests = %v, want [/page /next]", requests)
+	}
+}
