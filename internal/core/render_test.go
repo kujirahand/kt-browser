@@ -607,13 +607,13 @@ func TestRenderCellLimit(t *testing.T) {
 
 	// 深い字下げで折り返す段落も、字下げを含めた合計が MaxCells で打ち切られる
 	const levels = 200 // 字下げ 400 桁
-	src = strings.Repeat("<ul><li>", levels) + strings.Repeat("a ", 10000) + strings.Repeat("</li></ul>", levels) + "<p>after</p>"
-	page = renderString(t, src, nil, false, 1)
+	src = strings.Repeat("<ul><li>", levels) + strings.Repeat("a ", 30000) + strings.Repeat("</li></ul>", levels) + "<p>after</p>"
+	page = renderString(t, src, nil, false, 80)
 	if total := totalWidth(page); total > MaxCells {
 		t.Errorf("字下げ: total width = %d, want <= %d", total, MaxCells)
 	}
-	if len(page.Lines) == 0 || len(page.Lines) >= 10000 {
-		t.Errorf("字下げ: len(Lines) = %d, want 1..9999", len(page.Lines))
+	if len(page.Lines) == 0 || len(page.Lines) >= 30000 {
+		t.Errorf("字下げ: len(Lines) = %d, want 1..29999", len(page.Lines))
 	}
 	if strings.Contains(strings.Join(lineTexts(page), "\n"), "after") {
 		t.Errorf("字下げ: 予算に達した後も出力が続いた")
@@ -1311,5 +1311,44 @@ func TestInvalidNavigationURL(t *testing.T) {
 	got, ok := DocumentBase([]byte(`<base href="https://example.com:/">`), "https://example.com/start")
 	if !ok || got != "https://example.com/start" {
 		t.Fatalf("DocumentBase = %q, %v", got, ok)
+	}
+}
+
+func TestRenderDeepBaseBeforeShallowBase(t *testing.T) {
+	src := strings.Repeat("<div>", maxDepth-3) + `<base href="/first/">` + strings.Repeat("</div>", maxDepth-3) + `<base href="/later/"><a href="next">Next</a>`
+	page := renderString(t, src, mustParseURL(t, "https://example.com/page"), false, 80)
+	if len(page.Links) != 1 || page.Links[0].URL != "https://example.com/first/next" {
+		t.Fatalf("links = %+v", page.Links)
+	}
+}
+
+func TestRenderNarrowPrefixes(t *testing.T) {
+	for _, src := range []string{`<h6>Title</h6>`, strings.Repeat("<ul><li>", 8) + "Title" + strings.Repeat("</li></ul>", 8)} {
+		page := renderString(t, src, nil, false, 6)
+		var text strings.Builder
+		for _, line := range page.Lines {
+			if DisplayWidth(line.Text) > 6 {
+				t.Errorf("line too wide: %q", line.Text)
+			}
+			text.WriteString(strings.TrimSpace(line.Text))
+		}
+		if !strings.Contains(text.String(), "Title") {
+			t.Errorf("body missing from %q", lineTexts(page))
+		}
+	}
+}
+
+func TestDocumentBaseBeyondDepthLimit(t *testing.T) {
+	doc := &html.Node{Type: html.DocumentNode}
+	parent := doc
+	for i := 0; i <= maxDepth; i++ {
+		child := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
+		parent.AppendChild(child)
+		parent = child
+	}
+	parent.AppendChild(&html.Node{Type: html.ElementNode, Data: "base", DataAtom: atom.Base, Attr: []html.Attribute{{Key: "href", Val: "/first/"}}})
+	doc.AppendChild(&html.Node{Type: html.ElementNode, Data: "base", DataAtom: atom.Base, Attr: []html.Attribute{{Key: "href", Val: "/later/"}}})
+	if got := documentBase(doc, mustParseURL(t, "https://example.com/page")).String(); got != "https://example.com/first/" {
+		t.Fatalf("base = %q", got)
 	}
 }

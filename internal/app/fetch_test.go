@@ -788,6 +788,7 @@ func TestFetchMetaRefreshDocumentBase(t *testing.T) {
 	for _, tc := range []struct{ name, start, page, base, want string }{
 		{"malformed", "/page", "/page", `<nav><aside></nav><base href="/assets/">`, "/assets/next"},
 		{"header", "/page", "/page", `<header><base href="/assets/"></header>`, "/assets/next"},
+		{"deep first base", "/page", "/page", strings.Repeat("<div>", 509) + `<base href="/first/">` + strings.Repeat("</div>", 509) + `<base href="/later/">`, "/first/next"},
 		{"absolute", "/page", "/page", "absolute", "/assets/next"},
 		{"uppercase", "/page", "/page", `<BASE href="/assets/">`, "/assets/next"},
 		{"redirect", "/start", "/dir/page", `<base href="../assets/">`, "/assets/next"},

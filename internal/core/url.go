@@ -181,7 +181,8 @@ func looksLikeCredentials(s string) bool {
 		if end := strings.IndexFunc(host, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("/?#", r) }); end >= 0 {
 			host = host[:end]
 		}
-		if strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost") {
+		if strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost") ||
+			(host != "" && !strings.Contains(s[colon+1:at], ":")) {
 			return true
 		}
 	}

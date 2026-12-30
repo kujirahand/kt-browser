@@ -237,10 +237,25 @@ func DocumentBase(body []byte, pageURL string) (string, bool) {
 // documentBase は相対リンクの解決基準を返す。最初の <base href> を docURL で解決したものを使い、
 // <base href> がない・http/https として辿れない場合は docURL のまま返す。
 func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
-	n := findFirst(doc, 0, func(n *html.Node) bool {
-		_, ok := attr(n, "href")
-		return n.DataAtom == atom.Base && ok
-	}, func(n *html.Node) bool { return n.DataAtom == atom.Template })
+	const maxBaseNodes = 1 << 20
+	var n *html.Node
+	stack := []*html.Node{doc}
+	for visited := 0; len(stack) > 0 && visited < maxBaseNodes; visited++ {
+		current := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if current.Type == html.ElementNode && current.Namespace == "" {
+			if _, ok := attr(current, "href"); current.DataAtom == atom.Base && ok {
+				n = current
+				break
+			}
+			if current.DataAtom == atom.Template {
+				continue
+			}
+		}
+		for child := current.LastChild; child != nil; child = child.PrevSibling {
+			stack = append(stack, child)
+		}
+	}
 	if n == nil {
 		return docURL
 	}
@@ -903,6 +918,19 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 	}
 	if limit <= 0 {
 		return nil, 0, true
+	}
+	if width > 0 {
+		truncatePrefix := func(prefix string) string {
+			w := 0
+			for i, r := range prefix {
+				w += RuneWidth(r)
+				if w > width-1 {
+					return prefix[:i]
+				}
+			}
+			return prefix
+		}
+		first, rest = truncatePrefix(first), truncatePrefix(rest)
 	}
 	firstW, restW := DisplayWidth(first), DisplayWidth(rest)
 	var rows [][]cell
