@@ -472,8 +472,8 @@ func TestWrapCellsLimit(t *testing.T) {
 		cells[i] = cell{r: 'a'}
 	}
 	for _, limit := range []int{0, 1, 10} {
-		if n := len(wrapCells(cells, 1, "", "", limit)); n != limit {
-			t.Errorf("limit %d: len = %d, want %d", limit, n, limit)
+		if lines, _, _ := wrapCells(cells, 1, "", "", limit, MaxCells); len(lines) != limit {
+			t.Errorf("limit %d: len = %d, want %d", limit, len(lines), limit)
 		}
 	}
 	// 2行目以降の字下げで1文字に2行確定する場合も limit を超えない
@@ -481,8 +481,30 @@ func TestWrapCellsLimit(t *testing.T) {
 	for _, r := range "a bcde" {
 		two = append(two, cell{r: r})
 	}
-	if n := len(wrapCells(two, 5, "", "    ", 1)); n != 1 {
-		t.Errorf("2行確定: len = %d, want 1", n)
+	if lines, _, _ := wrapCells(two, 5, "", "    ", 1, MaxCells); len(lines) != 1 {
+		t.Errorf("2行確定: len = %d, want 1", len(lines))
+	}
+}
+
+func TestWrapCellsCellLimit(t *testing.T) {
+	var cells []cell
+	for _, r := range "aaa bbb ccc" {
+		cells = append(cells, cell{r: r})
+	}
+	// 字下げ込みで "aaa"(3) + "  bbb"(5) = 8 まで収まり、"  ccc" は収まる分だけ残す
+	lines, used, ok := wrapCells(cells, 5, "", "  ", MaxLines, 11)
+	want := []string{"aaa", "  bbb", "  c"}
+	if got := lineTexts(&Page{Lines: lines}); !reflect.DeepEqual(got, want) || used != 11 || ok {
+		t.Errorf("got %q, used %d, ok %v; want %q, 11, false", got, used, ok, want)
+	}
+
+	// 収まれば打ち切らない
+	if lines, used, ok := wrapCells(cells, 0, "", "", MaxLines, 11); len(lines) != 1 || used != 11 || !ok {
+		t.Errorf("収まる: len %d, used %d, ok %v", len(lines), used, ok)
+	}
+	// 折り返さない場合も長すぎる行は予算までで切り詰める
+	if lines, used, ok := wrapCells(cells, 0, "", "", MaxLines, 5); len(lines) != 1 || lines[0].Text != "aaa b" || used != 5 || ok {
+		t.Errorf("折り返しなし: %q, used %d, ok %v", lineTexts(&Page{Lines: lines}), used, ok)
 	}
 }
 
@@ -534,10 +556,106 @@ func TestRenderPreLimits(t *testing.T) {
 	}
 }
 
+func totalWidth(page *Page) int {
+	total := 0
+	for _, l := range page.Lines {
+		total += DisplayWidth(l.Text)
+	}
+	return total
+}
+
+func TestRenderCellLimit(t *testing.T) {
+	// タブを大量に含む複数行の pre は、行ごとの上限内でも合計が MaxCells で打ち切られる
+	const rows = 1000 // 1行 maxPreCells 桁なので合計は MaxCells を超える
+	src := "<pre>" + strings.Repeat(strings.Repeat("\t", 600)+"x\n", rows) + "</pre><p>after</p>"
+	page := renderString(t, src, nil, false, 80)
+	if total := totalWidth(page); total > MaxCells {
+		t.Errorf("total width = %d, want <= %d", total, MaxCells)
+	}
+	if len(page.Lines) == 0 || len(page.Lines) >= rows {
+		t.Errorf("len(Lines) = %d, want 1..%d", len(page.Lines), rows-1)
+	}
+	if strings.Contains(strings.Join(lineTexts(page), "\n"), "after") {
+		t.Errorf("予算に達した後も出力が続いた")
+	}
+
+	// 深い字下げで折り返す段落も、字下げを含めた合計が MaxCells で打ち切られる
+	const levels = 200 // 字下げ 400 桁
+	src = strings.Repeat("<ul><li>", levels) + strings.Repeat("a ", 10000) + strings.Repeat("</li></ul>", levels) + "<p>after</p>"
+	page = renderString(t, src, nil, false, 1)
+	if total := totalWidth(page); total > MaxCells {
+		t.Errorf("字下げ: total width = %d, want <= %d", total, MaxCells)
+	}
+	if len(page.Lines) == 0 || len(page.Lines) >= 10000 {
+		t.Errorf("字下げ: len(Lines) = %d, want 1..9999", len(page.Lines))
+	}
+	if strings.Contains(strings.Join(lineTexts(page), "\n"), "after") {
+		t.Errorf("字下げ: 予算に達した後も出力が続いた")
+	}
+}
+
+func TestRenderResolveLimits(t *testing.T) {
+	// base の URL が maxResolveBaseBytes を超えると、相対リンクの解決を一切試みない（絶対URLは辿れる）
+	hugeBase := "https://e.x/" + strings.Repeat("a", 100000) + "/"
+	var b strings.Builder
+	b.WriteString(`<base href="` + hugeBase + `">`)
+	const n = 5000
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, `<a href="p%d">L%d</a> `, i, i)
+	}
+	b.WriteString(`<a href="https://ok.example/">OK</a>`)
+	page := renderString(t, b.String(), nil, false, 0)
+	want := []Link{{Index: 1, URL: "https://ok.example/", Text: "OK"}}
+	if !reflect.DeepEqual(page.Links, want) {
+		t.Errorf("Links = %d 件, want %#v", len(page.Links), want)
+	}
+	if text := strings.Join(lineTexts(page), "\n"); !strings.Contains(text, fmt.Sprintf(" L%d ", n-1)) {
+		t.Errorf("相対リンクの文字列が通常テキストとして残っていない")
+	}
+	rd := &renderer{base: mustParseURL(t, hugeBase), baseLen: len(hugeBase)}
+	for i := 0; i < n; i++ {
+		if _, ok := rd.resolve(fmt.Sprintf("p%d", i)); ok {
+			t.Fatalf("巨大な base で相対リンク p%d を解決した", i)
+		}
+	}
+	if rd.resolveBytes != 0 {
+		t.Errorf("resolveBytes = %d, want 0", rd.resolveBytes)
+	}
+
+	// 解決後のURLが短くても、解決に使った base と href のバイト数の累計は maxResolveBytes まで
+	const base = "https://e.x/dir/"
+	// "./" は解決すると消える。1件約20KBなので累計は上限を超える
+	dots := "/" + strings.Repeat("./", 10000)
+	const m = 300
+	b.Reset()
+	for i := 0; i < m; i++ {
+		fmt.Fprintf(&b, `<a href="%sp%d">L%d</a> `, dots, i, i)
+	}
+	page = renderString(t, b.String(), mustParseURL(t, base), false, 0)
+	if len(page.Links) == 0 || len(page.Links) >= m {
+		t.Fatalf("len(Links) = %d, want 1..%d", len(page.Links), m-1)
+	}
+	cost := func(i int) int { return len(base) + len(fmt.Sprintf("%sp%d", dots, i)) }
+	total := 0
+	for i := range page.Links {
+		if want := fmt.Sprintf("https://e.x/p%d", i); page.Links[i].URL != want {
+			t.Fatalf("Links[%d].URL = %q, want %q", i, page.Links[i].URL, want)
+		}
+		total += cost(i)
+	}
+	if total > maxResolveBytes || total+cost(len(page.Links)) <= maxResolveBytes {
+		t.Errorf("解決したリンク %d 件の累計 %d バイトが上限 %d で打ち切られていない", len(page.Links), total, maxResolveBytes)
+	}
+	if text := strings.Join(lineTexts(page), "\n"); !strings.Contains(text, fmt.Sprintf(" L%d ", m-2)) {
+		t.Errorf("上限を超えたリンクの文字列が通常テキストとして残っていない")
+	}
+}
+
 func TestRenderURLLimits(t *testing.T) {
 	// 解決後に maxURLBytes を超えるリンクは番号を付けずに通常テキストにする
-	long := "https://e.x/" + strings.Repeat("a", maxURLBytes) + "/"
-	src := `<base href="` + long + `"><p><a href="x">Long</a> <a href="https://short.example/">S</a></p>`
+	// （base 自体は maxResolveBaseBytes 以内なので解決は試みる）
+	long := "https://e.x/" + strings.Repeat("a", maxResolveBaseBytes-100) + "/"
+	src := `<base href="` + long + `"><p><a href="` + strings.Repeat("x", 200) + `">Long</a> <a href="https://short.example/">S</a></p>`
 	page := renderString(t, src, nil, false, 0)
 	want := []Link{{Index: 1, URL: "https://short.example/", Text: "S"}}
 	if !reflect.DeepEqual(page.Links, want) {

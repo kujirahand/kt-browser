@@ -15,13 +15,17 @@ import (
 const (
 	// MaxLines は1ページの表示行数の上限。超えた分は打ち切る。
 	MaxLines = 100000
+	// MaxCells は1ページで出力する行の表示幅の合計の上限。達したら以降の出力を打ち切る。
+	MaxCells = 2000000
 
 	maxDepth = 512   // 要素を辿る深さの上限（超えた部分は表示しない）
 	maxLinks = 10000 // リンク番号を振る数の上限（超えたリンクは通常テキスト）
 
-	maxPreCells      = 4096    // <pre> の1行の展開後の表示幅・セル数の上限（超えた分は切り捨て）
-	maxURLBytes      = 8192    // 解決後のリンクURLの最大バイト数（超えたリンクは通常テキスト）
-	maxTotalURLBytes = 4 << 20 // 保持するリンクURLの総バイト数の上限（超えたリンクは通常テキスト）
+	maxPreCells         = 4096    // <pre> の1行の展開後の表示幅・セル数の上限（超えた分は切り捨て）
+	maxURLBytes         = 8192    // 解決後のリンクURLの最大バイト数（超えたリンクは通常テキスト）
+	maxTotalURLBytes    = 4 << 20 // 保持するリンクURLの総バイト数の上限（超えたリンクは通常テキスト）
+	maxResolveBytes     = 4 << 20 // 相対リンクの解決に使う base と href のバイト数の累計の上限（超えたら通常テキスト）
+	maxResolveBaseBytes = 8192    // base の URL がこれより長ければ相対リンクの解決を一切試みない
 )
 
 // Page は描画済みのページ。
@@ -59,12 +63,15 @@ type cell struct {
 
 type renderer struct {
 	base        *url.URL
+	baseLen     int // base の URL 文字列のバイト数
 	width       int
 	contentOnly bool
 
-	lines    []Line
-	links    []Link
-	urlBytes int // links に保持している URL の総バイト数
+	lines        []Line
+	cells        int // lines の表示幅の合計（MaxCells に達したら以降は出力しない）
+	links        []Link
+	urlBytes     int // links に保持している URL の総バイト数
+	resolveBytes int // 相対リンクの解決に使った base と href のバイト数の累計
 
 	runs   []cell // 組み立て中の段落
 	prefix string // 段落1行目の行頭文字列
@@ -84,7 +91,9 @@ type renderer struct {
 // Render は HTML を解析してテキスト表示用の Page を作る。
 // 相対リンクは文書内の最初の <base href>（なければ base）を基準に解決する。
 // contentOnly が true のときは <main> があればそれだけを表示し、なければ本文全体を表示する。
-// どちらの場合もナビゲーション・ヘッダー・フッター・サイドバー・フォーム等は除去する。
+// このときナビゲーション・ヘッダー・フッター・サイドバー・フォーム・noscript は除去する。
+// contentOnly が false のときはページ全体を表示し、これらの要素も表示する
+// （script・style・template と head 内の要素はどちらの場合も表示しない）。
 // width が 0 以下なら折り返さない。
 func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, error) {
 	doc, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(false))
@@ -92,6 +101,9 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 		return nil, err
 	}
 	rd := &renderer{base: documentBase(doc, base), width: width, contentOnly: contentOnly}
+	if rd.base != nil {
+		rd.baseLen = len(rd.base.String())
+	}
 	root := doc
 	if contentOnly {
 		// article は記事一覧で複数並ぶことがあるので、1つだけに絞り込むことはしない
@@ -229,7 +241,7 @@ func (rd *renderer) walkChildren(n *html.Node) {
 }
 
 func (rd *renderer) walk(n *html.Node) {
-	if rd.depth >= maxDepth || len(rd.lines) >= MaxLines {
+	if rd.depth >= maxDepth || len(rd.lines) >= MaxLines || rd.cells >= MaxCells {
 		return
 	}
 	rd.depth++
@@ -447,12 +459,23 @@ func (rd *renderer) anchor(n *html.Node) {
 	rd.links[idx-1].Text = strings.Join(strings.Fields(rd.linkText.String()), " ")
 }
 
+// resolve は href を base で解決した辿れる URL を返す。相対リンクの解決は処理量に上限を設け、
+// base の URL が maxResolveBaseBytes より長い場合や、解決に使った base と href のバイト数の累計が
+// maxResolveBytes を超える場合は解決を試みずに false を返す。
 func (rd *renderer) resolve(href string) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(href))
+	href = strings.TrimSpace(href)
+	u, err := url.Parse(href)
 	if err != nil {
 		return "", false
 	}
 	if rd.base != nil {
+		if !u.IsAbs() { // 絶対URLの解決は base を使わないので数えない
+			cost := rd.baseLen + len(href)
+			if rd.baseLen > maxResolveBaseBytes || rd.resolveBytes+cost > maxResolveBytes {
+				return "", false
+			}
+			rd.resolveBytes += cost
+		}
 		u = rd.base.ResolveReference(u)
 	}
 	if !IsNavigableScheme(u.Scheme) || u.Host == "" {
@@ -517,42 +540,64 @@ func (rd *renderer) flush() bool {
 	if len(cells) == 0 {
 		return false
 	}
-	rd.lines = append(rd.lines, wrapCells(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines))...)
+	lines, used, ok := wrapCells(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines), MaxCells-rd.cells)
+	rd.lines = append(rd.lines, lines...)
+	rd.cells += used
+	if !ok {
+		rd.cells = MaxCells // 予算に収まらない行があったので、以降は出力しない
+	}
 	rd.prefix = rd.indent
 	return true
 }
 
-// flushPre は組み立て中の整形済みテキストを改行ごとに行へ追加する。
-// 1行は maxPreCells 桁まで、行数は MaxLines までの残りで打ち切る。
+// flushPre は組み立て中の整形済みテキストを改行ごとに1行ずつ確定して行に追加する。
+// 1行は maxPreCells 桁まで、行数は MaxLines まで、表示幅の合計は MaxCells までで打ち切る。
+// 先頭と末尾の空行は追加しない。
 func (rd *renderer) flushPre() {
-	budget := MaxLines - len(rd.lines)
-	var rows [][]cell
+	runs := rd.runs
+	rd.runs = nil
+	start := len(rd.lines)
 	var row preRow
-	for _, c := range rd.runs {
-		if len(rows) >= budget {
-			break
+	// emit は row を1行として追加する。打ち切ったら false。
+	emit := func() bool {
+		cells := row.cells
+		row = preRow{}
+		if len(rd.lines) >= MaxLines || rd.cells >= MaxCells {
+			return false
 		}
+		if len(cells) == 0 && len(rd.lines) == start { // 先頭の空行は数えない
+			return true
+		}
+		w := cellsWidth(cells)
+		full := rd.cells+w > MaxCells
+		if full { // 収まる分だけ残して打ち切る
+			cells = truncateCells(cells, MaxCells-rd.cells)
+			w = cellsWidth(cells)
+		}
+		rd.lines = append(rd.lines, toLine("", cells))
+		rd.cells += w
+		if full {
+			rd.cells = MaxCells
+			return false
+		}
+		return true
+	}
+	done := false
+	for _, c := range runs {
 		if c.r == '\n' {
-			if len(rows) > 0 || len(row.cells) > 0 { // 先頭の空行は数えない
-				rows = append(rows, row.cells)
+			if !emit() {
+				done = true
+				break
 			}
-			row = preRow{}
 			continue
 		}
 		row.add(c)
 	}
-	if len(rows) < budget {
-		rows = append(rows, row.cells)
+	if !done {
+		emit()
 	}
-	rd.runs = nil
-	for len(rows) > 0 && len(rows[0]) == 0 {
-		rows = rows[1:]
-	}
-	for len(rows) > 0 && len(rows[len(rows)-1]) == 0 {
-		rows = rows[:len(rows)-1]
-	}
-	for _, row := range rows {
-		rd.lines = append(rd.lines, toLine("", row))
+	for len(rd.lines) > start && rd.lines[len(rd.lines)-1].Text == "" {
+		rd.lines = rd.lines[:len(rd.lines)-1]
 	}
 }
 
@@ -617,22 +662,39 @@ func cellsWidth(cells []cell) int {
 	return w
 }
 
+// truncateCells は cells を表示幅 width 以内に切り詰める。
+func truncateCells(cells []cell, width int) []cell {
+	w := 0
+	for i, c := range cells {
+		w += RuneWidth(c.r)
+		if w > width {
+			return cells[:i]
+		}
+	}
+	return cells
+}
+
 // wrapCells は cells を width 桁で折り返す。空白の位置と全角文字の前後で改行でき、
 // 改行位置がない長い語は強制的に分割する。行は limit 行までしか作らず、達したら打ち切る。
-func wrapCells(cells []cell, width int, first, rest string, limit int) []Line {
-	if limit <= 0 {
-		return nil
+// 行頭文字列を含む表示幅の合計は cellLimit までとし、収まらない行が出たらそこで打ち切る。
+// 作った行と、その表示幅の合計、cellLimit で打ち切らなかったら true を返す。
+func wrapCells(cells []cell, width int, first, rest string, limit, cellLimit int) ([]Line, int, bool) {
+	if cellLimit <= 0 {
+		return nil, 0, false
 	}
+	if limit <= 0 {
+		return nil, 0, true
+	}
+	firstW, restW := DisplayWidth(first), DisplayWidth(rest)
 	var rows [][]cell
 	if width <= 0 {
 		rows = [][]cell{cells}
 	} else {
 		avail := func() int {
-			prefix := rest
 			if len(rows) == 0 {
-				prefix = first
+				return max(width-firstW, 1)
 			}
-			return max(width-DisplayWidth(prefix), 1)
+			return max(width-restW, 1)
 		}
 		var line []cell
 		lineW := 0
@@ -688,14 +750,26 @@ func wrapCells(cells []cell, width int, first, rest string, limit int) []Line {
 	}
 
 	lines := make([]Line, 0, len(rows))
+	used := 0
 	for i, row := range rows {
-		prefix := rest
+		prefix, prefixW := rest, restW
 		if i == 0 {
-			prefix = first
+			prefix, prefixW = first, firstW
+		}
+		w := prefixW + cellsWidth(row)
+		if used+w > cellLimit {
+			// 収まる分だけ残して打ち切る
+			if room := cellLimit - used - prefixW; room > 0 {
+				row = truncateCells(row, room)
+				lines = append(lines, toLine(prefix, row))
+				used += prefixW + cellsWidth(row)
+			}
+			return lines, used, false
 		}
 		lines = append(lines, toLine(prefix, row))
+		used += w
 	}
-	return lines
+	return lines, used, true
 }
 
 // toLine は行頭文字列と文字列から Line を作り、リンク範囲を表示桁で記録する。

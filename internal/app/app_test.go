@@ -112,6 +112,31 @@ func TestDrawTextCombining(t *testing.T) {
 	checkCells(t, s, 2, []wantCell{{0, 'a', nil}, {1, 'b', []rune{'゙'}}})
 }
 
+func TestDrawTextManyCombining(t *testing.T) {
+	// 結合文字が多いセルでも描画が終わり、セルの内容は主文字＋結合文字すべてになる
+	const n = 2000
+	comb := []rune(strings.Repeat("́", n))
+	a, s := newTestApp(t, 20, 3)
+	if x := a.drawText(0, 0, 20, "a"+string(comb)+"b", styleText); x != 2 {
+		t.Errorf("drawText の戻り値 = %d, want 2", x)
+	}
+	checkCells(t, s, 0, []wantCell{{0, 'a', comb}, {1, 'b', nil}})
+
+	// 行頭の結合文字だけの行も同じ
+	if x := a.drawText(0, 1, 20, string(comb), styleText); x != 1 {
+		t.Errorf("結合文字のみ: drawText の戻り値 = %d, want 1", x)
+	}
+	checkCells(t, s, 1, []wantCell{{0, ' ', comb}})
+
+	// リンク内の文字でもスタイルを保ったまま付く
+	line := core.Line{Text: "[01]x" + string(comb), Links: []core.LinkSpan{{Start: 0, End: 5, Index: 1}}}
+	a.drawLine(2, 20, line)
+	checkCells(t, s, 2, []wantCell{{0, '[', nil}, {4, 'x', comb}})
+	if _, _, style, _ := s.GetContent(4, 2); style != styleLink {
+		t.Errorf("結合文字を付けたリンク本文のスタイルが違う")
+	}
+}
+
 func TestDrawLineCombiningBeforeLink(t *testing.T) {
 	a, s := newTestApp(t, 20, 1)
 	line := core.Line{
@@ -192,11 +217,47 @@ func TestDrawBottomBarNarrow(t *testing.T) {
 		t.Errorf("[q] のクリックで終了しない")
 	}
 
+	// 幅56はまだ短縮形のボタンを描く
+	a, s = newTestApp(t, 56, 24)
+	a.setError(msg)
+	a.draw()
+	if bar := rowText(s, 23, 56); !strings.HasPrefix(bar, "[●] [←] [→] [i] [:] [q] [本文のみ] 読み込み失敗") {
+		t.Errorf("幅56: %q", bar)
+	}
+
 	// 幅110以上は従来どおり
 	a, s = newTestApp(t, 110, 24)
 	a.draw()
 	if bar := rowText(s, 23, 110); !strings.HasPrefix(bar, "[●] 再読込  [←] 戻る  [→] 進む  [i] URL/検索語句入力  [:] コマンド  [q] 終了 [本文のみ]") {
 		t.Errorf("幅110: %q", bar)
+	}
+}
+
+func TestDrawBottomBarTiny(t *testing.T) {
+	const msg = "読み込み失敗: Get \"https://example.com/\": dial tcp: lookup example.com: no such host"
+	a, s := newTestApp(t, 32, 10)
+	a.setError(msg)
+	a.draw()
+	// ボタン列を描かず、モード表示に続けて状態メッセージを先頭から描く
+	bar := rowText(s, 9, 32)
+	const head = "[本文のみ] 読み込み失敗"
+	if !strings.HasPrefix(bar, head) {
+		t.Fatalf("状態メッセージの先頭が見えない: %q", bar)
+	}
+	if _, _, style, _ := s.GetContent(core.DisplayWidth("[本文のみ] "), 9); style != styleBarError {
+		t.Errorf("状態メッセージのスタイルが違う")
+	}
+	// モード表示はクリックで切り替えられる
+	a.click(0, 9)
+	if a.contentOnly {
+		t.Errorf("モード表示のクリックで切り替わらない")
+	}
+
+	// 状態メッセージがなければボタン列を描く
+	a, s = newTestApp(t, 32, 10)
+	a.draw()
+	if bar := rowText(s, 9, 32); !strings.HasPrefix(bar, "[●] [←]") {
+		t.Errorf("状態メッセージなし: %q", bar)
 	}
 }
 

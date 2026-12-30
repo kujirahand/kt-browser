@@ -687,23 +687,29 @@ func (a *App) topBarText() string {
 
 // rowWriter は1行に左から文字を描く。幅0の文字（結合濁点 U+3099 など）は捨てずに、
 // 直前のセルへ結合文字として付ける。行頭の結合文字は次に描く文字のセルに付けるので、
-// 描画位置は core 側の表示幅（結合文字は幅0）と一致する。描き終えたら finish を呼ぶ。
+// 描画位置は core 側の表示幅（結合文字は幅0）と一致する。
+// 例外として、結合文字だけの行（付ける先の文字がないまま行が終わる場合）は空白を土台にして
+// 1桁使うので、その行に限り描画位置が core 側の表示幅より1桁ずれる。
+//
+// 結合文字を足すたびにセルを描き直すと、tcell が結合文字列全体をコピーするため結合文字の多い
+// セルで二乗時間になる。そこで描画中のセル（主文字・結合文字・スタイル）を手元に保持し、
+// 次のセルへ進むときと finish のときに一度だけ SetContent する。描き終えたら finish を呼ぶ。
 type rowWriter struct {
 	screen tcell.Screen
 	x, y   int // 次に描く位置
 	maxX   int // この桁の手前まで描く
 
-	prevX     int // 直前に描いたセルの桁（-1 ならまだ描いていない）
-	prevMain  rune
-	prevComb  []rune
-	prevStyle tcell.Style
-
-	pending      []rune // 行頭にあり、まだ付ける先のセルがない結合文字
-	pendingStyle tcell.Style
+	// 描画中でまだ SetContent していないセル。hasMain が false のときの comb は、
+	// 行頭にあってまだ付ける先のない結合文字（style は最初の結合文字のスタイル）。
+	hasMain bool
+	cellX   int
+	main    rune
+	comb    []rune
+	style   tcell.Style
 }
 
 func (a *App) newRowWriter(x, y, maxX int) *rowWriter {
-	return &rowWriter{screen: a.screen, x: x, y: y, maxX: maxX, prevX: -1}
+	return &rowWriter{screen: a.screen, x: x, y: y, maxX: maxX}
 }
 
 // put は r を描く。右端に収まらないときは描かずに false を返す。
@@ -713,9 +719,8 @@ func (w *rowWriter) put(r rune, style tcell.Style) bool {
 	}
 	rw := core.RuneWidth(r)
 	if rw == 0 {
-		if w.prevX >= 0 {
-			w.prevComb = append(w.prevComb, r)
-			w.screen.SetContent(w.prevX, w.y, w.prevMain, w.prevComb, w.prevStyle)
+		if w.hasMain {
+			w.comb = append(w.comb, r)
 			return true
 		}
 		if !unicode.In(r, unicode.Mn, unicode.Me) {
@@ -723,35 +728,46 @@ func (w *rowWriter) put(r rune, style tcell.Style) bool {
 		}
 		// 行頭の結合文字は付ける先がないので、次に描く文字のセルに付けるまで保留する。
 		// tcell は幅0の文字をセルの主文字にすると空白として扱うため、主文字にはしない。
-		if len(w.pending) == 0 {
-			w.pendingStyle = style
+		if len(w.comb) == 0 {
+			w.style = style
 		}
-		w.pending = append(w.pending, r)
+		w.comb = append(w.comb, r)
 		return true
 	}
 	if w.x+rw > w.maxX {
-		w.pending = nil // 付ける先の文字を描けないので、保留中の結合文字も描かない
+		w.flushCell()
+		w.comb = nil // 付ける先の文字を描けないので、保留中の結合文字も描かない
 		return false
 	}
-	comb := w.pending
-	w.pending = nil
-	w.screen.SetContent(w.x, w.y, r, comb, style)
-	w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, r, comb, style
+	w.flushCell()
+	// 保留中の結合文字（行頭の場合）はこの文字のセルに付く
+	w.hasMain, w.cellX, w.main, w.style = true, w.x, r, style
 	w.x += rw
 	return true
 }
 
-// finish は保留中の結合文字が残っていれば（行が結合文字だけで終わる場合）、空白を土台にして1桁で描く。
-func (w *rowWriter) finish() {
-	if len(w.pending) == 0 {
+// flushCell は描画中のセルがあれば SetContent して、次のセルに備える。
+func (w *rowWriter) flushCell() {
+	if !w.hasMain {
 		return
 	}
-	if w.x+1 <= w.maxX {
-		w.screen.SetContent(w.x, w.y, ' ', w.pending, w.pendingStyle)
-		w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, ' ', w.pending, w.pendingStyle
-		w.x++
+	w.screen.SetContent(w.cellX, w.y, w.main, w.comb, w.style)
+	w.hasMain, w.comb = false, nil
+}
+
+// finish は描画中のセルを描く。保留中の結合文字が残っていれば（行が結合文字だけで終わる場合）、
+// 空白を土台にして1桁で描く。
+func (w *rowWriter) finish() {
+	if w.hasMain {
+		w.flushCell()
+		return
 	}
-	w.pending = nil
+	if len(w.comb) > 0 && w.x+1 <= w.maxX {
+		w.hasMain, w.cellX, w.main = true, w.x, ' '
+		w.x++
+		w.flushCell()
+	}
+	w.comb = nil
 }
 
 // drawText は s を (x, y) から maxX 桁の手前まで描き、描き終えた桁を返す。収まらない部分は省略する。
@@ -885,11 +901,22 @@ func (a *App) drawCandidates(y, w int) {
 	}
 }
 
-// narrowBarWidth 未満の幅では、状態メッセージの領域を残すため下部バーのボタンを短縮形で描く。
-const narrowBarWidth = 110
+// 下部バーの幅による描き分け。narrowBarWidth 未満の幅では、状態メッセージの領域を残すため
+// ボタンを短縮形で描く。さらに tinyBarWidth 未満で状態メッセージがあるときは、ボタン列を描かず
+// モード表示と状態メッセージを先頭から描く。
+const (
+	narrowBarWidth = 110
+	tinyBarWidth   = 56
+)
 
 func (a *App) drawBottomBar(y, w int) {
 	a.fillRow(y, w, styleBar)
+	if a.status != "" && w < tinyBarWidth {
+		x := a.drawModeLabel(0, y, w)
+		x = a.drawText(x, y, w, " ", styleBar)
+		a.drawStatus(x, y, w)
+		return
+	}
 	buttons := []struct {
 		label, short string
 		enabled      bool
@@ -925,21 +952,31 @@ func (a *App) drawBottomBar(y, w int) {
 		a.addHit(y, x0, x, b.fn)
 	}
 
+	x = a.drawText(x, y, w, " ", styleBar)
+	x = a.drawModeLabel(x, y, w)
+	if a.status != "" {
+		x = a.drawText(x, y, w, " ", styleBar)
+		a.drawStatus(x, y, w)
+	}
+}
+
+// drawModeLabel は表示モード（クリックで切り替え）を x から描き、描き終えた桁を返す。
+func (a *App) drawModeLabel(x, y, w int) int {
 	label := "[ページ全体]"
 	if a.contentOnly {
 		label = "[本文のみ]"
 	}
-	x = a.drawText(x, y, w, " ", styleBar)
 	x0 := x
 	x = a.drawText(x, y, w, label, styleBar)
 	a.addHit(y, x0, x, a.toggle)
+	return x
+}
 
-	if a.status != "" {
-		style := styleBar
-		if a.statusErr {
-			style = styleBarError
-		}
-		x = a.drawText(x, y, w, " ", styleBar)
-		a.drawText(x, y, w, a.status, style)
+// drawStatus は状態メッセージを x から右端まで描く。収まらない部分は省略する。
+func (a *App) drawStatus(x, y, w int) {
+	style := styleBar
+	if a.statusErr {
+		style = styleBarError
 	}
+	a.drawText(x, y, w, a.status, style)
 }
