@@ -950,6 +950,27 @@ func TestAnchorNoticeRedactsPassword(t *testing.T) {
 	}
 }
 
+// TestAnchorNoticeRedactsEscapedPassword は、エスケープされた空白・"/"・"?" を含むパスワードが
+// デコード形でもエスケープ形でも状態欄に出ないことを確かめる（レビュー47回目）。
+func TestAnchorNoticeRedactsEscapedPassword(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "hello")
+	}))
+	defer srv.Close()
+	a, _ := newTestApp(t, 120, 24)
+	a.open(srv.URL + "/page")
+	for _, tc := range []struct{ escaped, decoded string }{
+		{"sec%20ret", "sec ret"},
+		{"sec%2Fret", "sec/ret"},
+		{"sec%3Fret", "sec?ret"},
+	} {
+		a.open(srv.URL + "/page#https://user:" + tc.escaped + "@b.example/")
+		if !strings.Contains(a.status, "#https://user:****@b.example/") || strings.Contains(a.status, tc.decoded) || strings.Contains(a.status, tc.escaped) {
+			t.Errorf("%s: status = %q", tc.escaped, a.status)
+		}
+	}
+}
+
 func TestCredentialsHiddenInDisplay(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "hello")

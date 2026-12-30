@@ -414,7 +414,8 @@ func TestNormalizeInputCredentialRegionsReview46(t *testing.T) {
 		// 4. クエリ部のコロン
 		{"open https://a.example/go?next=//user:secret@b.example/", nil},
 		{"open https://a.example/go?cred=user:secret@b.example", nil},
-		{"open https://a.example/user:my secret@b.example", nil},
+		// "open https://a.example/user:my secret@b.example" はレビュー47回目の指摘（パス内のコロンは同じ語の中の "@" とだけ
+		// 結びつける）で検索に変わった（TestNormalizeInputCredentialRegionsReview47）。
 		{"/go?next=https://user:secret@b.example/", base},
 		// 5. 時刻の直後の "?" "!" は時刻の境界にしない
 		{"10:30?secret@example.com", nil},

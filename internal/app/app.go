@@ -168,7 +168,9 @@ func (a *App) open(target string) {
 	}
 }
 
-// anchorOnly は target が表示中のページ内のアンカー（#...）だけを指すなら、そのフラグメントを返す。
+// anchorOnly は target が表示中のページ内のアンカー（#...）だけを指すなら、そのフラグメントをエスケープ形で返す。
+// デコード済みの Fragment だと "#https://user:sec%20ret@b.example/" のパスワードが "sec ret" になり、
+// 空白や "/" "?" で伏字の区切りがずれて平文で残るので、エスケープ形のまま伏字にかける。
 func (a *App) anchorOnly(target string) (string, bool) {
 	cur := a.currentURL()
 	if cur == nil {
@@ -178,7 +180,7 @@ func (a *App) anchorOnly(target string) (string, bool) {
 	if err != nil || (t.Fragment == "" && !strings.HasSuffix(target, "#")) {
 		return "", false
 	}
-	frag := t.Fragment
+	frag := t.EscapedFragment()
 	t.Fragment, t.RawFragment = "", ""
 	c := *cur
 	c.Fragment, c.RawFragment = "", ""
