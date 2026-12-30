@@ -325,19 +325,17 @@ func TestDrawBottomBarTiny(t *testing.T) {
 	if _, _, style, _ := s.GetContent(0, 9); style != styleBarError {
 		t.Errorf("状態メッセージのスタイルが違う")
 	}
-	// 短い状態メッセージの後のモード表示はクリックで切り替えられる
-	a.setStatus("OK")
+	// 下部バーをクリックすると状態が消え、ボタンから URL 入力に移れる。
+	a.handleMouse(tcell.NewEventMouse(0, 9, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(0, 9, tcell.ButtonNone, 0))
 	a.draw()
-	a.click(3, 9)
-	if a.contentOnly {
-		t.Errorf("モード表示のクリックで切り替わらない")
+	if bar := rowText(s, 9, 32); !strings.HasPrefix(bar, "[●] [←] [→] [i]") {
+		t.Fatalf("状態消去後のボタン列: %q", bar)
 	}
-
-	// 状態メッセージがなければボタン列を描く
-	a, s = newTestApp(t, 32, 10)
+	a.handleMouse(tcell.NewEventMouse(core.DisplayWidth("[●] [←] [→] ")+1, 9, tcell.Button1, 0))
 	a.draw()
-	if bar := rowText(s, 9, 32); !strings.HasPrefix(bar, "[●] [←]") {
-		t.Errorf("状態メッセージなし: %q", bar)
+	if a.mode != modeURL || !strings.HasPrefix(rowText(s, 1, 32), "URL> ") {
+		t.Errorf("URL 入力に移行しない: mode = %v, row = %q", a.mode, rowText(s, 1, 32))
 	}
 }
 

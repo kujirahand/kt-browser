@@ -29,9 +29,9 @@ func sjis(t *testing.T, s string) []byte {
 }
 
 func TestFetchHTML(t *testing.T) {
-	var gotUA string
+	var gotUA atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotUA = r.UserAgent()
+		gotUA.Store(r.UserAgent())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, "<html><head><title>T</title></head><body>hello</body></html>")
 	}))
@@ -53,8 +53,8 @@ func TestFetchHTML(t *testing.T) {
 	if !strings.Contains(string(res.Body), "hello") {
 		t.Errorf("Body = %q", res.Body)
 	}
-	if gotUA != UserAgent {
-		t.Errorf("User-Agent = %q", gotUA)
+	if got := gotUA.Load(); got != UserAgent {
+		t.Errorf("User-Agent = %q", got)
 	}
 }
 
@@ -317,6 +317,48 @@ func TestFetchDeadlineAfterSuccessfulGet(t *testing.T) {
 				t.Errorf("リクエスト回数 = %d, want %d", got, tt.wantCount)
 			}
 		})
+	}
+}
+
+type deadlineBody struct {
+	io.Reader
+	ctx context.Context
+}
+
+func (b *deadlineBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		<-b.ctx.Done()
+	}
+	return n, err
+}
+
+func (b *deadlineBody) Close() error { return nil }
+
+type immediateRefreshTransport struct{ count atomic.Int32 }
+
+func (tr *immediateRefreshTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	tr.count.Add(1)
+	body := `<meta http-equiv="refresh" content="0;url=/next">`
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"text/html; charset=utf-8"}},
+		Body:       &deadlineBody{Reader: strings.NewReader(body), ctx: req.Context()},
+		Request:    req,
+	}, nil
+}
+
+func TestFetchDeadlineBeforeRefreshParsing(t *testing.T) {
+	tr := &immediateRefreshTransport{}
+	f := NewFetcher()
+	f.Client = &http.Client{Transport: tr}
+	f.Timeout = 50 * time.Millisecond
+	res, err := f.Fetch("http://example.test/")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, res = %#v, want context.DeadlineExceeded", err, res)
+	}
+	if got := tr.count.Load(); got != 1 {
+		t.Errorf("リクエスト回数 = %d, want 1", got)
 	}
 }
 
@@ -706,12 +748,12 @@ func TestFetchMetaRefreshDocumentBase(t *testing.T) {
 	for _, tc := range []struct{ name, start, page, base, want string }{
 		{"malformed", "/page", "/page", `<nav><aside></nav><base href="/assets/">`, "/assets/next"},
 		{"absolute", "/page", "/page", "absolute", "/assets/next"},
+		{"uppercase", "/page", "/page", `<BASE href="/assets/">`, "/assets/next"},
 		{"redirect", "/start", "/dir/page", `<base href="../assets/">`, "/assets/next"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var paths []string
-			var serverURL string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				paths = append(paths, r.URL.Path)
@@ -723,14 +765,13 @@ func TestFetchMetaRefreshDocumentBase(t *testing.T) {
 				if r.URL.Path == tc.page {
 					base := tc.base
 					if base == "absolute" {
-						base = `<base href="` + serverURL + `/assets/">`
+						base = `<base href="http://` + r.Host + `/assets/">`
 					}
 					w.Header().Set("Content-Type", "text/html")
 					fmt.Fprint(w, base+`<meta http-equiv="refresh" content="0;url=next"><a href="next">next</a>`)
 				}
 			}))
 			defer srv.Close()
-			serverURL = srv.URL
 			res, err := NewFetcher().Fetch(srv.URL + tc.start)
 			if err != nil {
 				t.Fatal(err)

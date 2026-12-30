@@ -102,7 +102,13 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 		return nil, err
 	}
 	for i := 0; i < f.MaxRefresh; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		next, ok := refreshTarget(res)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !ok {
 			break
 		}
@@ -260,8 +266,10 @@ func refreshTarget(res *Result) (string, bool) {
 		return "", false
 	}
 	resolveBase := base
-	if documentURL, ok := core.DocumentBase(res.Body, res.FinalURL); ok {
-		resolveBase, _ = url.Parse(documentURL)
+	if bytes.Contains(bytes.ToLower(res.Body), []byte("<base")) {
+		if documentURL, ok := core.DocumentBase(res.Body, res.FinalURL); ok {
+			resolveBase, _ = url.Parse(documentURL)
+		}
 	}
 	next := resolveBase.ResolveReference(ref)
 	if !core.IsNavigableScheme(next.Scheme) || next.Host == "" {
