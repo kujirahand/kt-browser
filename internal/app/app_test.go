@@ -398,6 +398,8 @@ func TestDrawInputScroll(t *testing.T) {
 		{"先頭付近にカーソル", "abcdefghijklmnopqrstuvwxyz", 3, []wantCell{{5, 'a', nil}, {19, 'o', nil}}},
 		{"全角", strings.Repeat("あいうえお", 4), 20, []wantCell{{5, 'え', nil}, {17, 'お', nil}}},
 		{"結合文字", "が", 2, []wantCell{{5, 'か', []rune{'゙'}}}},
+		// 逆向きにたどると開始位置が "か" の直後の結合濁点になる。濁点を読み飛ばして "x" から描く
+		{"開始位置が結合文字", "が" + strings.Repeat("x", 14), 16, []wantCell{{5, 'x', nil}, {18, 'x', nil}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -802,6 +804,65 @@ func TestInvalidURLShowsError(t *testing.T) {
 	a.submitInput()
 	if a.history.Len() != 0 || a.mode != modeView {
 		t.Fatal("empty resubmission must not navigate")
+	}
+}
+
+func TestInvalidURLWithFullwidthAtClearsInput(t *testing.T) {
+	a, screen := newTestApp(t, 80, 24)
+	a.enterURLMode()
+	a.input = []rune("user：secret＠example.com") // 全角コロン・全角アット
+	a.submitInput()
+	if !a.statusErr {
+		t.Fatalf("expected error, status = %q", a.status)
+	}
+	if len(a.input) != 0 || a.cursor != 0 {
+		t.Fatalf("input was not cleared: %q, cursor %d", string(a.input), a.cursor)
+	}
+	a.draw()
+	for y := 0; y < 24; y++ {
+		if row := rowText(screen, y, 80); strings.Contains(row, "secret") {
+			t.Fatalf("password exposed on screen: %q", row)
+		}
+	}
+}
+
+func TestEscapeInURLModeClearsError(t *testing.T) {
+	a, screen := newTestApp(t, 80, 24)
+	a.enterURLMode()
+	a.input = []rune("https://user:my secret@example.com/")
+	a.submitInput()
+	if !a.statusErr || a.mode != modeURL {
+		t.Fatalf("expected error in URL mode: mode = %v, status = %q", a.mode, a.status)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone))
+	if a.mode != modeView || a.statusErr || strings.Contains(a.status, "入力し直して") {
+		t.Fatalf("after Esc: mode = %v, status = %q (err %v)", a.mode, a.status, a.statusErr)
+	}
+	a.draw()
+	if row := rowText(screen, 23, 80); strings.Contains(row, "入力し直して") {
+		t.Fatalf("error still shown: %q", row)
+	}
+}
+
+func TestDisplayURLRedactsEmbeddedCredentials(t *testing.T) {
+	const raw = "https://u1:p1@a.example/go?next=https://u2:p2@b.example/"
+	for name, got := range map[string]string{
+		"displayURL":         displayURL(raw),
+		"redactURLPasswords": redactURLPasswords(raw),
+	} {
+		if strings.Contains(got, "p1") || strings.Contains(got, "p2") {
+			t.Errorf("%s = %q, password exposed", name, got)
+		}
+		if !strings.HasPrefix(got, "https://u1:****@a.example/go?next=") || !strings.Contains(got, "b.example/") {
+			t.Errorf("%s = %q, unexpected form", name, got)
+		}
+	}
+	// 先頭の URL にパスワードがなくても、埋め込まれた URL のパスワードは伏せる
+	if got := displayURL("https://a.example/go?next=https://u2:p2@b.example/"); strings.Contains(got, "p2") {
+		t.Errorf("displayURL = %q, password exposed", got)
+	}
+	if got := displayURL("https://u1@a.example/"); got != "https://u1@a.example/" {
+		t.Errorf("displayURL = %q, want unchanged", got)
 	}
 }
 

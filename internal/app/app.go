@@ -532,7 +532,7 @@ func (a *App) submitInput() {
 	case modeURL:
 		target, err := core.NormalizeInput(text, a.currentURL())
 		if err != nil {
-			if strings.Contains(text, "@") {
+			if strings.ContainsAny(text, "@＠") { // 全角アット（＠）を含む入力も認証情報とみなす
 				a.input, a.cursor = nil, 0
 				a.setError(err.Error() + "。入力し直してください")
 			} else {
@@ -585,6 +585,8 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		switch {
 		case a.mode == modeCommand:
 			a.setStatus("コマンドを取り消しました")
+		case a.mode == modeURL:
+			a.setStatus("URL入力を取り消しました") // 無効な URL のエラー表示を残さない
 		case a.digit != 0:
 			a.setStatus("リンク番号の入力を取り消しました")
 		}
@@ -977,8 +979,16 @@ func (a *App) drawInput(y, w int, prompt string) {
 		used += cw
 		start--
 	}
+	// 開始位置が結合文字（幅0）だと、付ける先の基底文字を描かないまま後ろの文字に付いてしまうので、
+	// 次の基底文字の境界まで進める
+	for start > 0 && start < len(a.input) && core.RuneWidth(a.input[start]) == 0 {
+		start++
+	}
 	rw := a.newRowWriter(x, y, w)
 	cursorX := -1
+	if a.cursor < start {
+		cursorX = x // カーソルが読み飛ばした結合文字の位置にあるなら表示の先頭に置く
+	}
 	for i, r := range a.input[start:] {
 		if start+i == a.cursor {
 			cursorX = rw.x
@@ -1105,21 +1115,47 @@ func displayURL(raw string) string {
 	if err != nil {
 		return redactURLPasswords(raw)
 	}
-	if u.User != nil {
-		if _, ok := u.User.Password(); ok {
-			u.User = url.UserPassword(u.User.Username(), "****")
-		}
+	if u.Host == "" && u.User == nil {
+		return redactAuthorities(raw) // 先頭にオーソリティがないので全体を走査する
 	}
-	return u.String()
+	return redactLeadingAuthority(raw)
 }
 
 func redactURLPasswords(s string) string {
 	if u, err := url.Parse(s); err == nil && u.Host != "" && u.User != nil {
 		if _, ok := u.User.Password(); ok {
-			u.User = url.UserPassword(u.User.Username(), "****")
-			return u.String()
+			return redactLeadingAuthority(s)
 		}
 	}
+	return redactAuthorities(s)
+}
+
+// redactLeadingAuthority はオーソリティを持つ URL 文字列の先頭のオーソリティのパスワードだけを "****" に置き換え、
+// クエリなどそれより後ろに埋め込まれた URL の認証情報も伏せる。url.URL で組み立て直すと伏字が
+// "%2A%2A%2A%2A" のようにエスケープされるので、元の文字列を直接書き換える。
+func redactLeadingAuthority(s string) string {
+	i := strings.Index(s, "//")
+	if i < 0 {
+		return redactAuthorities(s)
+	}
+	i += len("//")
+	end := strings.IndexAny(s[i:], "/?#")
+	if end < 0 {
+		end = len(s)
+	} else {
+		end += i
+	}
+	authority := s[i:end]
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		if colon := strings.IndexByte(authority[:at], ':'); colon >= 0 {
+			authority = authority[:colon+1] + "****" + authority[at:]
+		}
+	}
+	return s[:i] + authority + redactAuthorities(s[end:])
+}
+
+// redactAuthorities は s に含まれる "//" に続くオーソリティのユーザー情報をすべて伏せる。
+func redactAuthorities(s string) string {
 	var out strings.Builder
 	for {
 		i := strings.Index(s, "//")

@@ -261,6 +261,20 @@ func TestFindMetaRefresh(t *testing.T) {
 	}
 }
 
+func TestFindMetaRefreshDeepNesting(t *testing.T) {
+	// パーサーの深さ上限内で深い位置にある refresh も見つける
+	body := strings.Repeat("<div>", 500) + `<meta http-equiv="refresh" content="0;url=/deep">`
+	if got, ok := findMetaRefresh([]byte(body)); !ok || got != "0;url=/deep" {
+		t.Errorf("findMetaRefresh = (%q, %v), want (%q, true)", got, ok, "0;url=/deep")
+	}
+	// 本文の上限（5MB）近くまで入れ子にしても落ちないこと。パーサーが深すぎる文書をエラーにする場合も許容する
+	for _, tag := range []string{"div", "span", "b"} {
+		open := "<" + tag + ">"
+		body := strings.Repeat(open, (5<<20)/len(open)-100) + `<meta http-equiv="refresh" content="0;url=/x">`
+		findMetaRefresh([]byte(body))
+	}
+}
+
 func TestFetchOverallTimeout(t *testing.T) {
 	// 1回ごとのリクエストは期限より短いが、meta refresh の追従を含めた全体では期限を超える
 	const step = 100 * time.Millisecond

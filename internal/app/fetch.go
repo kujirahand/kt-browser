@@ -404,41 +404,53 @@ func findMetaRefresh(body []byte) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	var visit func(*html.Node) (string, bool)
-	visit = func(n *html.Node) (string, bool) {
+	// 深く入れ子になった文書でもスタックを消費しないよう、再帰せずポインタをたどって文書順に走査する
+	for n := doc; n != nil; {
+		skipChildren := false
 		if n.Type == html.ElementNode && n.Namespace == "" {
-			if n.Data == "template" {
-				return "", false
-			}
+			skipChildren = n.Data == "template"
 			if n.Data == "meta" {
-				var equiv, content string
-				var hasEquiv, hasContent bool
-				for _, a := range n.Attr {
-					if a.Namespace != "" {
-						continue
-					}
-					switch a.Key {
-					case "http-equiv":
-						if !hasEquiv {
-							equiv, hasEquiv = a.Val, true
-						}
-					case "content":
-						if !hasContent {
-							content, hasContent = a.Val, true
-						}
-					}
-				}
-				if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {
+				if content, ok := metaRefreshContent(n); ok {
 					return content, true
 				}
 			}
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if content, ok := visit(c); ok {
-				return content, true
+		if !skipChildren && n.FirstChild != nil {
+			n = n.FirstChild
+			continue
+		}
+		for n != doc && n.NextSibling == nil {
+			n = n.Parent
+		}
+		if n == doc {
+			break
+		}
+		n = n.NextSibling
+	}
+	return "", false
+}
+
+// metaRefreshContent は meta 要素 n が refresh 指定なら、その content を返す。
+func metaRefreshContent(n *html.Node) (string, bool) {
+	var equiv, content string
+	var hasEquiv, hasContent bool
+	for _, a := range n.Attr {
+		if a.Namespace != "" {
+			continue
+		}
+		switch a.Key {
+		case "http-equiv":
+			if !hasEquiv {
+				equiv, hasEquiv = a.Val, true
+			}
+		case "content":
+			if !hasContent {
+				content, hasContent = a.Val, true
 			}
 		}
-		return "", false
 	}
-	return visit(doc)
+	if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {
+		return content, true
+	}
+	return "", false
 }

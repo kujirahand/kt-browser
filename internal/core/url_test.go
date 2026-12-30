@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -222,6 +223,100 @@ func TestNormalizeInputCredentialGuard(t *testing.T) {
 				t.Errorf("NormalizeInput(%q) = %q, %v; want %q", tt.input, got, err, SearchURL(tt.input))
 			}
 		})
+	}
+}
+
+// TestNormalizeInputCredentialRegions は、コロンから次の "@" までの区間で認証情報らしさを判定することと、
+// 時刻・ポート番号・バージョン表記のコロンを候補から外すことを確かめる。
+func TestNormalizeInputCredentialRegions(t *testing.T) {
+	base, err := url.Parse("https://example.com/dir/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		input string
+		base  *url.URL
+	}{
+		// 1. 前にある "/" はコロンの候補を無効化しない
+		{"open https://user:secret@example.com", nil},
+		{"see //user:secret@example.com", nil},
+		{"foo/user:secret@example.com", nil},
+		{"/user:secret@example.com", nil},
+		{"./user:secret@example.com", nil},
+		{"/user:my secret@example.com", nil},
+		// 2. base ありの相対参照は空白がなくても判定する
+		{"/user:secret@example.com", base},
+		{"./user:secret@example.com", base},
+		{"/user:my secret@example.com", base},
+		// 3. 有効な時刻でなければ数値でも免除しない（全角コロン U+FF1A を含む）
+		{"123456：999999@example.com", nil},
+		{"user: 1234:5678@example.com", nil},
+		{"user: 10:30@example.com", nil},
+		// 4. ドメイン部に ":" を含むものはメールアドレスではない
+		{"contact alice@corp.com:my secret@example.com", nil},
+		// 7. 後ろにホストがない末尾の "@"
+		{"foo user:secret@", nil},
+		{"user: my secret @", nil},
+		// 8. URL の権限部のコロンは、パスにコロンがあっても候補のまま
+		{"see https://user:secret@example.com/wiki/Help:Contents", nil},
+		// 9. ラベルのコロンがあっても、別の候補コロンと末尾の "@" は認証情報らしい
+		{"Note: user:secret@", nil},
+	} {
+		if got, err := NormalizeInput(tt.input, tt.base); err == nil || got != "" {
+			t.Errorf("NormalizeInput(%q, base=%v) = %q, %v; want error and empty URL", tt.input, tt.base != nil, got, err)
+		}
+	}
+	// "から" は「から」、"会議室" は「会議室」。
+	for _, input := range []string{
+		"10:30から @会議室",
+		"(10:30) @station",
+		"10:30, alice@example.com",
+		"10:30am @station",
+		"14:00-15:00 @会議室",
+		"Note: contact alice@example.com",
+		"connect to localhost:8080 @team",
+		"see example.com:8080/api @team",
+		"version 1.2: contact alice@example.com",
+		"step 1: email alice@example.com",
+		// URL のパス内部のコロン
+		"see https://en.wikipedia.org/wiki/Help:Contents @team",
+		// ラベルのコロンと後ろにホストがない末尾の "@"
+		"Note: ping @",
+	} {
+		if got, err := NormalizeInput(input, nil); err != nil || got != SearchURL(input) {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want %q", input, got, err, SearchURL(input))
+		}
+	}
+	// 通常の相対パス・クエリは従来どおり解決する。
+	for _, tt := range []struct{ input, want string }{
+		{"/wiki/Help:Contents", "https://example.com/wiki/Help:Contents"},
+		{"./x?q=user:pw@example.com", "https://example.com/dir/x?q=user:pw@example.com"},
+		{"#a:b@c", "https://example.com/dir/page.html#a:b@c"},
+	} {
+		if got, err := NormalizeInput(tt.input, base); err != nil || got != tt.want {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want %q", tt.input, got, err, tt.want)
+		}
+	}
+}
+
+func TestNumericTokenEnd(t *testing.T) {
+	long := "8080" + strings.Repeat(" ", 1<<16) + "x"
+	for _, tt := range []struct {
+		s    string
+		want bool
+	}{
+		{"8080", true},
+		{"8080 @team", true},
+		{"8080/api", true},
+		{long, true},
+		{"8080@example.com", false},
+		{"80x", false},
+		{"", false},
+		{" 8080", false},
+	} {
+		if got := numericTokenEnd(tt.s); got != tt.want {
+			t.Errorf("numericTokenEnd(%.20q) = %v, want %v", tt.s, got, tt.want)
+		}
 	}
 }
 

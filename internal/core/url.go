@@ -54,7 +54,14 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	}
 	if isRelativeRef(s) {
 		if base != nil {
-			if strings.ContainsFunc(s, unicode.IsSpace) && looksLikeCredentials(s) {
+			// 空白がなければクエリ・フラグメント（"?q=foo:bar@example.com" など）は判定から外す。
+			guarded := s
+			if !strings.ContainsFunc(s, unicode.IsSpace) {
+				if end := strings.IndexAny(s, "?#"); end >= 0 {
+					guarded = s[:end]
+				}
+			}
+			if looksLikeCredentials(guarded) {
 				return invalid()
 			}
 			if ref, err := url.Parse(s); err == nil {
@@ -192,9 +199,6 @@ func equalRawHost(a, b string) bool {
 // fullwidthCredentialMarks は判定時だけ全角の "：" "＠" を半角と同一視する。
 var fullwidthCredentialMarks = strings.NewReplacer("：", ":", "＠", "@")
 
-// timeToken は "10:30" "10:30:00" "10:30am" "14:00-15:00" のような時刻（範囲）のトークン。
-var timeToken = regexp.MustCompile(`(?i)^(?:[01]?\d|2[0-4]):[0-5]\d(?::[0-5]\d)?(?:am|pm)?(?:[-~\x{301C}\x{FF5E}](?:[01]?\d|2[0-4]):[0-5]\d(?::[0-5]\d)?(?:am|pm)?)?$`)
-
 // spaceAfterFullwidthLabels は "宛先：alice@example.com" のように既知のラベル語・日本語ラベルの
 // 直後にある全角コロンを "宛先: " と同じに扱えるよう、半角コロンと空白に置き換える。
 // "user：pass@example.com" のような認証情報らしい入力は変えない。
@@ -221,8 +225,12 @@ func spaceAfterFullwidthLabels(s string) string {
 	return b.String()
 }
 
+// looksLikeCredentials は "user:secret@host" のような認証情報らしい部分を含む入力なら true を返す。
+// 候補のコロン（時刻・ポート番号・バージョン表記・メンション内を除く）の後ろに "@"（メールアドレスを除く）があり、
+// コロンから次の "@" までの区間に "/" がなければ認証情報らしいとみなす。
 func looksLikeCredentials(s string) bool {
 	s = fullwidthCredentialMarks.Replace(spaceAfterFullwidthLabels(s))
+	exempt := exemptColons(s)
 	emailAt := make(map[int]bool)
 	if strings.ContainsFunc(s, unicode.IsSpace) {
 		start := 0
@@ -241,36 +249,35 @@ func looksLikeCredentials(s string) bool {
 			}
 			token := s[start:end]
 			// ラベルのコロンの後ろなら連絡語がなくてもメールアドレスとみなす。
-			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && !attachedColon && (colonBeforeEmail && colonHasLabel || !colonBeforeEmail && isContactWord(previous)) {
+			// ローカル部にもドメイン部にも ":" や "/" を含むものはメールアドレスとみなさない。
+			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token, ":/") && strings.Contains(token[at+1:], ".") && !attachedColon && (colonBeforeEmail && colonHasLabel || !colonBeforeEmail && isContactWord(previous)) {
 				emailAt[start+at] = true
 			}
-			// 時刻のコロンは認証情報の区切りとして扱わない。
-			if !timeToken.MatchString(token) {
-				// "/" の後や、メールアドレス・メンションの "@" の後のコロンは対象外。
-				// それ以外の "@" の後（"alice@corp.com:pw" のユーザー名）は対象に含める。
-				blocked, hasAt := false, false
-				for i, r := range token {
-					if r == '/' || (r == '@' && (i == 0 || emailAt[start+i])) {
-						blocked = true
-					} else if r == '@' {
-						hasAt = true
+			// "/" の後や、メールアドレス・メンションの "@" の後のコロンは対象外。
+			// それ以外の "@" の後（"alice@corp.com:pw" のユーザー名）は対象に含める。
+			// 時刻・ポート番号・バージョン表記のコロンは認証情報の区切りとして扱わない。
+			blocked, hasAt := false, false
+			for i, r := range token {
+				if r == '/' || (r == '@' && (i == 0 || emailAt[start+i])) {
+					blocked = true
+				} else if r == '@' {
+					hasAt = true
+				}
+				if r != ':' || exempt[start+i] {
+					continue
+				}
+				if start+i+1 < len(s) {
+					next, _ := utf8.DecodeRuneInString(s[start+i+1:])
+					if !unicode.IsSpace(next) {
+						attachedColon = true
 					}
-					if r != ':' {
-						continue
+				}
+				if !blocked {
+					if !colonBeforeEmail {
+						colonHasLabel = true
 					}
-					if start+i+1 < len(s) {
-						next, _ := utf8.DecodeRuneInString(s[start+i+1:])
-						if !unicode.IsSpace(next) {
-							attachedColon = true
-						}
-					}
-					if !blocked {
-						if !colonBeforeEmail {
-							colonHasLabel = true
-						}
-						colonBeforeEmail = true
-						colonHasLabel = colonHasLabel && !hasAt && i > 0 && isLabel(token[:i])
-					}
+					colonBeforeEmail = true
+					colonHasLabel = colonHasLabel && !hasAt && i > 0 && isLabel(token[:i])
 				}
 			}
 			if token != "" {
@@ -283,96 +290,57 @@ func looksLikeCredentials(s string) bool {
 			start = end + size
 		}
 	}
-	colon := strings.IndexByte(s, ':')
-	secondColon := -1
-	if colon >= 0 {
-		if offset := strings.IndexByte(s[colon+1:], ':'); offset >= 0 {
-			secondColon = colon + 1 + offset
-		}
-	}
-	prefixOK := false
-	lastContent := -1
-	for i, r := range s {
-		if r != '/' && r != '?' && r != '#' && !unicode.IsSpace(r) {
-			lastContent = i
-		}
-	}
-	// Track the end and punctuation of each host candidate in one reverse pass.
-	nextEnd, nextSpecial := len(s), len(s)
-	hostMatch := make([]bool, len(s))
+	// 各位置より後ろで最も近い "@"（メールアドレスを除く）・"/"・空白の位置を逆順の1パスで求める。
+	// 後ろにホストがない末尾の "@"（"user:secret@"）も "@" として数える。
 	nextAt := make([]int, len(s))
-	lastHostAt := -1
-	nearestAt := len(s)
+	nextSlash := make([]int, len(s))
+	nextSpace := make([]int, len(s))
+	lastAt := -1
+	nearestAt, nearestSlash, nearestSpace := len(s), len(s), len(s)
 	for i := len(s) - 1; i >= 0; i-- {
-		nextAt[i] = nearestAt
+		nextAt[i], nextSlash[i], nextSpace[i] = nearestAt, nearestSlash, nearestSpace
 		r, _ := utf8.DecodeRuneInString(s[i:])
-		if s[i] == '/' || s[i] == '?' || s[i] == '#' || unicode.IsSpace(r) {
-			nextEnd = i
-			nextSpecial = len(s)
-		}
-		if s[i] == '.' || s[i] == ':' {
-			nextSpecial = i
-		}
-		if s[i] == '@' && !emailAt[i] {
+		switch {
+		case unicode.IsSpace(r):
+			nearestSpace = i
+		case s[i] == '/':
+			nearestSlash = i
+		case s[i] == '@' && !emailAt[i]:
 			nearestAt = i
-			if i < lastContent && lastHostAt < 0 {
-				lastHostAt = i
+			if lastAt < 0 {
+				lastAt = i
 			}
-			hostMatch[i] = nextSpecial < nextEnd || strings.EqualFold(s[i+1:nextEnd], "localhost")
 		}
 	}
-	tokenStart := 0
-	hasSlashAt, allDigits, hasDot, inTime := false, true, false, false
-	slashAfterColon := false
+	// labelBeforeBareAt は、i のコロンがラベル（"Note: ping @" の "Note:"）で、
+	// 次の "@" が後ろにホストがない末尾の "@" なら true を返す。この組み合わせは認証情報とみなさない。
+	labelBeforeBareAt := func(i, wordStart int) bool {
+		return nextSpace[nextAt[i]] == nextAt[i]+1 && nextSpace[i] == i+1 && i > wordStart && isLabel(s[wordStart:i])
+	}
+	tokenStart, hasDot, inMention := true, false, false
+	wordStart := 0
 	for i, r := range s {
-		if i == tokenStart {
-			end := strings.IndexFunc(s[i:], unicode.IsSpace)
-			if end < 0 {
-				end = len(s) - i
-			}
-			inTime = timeToken.MatchString(s[i : i+end])
-		}
-		candidate := r == ':' && !hasSlashAt && !inTime && !(i > tokenStart && allDigits && numericTokenEnd(s[i+1:nextAt[i]]))
-
-		if i == colon {
-			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:nextAt[i]])
-		}
-		if r == '@' && !emailAt[i] && prefixOK && i > colon {
-			if i < lastContent && (secondColon < 0 || secondColon >= i) {
+		if r == ':' && !exempt[i] && !inMention && i < lastAt && !labelBeforeBareAt(i, wordStart) {
+			// コロンから次の "@" までの区間に "/" がなければ認証情報らしい。
+			if nextSlash[i] > nextAt[i] && !timeFollows(s, i+1, nextAt[i]) {
 				return true
 			}
-			prev, _ := utf8.DecodeLastRuneInString(s[:i])
-			next, _ := utf8.DecodeRuneInString(s[colon+1:])
-			if hostMatch[i] || (i+1 < len(s) && !unicode.IsSpace(next)) || !unicode.IsSpace(prev) || slashAfterColon {
+			// "first.last:my secret/part@example.com" のようにドットを含むユーザー名は、
+			// コロンと同じ語の中に "/" がなければ認証情報らしい。
+			if hasDot && nextSlash[i] > min(nextAt[i], nextSpace[i]) {
 				return true
 			}
-		}
-		if candidate && hasDot && i < lastHostAt {
-			return true
-		}
-		if candidate && !strings.HasPrefix(s[i+1:], "//") && i < lastHostAt {
-			if !startsWithTime(s[i+1 : nextAt[i]]) {
-				return true
-			}
-		}
-		if i > colon && r == '/' {
-			slashAfterColon = true
 		}
 		if unicode.IsSpace(r) {
-			tokenStart = i + utf8.RuneLen(r)
-			hasSlashAt = false
-			allDigits = true
-			hasDot = false
-		} else {
-			if r == '.' {
-				hasDot = true
-			}
-			if r == '/' || (r == '@' && (i == tokenStart || emailAt[i])) {
-				hasSlashAt = true
-			}
-			if r < '0' || r > '9' {
-				allDigits = false
-			}
+			tokenStart, hasDot, inMention = true, false, false
+			wordStart = i + utf8.RuneLen(r)
+			continue
+		}
+		if tokenStart {
+			tokenStart, inMention = false, r == '@'
+		}
+		if r == '.' {
+			hasDot = true
 		}
 	}
 	return false
@@ -424,6 +392,72 @@ func isPlainLabel(label string) bool {
 	})
 }
 
+// exemptColons は認証情報の区切りとみなさないコロンの位置を返す。
+// 対象は時刻（"10:30" など）、ホストのポート番号（"localhost:8080" "example.com:8080/api"）、
+// 列挙・バージョン表記（"1.2: " "1: "）、URL のパス内部（"https://host/wiki/Help:Contents"）のコロン。
+func exemptColons(s string) []bool {
+	exempt := make([]bool, len(s))
+	wordStart := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case unicode.IsSpace(r) || r == '/' || r == '@':
+			wordStart = i + size
+		case r == ':':
+			word := s[wordStart:i]
+			next, _ := utf8.DecodeRuneInString(s[i+1:])
+			if (strings.Contains(word, ".") || strings.EqualFold(word, "localhost")) && numericTokenEnd(s[i+1:]) ||
+				isVersionWord(word) && unicode.IsSpace(next) {
+				exempt[i] = true
+			}
+		}
+		if end := timeEnd(s, i); end >= 0 {
+			for j := i; j < end; j++ {
+				exempt[j] = exempt[j] || s[j] == ':'
+			}
+			i = end
+			continue
+		}
+		i += size
+	}
+	exemptURLPathColons(s, exempt)
+	return exempt
+}
+
+// exemptURLPathColons は "://" を含む語の中で、"://" の後ろで最初に現れる "/" より後ろのコロン
+// （"https://en.wikipedia.org/wiki/Help:Contents" の "Help:"）を exempt に加える。
+// 権限部のコロン（"https://user:secret@example.com" の "user:"）は候補のまま残す。
+func exemptURLPathColons(s string, exempt []bool) {
+	for start := 0; start < len(s); {
+		end := len(s)
+		if n := strings.IndexFunc(s[start:], unicode.IsSpace); n >= 0 {
+			end = start + n
+		}
+		token := s[start:end]
+		if sep := strings.Index(token, "://"); sep >= 0 {
+			if slash := strings.IndexByte(token[sep+3:], '/'); slash >= 0 {
+				for j := start + sep + 3 + slash + 1; j < end; j++ {
+					exempt[j] = exempt[j] || s[j] == ':'
+				}
+			}
+		}
+		if end == len(s) {
+			break
+		}
+		_, size := utf8.DecodeRuneInString(s[end:])
+		start = end + size
+	}
+}
+
+// isVersionWord は "1.2" "v2.0" "1" のように "." を含み数字で終わる語か、数字だけの語なら true を返す。
+func isVersionWord(word string) bool {
+	if word == "" || word[len(word)-1] < '0' || word[len(word)-1] > '9' {
+		return false
+	}
+	return strings.Contains(word, ".") || strings.Trim(word, "0123456789") == ""
+}
+
+// numericTokenEnd は s が数字の並びで始まり、その直後が終端・空白・"/" なら true を返す。
 func numericTokenEnd(s string) bool {
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
@@ -432,34 +466,98 @@ func numericTokenEnd(s string) bool {
 	if i == 0 {
 		return false
 	}
-	return strings.TrimFunc(s[i:], unicode.IsSpace) == ""
-}
-
-// startsWithTime reports a whitespace-prefixed time followed only by whitespace.
-func startsWithTime(s string) bool {
-	trimmed := strings.TrimLeftFunc(s, unicode.IsSpace)
-	if len(trimmed) == len(s) {
-		return false
-	}
-	if timeToken.MatchString(strings.TrimRightFunc(trimmed, unicode.IsSpace)) {
+	if i == len(s) || s[i] == '/' {
 		return true
 	}
-	i := 0
-	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {
+	r, _ := utf8.DecodeRuneInString(s[i:])
+	return unicode.IsSpace(r)
+}
+
+// timeEnd は s[p:] が有効な時刻（"10:30" "10:30:00" "10:30am" "14:00-15:00" など）で始まり、
+// その後ろが終端・空白・句読点・ひらがな（"から" などの助詞）なら時刻の終わりの位置を、そうでなければ -1 を返す。
+func timeEnd(s string, p int) int {
+	if p > 0 {
+		prev, _ := utf8.DecodeLastRuneInString(s[:p])
+		if unicode.IsLetter(prev) || unicode.IsDigit(prev) || strings.ContainsRune("@:.", prev) {
+			return -1
+		}
+	}
+	end := clockEnd(s, p)
+	if end < 0 {
+		return -1
+	}
+	// "14:00-15:00" のような範囲
+	if r, size := utf8.DecodeRuneInString(s[end:]); strings.ContainsRune("-~〜～", r) {
+		if e := clockEnd(s, end+size); e >= 0 {
+			end = e
+		}
+	}
+	if end == len(s) {
+		return end
+	}
+	r, _ := utf8.DecodeRuneInString(s[end:])
+	if r < utf8.RuneSelf {
+		if unicode.IsSpace(r) || strings.ContainsRune(",.;!?)]}\"'", r) {
+			return end
+		}
+		return -1
+	}
+	if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.Is(unicode.Hiragana, r) {
+		return end
+	}
+	return -1
+}
+
+// clockEnd は s[p:] が HH:MM または HH:MM:SS（HH は 0〜23、MM・SS は 00〜59）と省略可能な am/pm で
+// 始まるなら、その終わりの位置を返す。そうでなければ -1 を返す。
+func clockEnd(s string, p int) int {
+	i := p
+	for i < len(s) && i-p <= 2 && s[i] >= '0' && s[i] <= '9' {
 		i++
 	}
-	if i == 0 || i >= len(trimmed) || trimmed[i] != ':' {
+	if i == p || i-p > 2 {
+		return -1
+	}
+	if h, _ := strconv.Atoi(s[p:i]); h > 23 {
+		return -1
+	}
+	end := i
+	for n := 0; n < 2 && sexagesimalAt(s, end); n++ {
+		end += 3
+	}
+	if end == i {
+		return -1
+	}
+	if end+2 <= len(s) && (strings.EqualFold(s[end:end+2], "am") || strings.EqualFold(s[end:end+2], "pm")) {
+		end += 2
+	}
+	return end
+}
+
+// sexagesimalAt は s[i:] が ":00"〜":59" で始まり、その直後が数字でなければ true を返す。
+func sexagesimalAt(s string, i int) bool {
+	return i+3 <= len(s) && s[i] == ':' && s[i+1] >= '0' && s[i+1] <= '5' && s[i+2] >= '0' && s[i+2] <= '9' &&
+		(i+3 == len(s) || s[i+3] < '0' || s[i+3] > '9')
+}
+
+// timeFollows は s[from:to] が空白・時刻・空白だけからなる（"time: 10:30 @station" のコロンの後ろ）なら true を返す。
+func timeFollows(s string, from, to int) bool {
+	p := from
+	for p < to {
+		r, size := utf8.DecodeRuneInString(s[p:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		p += size
+	}
+	if p == from || p == to {
 		return false
 	}
-	i++
-	start := i
-	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {
-		i++
-	}
-	if i == start {
+	end := timeEnd(s, p)
+	if end < 0 || end > to {
 		return false
 	}
-	return strings.TrimFunc(trimmed[i:], unicode.IsSpace) == ""
+	return strings.TrimLeftFunc(s[end:to], unicode.IsSpace) == ""
 }
 
 func knownUnsupportedScheme(s string) bool {
