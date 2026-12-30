@@ -55,7 +55,12 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if isRelativeRef(s) {
 		if base != nil {
 			if ref, err := url.Parse(s); err == nil {
-				return normalizeURL(base.ResolveReference(ref)), nil
+				resolved := normalizeURL(base.ResolveReference(ref))
+				u, err := url.Parse(resolved)
+				if err != nil || ValidateURL(u) != nil {
+					return invalid()
+				}
+				return resolved, nil
 			}
 		}
 		return search()
@@ -138,7 +143,17 @@ func normalizeURL(u *url.URL) string {
 	} else {
 		u.Host = strings.ToLower(u.Host)
 	}
-	u.RawQuery = strings.ReplaceAll(u.RawQuery, " ", "+")
+	var query strings.Builder
+	for _, r := range u.RawQuery {
+		if r == ' ' {
+			query.WriteByte('+')
+		} else if unicode.IsSpace(r) {
+			query.WriteString(url.QueryEscape(string(r)))
+		} else {
+			query.WriteRune(r)
+		}
+	}
+	u.RawQuery = query.String()
 	return u.String()
 }
 
@@ -172,6 +187,29 @@ func equalRawHost(a, b string) bool {
 }
 
 func looksLikeCredentials(s string) bool {
+	emailAt := make(map[int]bool)
+	if strings.ContainsFunc(s, unicode.IsSpace) {
+		start := 0
+		for start < len(s) {
+			end := start
+			for end < len(s) {
+				r, size := utf8.DecodeRuneInString(s[end:])
+				if unicode.IsSpace(r) {
+					break
+				}
+				end += size
+			}
+			token := s[start:end]
+			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && !hasAttachedColon(s[:start]) {
+				emailAt[start+at] = true
+			}
+			if end == len(s) {
+				break
+			}
+			_, size := utf8.DecodeRuneInString(s[end:])
+			start = end + size
+		}
+	}
 	colon := strings.IndexByte(s, ':')
 	secondColon := -1
 	if colon >= 0 {
@@ -202,7 +240,7 @@ func looksLikeCredentials(s string) bool {
 		if s[i] == '.' || s[i] == ':' {
 			nextSpecial = i
 		}
-		if s[i] == '@' {
+		if s[i] == '@' && !emailAt[i] {
 			nearestAt = i
 			if i < lastContent && lastHostAt < 0 {
 				lastHostAt = i
@@ -214,21 +252,12 @@ func looksLikeCredentials(s string) bool {
 	hasSlashAt, allDigits, hasDot := false, true, false
 	slashAfterColon := false
 	for i, r := range s {
-		candidate := r == ':' && i > tokenStart && !hasSlashAt && !(allDigits && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9')
-		if candidate && i+1 < len(s) {
-			next, _ := utf8.DecodeRuneInString(s[i+1:])
-			at := nextAt[i]
-			if unicode.IsSpace(next) && at < len(s) {
-				prev, _ := utf8.DecodeLastRuneInString(s[:at])
-				if !unicode.IsSpace(prev) {
-					candidate = false
-				}
-			}
-		}
+		candidate := r == ':' && i > tokenStart && !hasSlashAt && !(allDigits && numericTokenEnd(s[i+1:]))
+
 		if i == colon {
 			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:nextAt[i]])
 		}
-		if r == '@' && prefixOK && i > colon {
+		if r == '@' && !emailAt[i] && prefixOK && i > colon {
 			if i < lastContent && (secondColon < 0 || secondColon >= i) {
 				return true
 			}
@@ -267,6 +296,33 @@ func looksLikeCredentials(s string) bool {
 		}
 	}
 	return false
+}
+
+func hasAttachedColon(s string) bool {
+	for i, r := range s {
+		if r == ':' && i+1 < len(s) {
+			next, _ := utf8.DecodeRuneInString(s[i+1:])
+			if !unicode.IsSpace(next) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func numericTokenEnd(s string) bool {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return false
+	}
+	if i == len(s) || s[i] == '@' {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(s[i:])
+	return unicode.IsSpace(r)
 }
 
 // startsWithTime reports a whitespace-prefixed time followed only by whitespace.

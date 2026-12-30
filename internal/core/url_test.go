@@ -117,7 +117,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
-	for _, input := range []string{"123:my secret @intranet", "user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
+	for _, input := range []string{"123:my secret @intranet", "123:4my secret @intranet", "user: my secret@intranet", "user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {
@@ -161,6 +161,18 @@ func TestNormalizeRelativeSearchCredentials(t *testing.T) {
 	}{{"./ordinary path", nil}, {"./ordinary%zz", base}} {
 		if got, err := NormalizeInput(tt.input, tt.base); err != nil || got != SearchURL(tt.input) {
 			t.Errorf("NormalizeInput(%q) = %q, %v", tt.input, got, err)
+		}
+	}
+}
+
+func TestRelativeURLValidation(t *testing.T) {
+	for _, raw := range []string{"ftp://example.com/", "https://example.com:70000/"} {
+		base, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := NormalizeInput("?q=test", base); err == nil || got != "" {
+			t.Errorf("NormalizeInput with base %q = %q, %v; want error", raw, got, err)
 		}
 	}
 }

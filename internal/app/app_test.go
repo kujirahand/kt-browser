@@ -816,6 +816,17 @@ func TestRelativeQueryWithSpaces(t *testing.T) {
 		t.Fatalf("request not received: %s", a.status)
 	}
 	a.enterURLMode()
+	a.input = []rune("?q=東京\u3000駅")
+	a.submitInput()
+	select {
+	case got := <-queries:
+		if got != "東京\u3000駅" {
+			t.Fatalf("q = %q, want 東京\u3000駅", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("request not received: %s", a.status)
+	}
+	a.enterURLMode()
 	a.input = []rune("?q=foo:bar@example.com")
 	a.submitInput()
 	select {
