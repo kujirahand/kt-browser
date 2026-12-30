@@ -614,6 +614,35 @@ func TestTinyBarStatusAndModeClicks(t *testing.T) {
 	}
 }
 
+func TestTinyBarStatusClickCancelsLinkNumber(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		for i := 1; i <= 12; i++ {
+			fmt.Fprintf(w, `<a href="/link%d">link</a> `, i)
+		}
+	}))
+	defer srv.Close()
+	a, screen := newTestApp(t, 32, 24)
+	a.open(srv.URL + "/page")
+	if len(a.page.Links) < 12 {
+		t.Fatalf("links = %d, want at least 12", len(a.page.Links))
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+	a.draw()
+	if got := rowText(screen, 23, 32); !strings.Contains(got, "リンク番号: 1_") {
+		t.Fatalf("status row = %q", got)
+	}
+	a.click(1, 23)
+	if a.digit != 0 || a.status != "" {
+		t.Fatalf("digit = %q, status = %q", a.digit, a.status)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', 0))
+	if requests.Load() != 1 || a.digit != '2' || a.status != "リンク番号: 2_" {
+		t.Fatalf("requests = %d, digit = %q, status = %q", requests.Load(), a.digit, a.status)
+	}
+}
+
 func TestInvalidURLShowsError(t *testing.T) {
 	a, screen := newTestApp(t, 80, 24)
 	a.enterURLMode()

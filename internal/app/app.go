@@ -995,7 +995,10 @@ func (a *App) drawBottomBar(y, w int) {
 	a.fillRow(y, w, styleBar)
 	if a.status != "" && w < tinyBarWidth {
 		x := a.drawStatus(0, y, w)
-		a.addHit(y, 0, x, func() { a.setStatus("") })
+		a.addHit(y, 0, x, func() {
+			a.digit = 0
+			a.setStatus("")
+		})
 		x = a.drawText(x, y, w, " ", styleBar)
 		a.drawModeLabel(x, y, w)
 		return

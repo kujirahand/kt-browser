@@ -189,8 +189,11 @@ func looksLikeCredentials(s string) bool {
 	// Track the end and punctuation of each host candidate in one reverse pass.
 	nextEnd, nextSpecial := len(s), len(s)
 	hostMatch := make([]bool, len(s))
+	nextAt := make([]int, len(s))
 	lastHostAt := -1
+	nearestAt := len(s)
 	for i := len(s) - 1; i >= 0; i-- {
+		nextAt[i] = nearestAt
 		r, _ := utf8.DecodeRuneInString(s[i:])
 		if s[i] == '/' || s[i] == '?' || s[i] == '#' || unicode.IsSpace(r) {
 			nextEnd = i
@@ -200,6 +203,7 @@ func looksLikeCredentials(s string) bool {
 			nextSpecial = i
 		}
 		if s[i] == '@' {
+			nearestAt = i
 			if i < lastContent && lastHostAt < 0 {
 				lastHostAt = i
 			}
@@ -212,7 +216,7 @@ func looksLikeCredentials(s string) bool {
 	for i, r := range s {
 		candidate := r == ':' && i > tokenStart && !hasSlashAt && !allDigits
 		if i == colon {
-			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:])
+			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:nextAt[i]])
 		}
 		if r == '@' && prefixOK && i > colon {
 			if i < lastContent && (secondColon < 0 || secondColon >= i) {
@@ -228,7 +232,7 @@ func looksLikeCredentials(s string) bool {
 			return true
 		}
 		if candidate && !strings.HasPrefix(s[i+1:], "//") && i < lastHostAt {
-			if !startsWithTime(s[i+1:]) {
+			if !startsWithTime(s[i+1 : nextAt[i]]) {
 				return true
 			}
 		}
@@ -255,7 +259,7 @@ func looksLikeCredentials(s string) bool {
 	return false
 }
 
-// startsWithTime reports a whitespace-prefixed time such as " 10:30".
+// startsWithTime reports a whitespace-prefixed time followed only by whitespace.
 func startsWithTime(s string) bool {
 	trimmed := strings.TrimLeftFunc(s, unicode.IsSpace)
 	if len(trimmed) == len(s) {
@@ -276,11 +280,7 @@ func startsWithTime(s string) bool {
 	if i == start {
 		return false
 	}
-	if i == len(trimmed) {
-		return true
-	}
-	r, _ := utf8.DecodeRuneInString(trimmed[i:])
-	return unicode.IsSpace(r)
+	return strings.TrimFunc(trimmed[i:], unicode.IsSpace) == ""
 }
 
 func knownUnsupportedScheme(s string) bool {
