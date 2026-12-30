@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -676,9 +677,12 @@ func TestRefreshTargetNormalizesZeroPaddedDefaultPorts(t *testing.T) {
 func TestFetchMetaRefreshUsesBase(t *testing.T) {
 	for _, tt := range []struct{ base, want string }{{"/other/", "/other/next"}, {"../relative/", "/relative/next"}} {
 		t.Run(tt.base, func(t *testing.T) {
+			var mu sync.Mutex
 			var paths []string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
 				paths = append(paths, r.URL.Path)
+				mu.Unlock()
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				if r.URL.Path == "/dir/page" {
 					fmt.Fprintf(w, `<base href="%s"><meta http-equiv="refresh" content="0;url=next">`, tt.base)
@@ -689,8 +693,53 @@ func TestFetchMetaRefreshUsesBase(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			if res.FinalURL != srv.URL+tt.want || len(paths) != 2 || paths[1] != tt.want {
 				t.Fatalf("FinalURL = %q, paths = %v; want %s", res.FinalURL, paths, tt.want)
+			}
+		})
+	}
+}
+
+func TestFetchMetaRefreshDocumentBase(t *testing.T) {
+	for _, tc := range []struct{ name, start, page, base, want string }{
+		{"malformed", "/page", "/page", `<nav><aside></nav><base href="/assets/">`, "/assets/next"},
+		{"absolute", "/page", "/page", "absolute", "/assets/next"},
+		{"redirect", "/start", "/dir/page", `<base href="../assets/">`, "/assets/next"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var paths []string
+			var serverURL string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				paths = append(paths, r.URL.Path)
+				mu.Unlock()
+				if tc.start != tc.page && r.URL.Path == tc.start {
+					http.Redirect(w, r, tc.page, http.StatusFound)
+					return
+				}
+				if r.URL.Path == tc.page {
+					base := tc.base
+					if base == "absolute" {
+						base = `<base href="` + serverURL + `/assets/">`
+					}
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprint(w, base+`<meta http-equiv="refresh" content="0;url=next"><a href="next">next</a>`)
+				}
+			}))
+			defer srv.Close()
+			serverURL = srv.URL
+			res, err := NewFetcher().Fetch(srv.URL + tc.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			got := append([]string(nil), paths...)
+			mu.Unlock()
+			if res.FinalURL != srv.URL+tc.want || got[len(got)-1] != tc.want {
+				t.Fatalf("FinalURL = %q, paths = %v", res.FinalURL, got)
 			}
 		})
 	}

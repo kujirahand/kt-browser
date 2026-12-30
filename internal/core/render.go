@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/url"
@@ -218,6 +219,19 @@ func extractTitle(doc *html.Node) string {
 		}
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// DocumentBase は HTML の文書基準 URL を返す。ページ URL が無効なら false を返す。
+func DocumentBase(body []byte, pageURL string) (string, bool) {
+	base, err := url.Parse(pageURL)
+	if err != nil || !IsNavigableScheme(base.Scheme) || base.Host == "" {
+		return "", false
+	}
+	doc, err := html.ParseWithOptions(bytes.NewReader(body), html.ParseOptionEnableScripting(false))
+	if err != nil {
+		return "", false
+	}
+	return documentBase(doc, base).String(), true
 }
 
 // documentBase は相対リンクの解決基準を返す。最初の <base href> を docURL で解決したものを使い、

@@ -373,6 +373,7 @@ func (a *App) syncHistory() {
 }
 
 func (a *App) toggle() {
+	a.digit = 0
 	a.contentOnly = !a.contentOnly
 	a.rerender()
 	a.scroll = 0
@@ -518,7 +519,6 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.reload()
 		return
 	case tcell.KeyCtrlT:
-		a.digit = 0
 		a.toggle()
 		return
 	case tcell.KeyCtrlG, tcell.KeyTab: // 端末では Ctrl+I は Tab と区別できない
@@ -962,7 +962,7 @@ func (a *App) drawCandidates(y, w int) {
 
 // 下部バーの幅による描き分け。narrowBarWidth 未満の幅では、状態メッセージの領域を残すため
 // ボタンを短縮形で描く。さらに tinyBarWidth 未満で状態メッセージがあるときは、ボタン列を描かず
-// モード表示と状態メッセージを先頭から描く。
+// 状態メッセージとモード表示を先頭から描く。
 const (
 	narrowBarWidth = 110
 	tinyBarWidth   = 56
@@ -971,9 +971,9 @@ const (
 func (a *App) drawBottomBar(y, w int) {
 	a.fillRow(y, w, styleBar)
 	if a.status != "" && w < tinyBarWidth {
-		x := a.drawModeLabel(0, y, w)
+		x := a.drawStatus(0, y, w)
 		x = a.drawText(x, y, w, " ", styleBar)
-		a.drawStatus(x, y, w)
+		a.drawModeLabel(x, y, w)
 		return
 	}
 	buttons := []struct {
@@ -1032,10 +1032,10 @@ func (a *App) drawModeLabel(x, y, w int) int {
 }
 
 // drawStatus は状態メッセージを x から右端まで描く。収まらない部分は省略する。
-func (a *App) drawStatus(x, y, w int) {
+func (a *App) drawStatus(x, y, w int) int {
 	style := styleBar
 	if a.statusErr {
 		style = styleBarError
 	}
-	a.drawText(x, y, w, a.status, style)
+	return a.drawText(x, y, w, a.status, style)
 }

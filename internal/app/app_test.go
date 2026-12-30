@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
@@ -315,17 +316,19 @@ func TestDrawBottomBarTiny(t *testing.T) {
 	a, s := newTestApp(t, 32, 10)
 	a.setError(msg)
 	a.draw()
-	// ボタン列を描かず、モード表示に続けて状態メッセージを先頭から描く
+	// ボタン列を描かず、状態メッセージを先頭から描く
 	bar := rowText(s, 9, 32)
-	const head = "[本文のみ] 読み込み失敗"
+	const head = "読み込み失敗"
 	if !strings.HasPrefix(bar, head) {
 		t.Fatalf("状態メッセージの先頭が見えない: %q", bar)
 	}
-	if _, _, style, _ := s.GetContent(core.DisplayWidth("[本文のみ] "), 9); style != styleBarError {
+	if _, _, style, _ := s.GetContent(0, 9); style != styleBarError {
 		t.Errorf("状態メッセージのスタイルが違う")
 	}
-	// モード表示はクリックで切り替えられる
-	a.click(0, 9)
+	// 短い状態メッセージの後のモード表示はクリックで切り替えられる
+	a.setStatus("OK")
+	a.draw()
+	a.click(3, 9)
 	if a.contentOnly {
 		t.Errorf("モード表示のクリックで切り替わらない")
 	}
@@ -443,9 +446,13 @@ func TestHistoryFollowsFinalURL(t *testing.T) {
 }
 
 func TestResizeCancelsLinkNumber(t *testing.T) {
+	var mu sync.Mutex
 	var requests []string
+	getRequests := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), requests...) }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		requests = append(requests, r.URL.Path)
+		mu.Unlock()
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, `<pre>xx<a href="/hidden">long link</a></pre>`)
 		for i := 0; i < 12; i++ {
@@ -467,16 +474,26 @@ func TestResizeCancelsLinkNumber(t *testing.T) {
 	if a.digit != 0 || !strings.Contains(a.status, "取り消し") {
 		t.Fatalf("digit = %q, status = %q", a.digit, a.status)
 	}
+	a.draw()
+	ch, _, _, _ := screen.GetContent(0, 23)
+	if ch != []rune(a.status)[0] {
+		t.Fatalf("status first cell = %q, status = %q", ch, a.status)
+	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', 0))
-	if len(requests) != 1 {
-		t.Fatalf("unexpected navigation: %v", requests)
+	snapshot := getRequests()
+	if len(snapshot) != 1 {
+		t.Fatalf("unexpected navigation: %v", snapshot)
 	}
 }
 
 func TestClickOnlyDrawnLinkCells(t *testing.T) {
+	var mu sync.Mutex
 	var requests []string
+	getRequests := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), requests...) }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		requests = append(requests, r.URL.Path)
+		mu.Unlock()
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, `<pre><a href="/next">あ</a></pre>`)
 	}))
@@ -490,11 +507,48 @@ func TestClickOnlyDrawnLinkCells(t *testing.T) {
 		t.Fatalf("rightmost cell = %q", main)
 	}
 	a.click(4, top)
-	if len(requests) != 1 {
-		t.Fatalf("blank cell navigated: %v", requests)
+	snapshot := getRequests()
+	if len(snapshot) != 1 {
+		t.Fatalf("blank cell navigated: %v", snapshot)
 	}
 	a.click(0, top)
-	if len(requests) != 2 || requests[1] != "/next" {
-		t.Fatalf("label did not navigate: %v", requests)
+	snapshot = getRequests()
+	if len(snapshot) != 2 || snapshot[1] != "/next" {
+		t.Fatalf("label did not navigate: %v", snapshot)
+	}
+}
+
+func TestClickModeCancelsLinkNumber(t *testing.T) {
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		fmt.Fprint(w, `<nav><a href="/hidden">hidden</a></nav><main>`)
+		for i := 0; i < 12; i++ {
+			fmt.Fprintf(w, `<a href="/link%d">link</a> `, i)
+		}
+		fmt.Fprint(w, `</main>`)
+	}))
+	defer srv.Close()
+	a, _ := newTestApp(t, 120, 24)
+	a.open(srv.URL + "/page")
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+	a.draw()
+	var hit *hitArea
+	for i := range a.hits {
+		h := &a.hits[i]
+		if h.y == 23 && h.x0 > 0 && h.fn != nil {
+			hit = h
+		}
+	}
+	if hit == nil {
+		t.Fatal("mode label not drawn")
+	}
+	a.click(hit.x0, hit.y)
+	if a.digit != 0 {
+		t.Fatalf("digit = %q", a.digit)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', 0))
+	if count.Load() != 1 {
+		t.Fatalf("unexpected navigation: %d requests", count.Load())
 	}
 }
