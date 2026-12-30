@@ -33,7 +33,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
 	parseURL := func(raw string) (string, error) {
 		u, err := url.Parse(raw)
-		if err != nil || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) {
+		if err != nil || ValidateURL(u) != nil || strings.ContainsFunc(s, unicode.IsSpace) {
 			return invalid()
 		}
 		return normalizeURL(u), nil
@@ -62,7 +62,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	}
 	if candidate, ok := userinfoHost(s); ok {
 		u, err := url.Parse("https://" + s)
-		if err != nil || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) || !strings.EqualFold(u.Hostname(), candidate) {
+		if err != nil || ValidateURL(u) != nil || strings.ContainsFunc(s, unicode.IsSpace) || !equalRawHost(rawURLHost(u), candidate) {
 			return invalid()
 		}
 		return normalizeURL(u), nil
@@ -84,6 +84,9 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 		unknownScheme = port == "" || strings.Trim(port, "0123456789") != ""
 	}
 	if strings.ContainsFunc(s, unicode.IsSpace) {
+		if looksLikeCredentials(s) {
+			return invalid()
+		}
 		return SearchURL(s), nil
 	}
 	if unknownScheme {
@@ -91,6 +94,9 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	}
 	authority := hostAuthority(s)
 	if strings.Contains(authority, "@") {
+		if looksLikeCredentials(s) {
+			return invalid()
+		}
 		return SearchURL(s), nil
 	}
 	host := authority
@@ -116,6 +122,9 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if looksLikeHost(authority) || (hasPort && host != "") {
 		return parseURL("https://" + s)
 	}
+	if looksLikeCredentials(s) {
+		return invalid()
+	}
 	return SearchURL(s), nil
 }
 
@@ -126,9 +135,64 @@ func IsNavigableScheme(scheme string) bool {
 
 func normalizeURL(u *url.URL) string {
 	u.Scheme = strings.ToLower(u.Scheme)
-	u.Host = strings.ToLower(u.Host)
+	if i := strings.IndexByte(u.Host, '%'); i >= 0 {
+		u.Host = strings.ToLower(u.Host[:i]) + u.Host[i:]
+	} else {
+		u.Host = strings.ToLower(u.Host)
+	}
 	u.RawQuery = strings.ReplaceAll(u.RawQuery, " ", "+")
 	return u.String()
+}
+
+// ValidateURL はページ遷移可能な URL かを検査する。
+func ValidateURL(u *url.URL) error {
+	if u == nil || !IsNavigableScheme(u.Scheme) || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || !validPort(u.Port()) || strings.ContainsFunc(u.String(), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return errors.New("無効なURLです")
+	}
+	// String はパスなどの空白や制御文字をエスケープするため、デコード済みの値も調べる。
+	if strings.ContainsFunc(u.Host+u.Path+u.RawQuery+u.Fragment, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return errors.New("無効なURLです")
+	}
+	return nil
+}
+
+func rawURLHost(u *url.URL) string {
+	s := u.String()
+	s = strings.TrimPrefix(s, u.Scheme+"://")
+	host := hostPart(s)
+	if strings.HasPrefix(host, "[") {
+		if end := strings.IndexByte(host, ']'); end >= 0 {
+			return host[1:end]
+		}
+	}
+	if i := strings.LastIndexByte(host, ':'); i >= 0 {
+		host = host[:i]
+	}
+	return host
+}
+
+func equalRawHost(a, b string) bool {
+	aAddr, aZone, aHas := strings.Cut(a, "%")
+	bAddr, bZone, bHas := strings.Cut(b, "%")
+	return aHas == bHas && strings.EqualFold(aAddr, bAddr) && aZone == bZone
+}
+
+func looksLikeCredentials(s string) bool {
+	for i, r := range s {
+		if r != '@' || i == 0 {
+			continue
+		}
+		prev := []rune(s[:i])
+		if unicode.IsSpace(prev[len(prev)-1]) {
+			continue
+		}
+		before := s[:i]
+		colon := strings.IndexByte(before, ':')
+		if colon > 0 && !strings.ContainsAny(before[:colon], "/") && !strings.ContainsFunc(before[:colon], unicode.IsSpace) {
+			return true
+		}
+	}
+	return false
 }
 
 func knownUnsupportedScheme(s string) bool {
@@ -142,7 +206,7 @@ func knownUnsupportedScheme(s string) bool {
 func userinfoHost(s string) (string, bool) {
 	authority := hostAuthority(s)
 	at := strings.LastIndexByte(authority, '@')
-	if at < 0 || !strings.Contains(authority[:at], ":") {
+	if at <= 0 || unicode.IsSpace([]rune(authority[:at])[len([]rune(authority[:at]))-1]) || !strings.Contains(authority[:at], ":") {
 		return "", false
 	}
 	host := authority[at+1:]

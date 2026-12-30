@@ -40,6 +40,9 @@ func TestNormalizeInput(t *testing.T) {
 		{"ドットなしは検索", "hello", nil, SearchURLPrefix + "hello"},
 		{"空白を含むと検索", "hello world", nil, SearchURLPrefix + "hello+world"},
 		{"メールアドレスは検索", "alice@example.com", nil, SearchURL("alice@example.com")},
+		{"時刻を含む検索", "time: 10:30 @station", nil, SearchURL("time: 10:30 @station")},
+		{"IPv6 ゾーンと認証", "user:pass@[fe80::1%25Eth0]/", nil, "https://user:pass@[fe80::1%25Eth0]/"},
+		{"IPv6 ゾーンと明示スキーム", "https://user:pass@[fe80::1%25Eth0]/", nil, "https://user:pass@[fe80::1%25Eth0]/"},
 		{"メールアドレスを含む検索", "contact alice@example.com", nil, SearchURL("contact alice@example.com")},
 
 		{"単一ラベルの認証先", "first.last:secret@intranet", nil, "https://first.last:secret@intranet"},
@@ -105,7 +108,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidExplicitURL(t *testing.T) {
-	for _, input := range []string{"https://:443/", "https://example.com:/", "//example.com:/", "user:pass@example.com:/", "example.com:", "[::1]:", "https://[::1]:/", "time: 10:30 @station", "[::1]:70000", "127.0.0.1:70000/x", "tel:123", "http:80", "custom://alice@example.com", "ftp://example.com", "custom:value", "http:example.com", "user:my/secret@example.com", "example.com:70000/x", "a:b", "http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/", "user:my secret@example.com", "//user:my secret@example.com"} {
+	for _, input := range []string{"first.last:my secret/part@example.com", "https://:443/", "https://example.com:/", "//example.com:/", "user:pass@example.com:/", "example.com:", "[::1]:", "https://[::1]:/", "[::1]:70000", "127.0.0.1:70000/x", "tel:123", "http:80", "custom://alice@example.com", "ftp://example.com", "custom:value", "http:example.com", "user:my/secret@example.com", "example.com:70000/x", "a:b", "http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/", "user:my secret@example.com", "//user:my secret@example.com"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {

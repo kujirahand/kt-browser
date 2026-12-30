@@ -139,8 +139,8 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	if !core.IsNavigableScheme(u.Scheme) {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
 	}
-	if u.Host == "" {
-		return nil, errors.New("URLにホストがありません")
+	if core.ValidateURL(u) != nil {
+		return nil, errors.New("URLが不正です")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -153,6 +153,19 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	client := http.Client{}
 	if f.Client != nil {
 		client = *f.Client
+	}
+	checkRedirect := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := core.ValidateURL(req.URL); err != nil {
+			return err
+		}
+		if checkRedirect != nil {
+			return checkRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
 	}
 	transport := client.Transport
 	if transport == nil {
@@ -216,6 +229,10 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	finalURL := tracker.lastURL
 	if resp.Request != nil && resp.Request.URL != nil {
 		finalURL = resp.Request.URL.String()
+	}
+	final, err := url.Parse(finalURL)
+	if err != nil || core.ValidateURL(final) != nil {
+		return nil, errors.New("最終URLが不正です")
 	}
 	return &Result{
 		FinalURL:    finalURL,
@@ -340,7 +357,7 @@ func refreshTargetParsed(res *Result) (string, bool) {
 		}
 	}
 	next := resolveBase.ResolveReference(ref)
-	if !core.IsNavigableScheme(next.Scheme) || next.Host == "" {
+	if core.ValidateURL(next) != nil {
 		return "", false
 	}
 	next.Fragment, next.RawFragment = "", ""

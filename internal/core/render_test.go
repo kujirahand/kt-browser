@@ -1289,3 +1289,14 @@ func TestRenderAttributeWorkBudgetDisabledAnchor(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidNavigationURL(t *testing.T) {
+	page := renderString(t, `<a href="https://:443/">invalid</a>`, mustParseURL(t, "https://example.com/"), false, 80)
+	if len(page.Links) != 0 {
+		t.Fatalf("invalid link was numbered: %+v", page.Links)
+	}
+	got, ok := DocumentBase([]byte(`<base href="https://example.com:/">`), "https://example.com/start")
+	if !ok || got != "https://example.com/start" {
+		t.Fatalf("DocumentBase = %q, %v", got, ok)
+	}
+}

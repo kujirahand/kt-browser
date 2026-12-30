@@ -931,3 +931,18 @@ func TestFetchRedirectWithoutResponseRequest(t *testing.T) {
 		t.Fatal("original client transport changed")
 	}
 }
+
+func TestInvalidNavigationTargets(t *testing.T) {
+	res := &Result{FinalURL: "https://example.com/", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=https://example.com:/">`)}
+	if target, ok := refreshTargetParsed(res); ok {
+		t.Fatalf("invalid refresh followed: %q", target)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://example.com:/")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv.Close()
+	if _, err := NewFetcher().Fetch(srv.URL); err == nil {
+		t.Fatal("invalid redirect accepted")
+	}
+}

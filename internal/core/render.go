@@ -224,7 +224,7 @@ func extractTitle(doc *html.Node) string {
 // DocumentBase は HTML の文書基準 URL を返す。ページ URL が無効なら false を返す。
 func DocumentBase(body []byte, pageURL string) (string, bool) {
 	base, err := url.Parse(pageURL)
-	if err != nil || !IsNavigableScheme(base.Scheme) || base.Host == "" {
+	if err != nil || ValidateURL(base) != nil {
 		return "", false
 	}
 	doc, err := html.ParseWithOptions(bytes.NewReader(body), html.ParseOptionEnableScripting(false))
@@ -252,7 +252,7 @@ func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
 	if docURL != nil {
 		u = docURL.ResolveReference(u)
 	}
-	if !IsNavigableScheme(u.Scheme) || u.Host == "" {
+	if ValidateURL(u) != nil {
 		return docURL
 	}
 	return u
@@ -661,7 +661,7 @@ func (rd *renderer) resolve(href string) (string, bool) {
 		}
 		u = rd.base.ResolveReference(u)
 	}
-	if !IsNavigableScheme(u.Scheme) || u.Host == "" {
+	if ValidateURL(u) != nil {
 		return "", false
 	}
 	return u.String(), true
