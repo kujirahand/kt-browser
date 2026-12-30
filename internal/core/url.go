@@ -33,7 +33,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
 	parseURL := func(raw string) (string, error) {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) {
+		if err != nil || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) {
 			return invalid()
 		}
 		return normalizeURL(u), nil
@@ -60,6 +60,13 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 		}
 		return parseURL(s)
 	}
+	if candidate, ok := userinfoHost(s); ok {
+		u, err := url.Parse("https://" + s)
+		if err != nil || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) || !strings.EqualFold(u.Hostname(), candidate) {
+			return invalid()
+		}
+		return normalizeURL(u), nil
+	}
 	i := strings.IndexByte(s, ':')
 	unknownScheme := false
 	if i >= 0 && !strings.Contains(s[:i], ".") && schemePrefix.MatchString(s[:i]) {
@@ -75,13 +82,6 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 			port = port[:end]
 		}
 		unknownScheme = port == "" || strings.Trim(port, "0123456789") != ""
-	}
-	if candidate, ok := userinfoHost(s); ok {
-		u, err := url.Parse("https://" + s)
-		if err != nil || u.Host == "" || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) || !strings.EqualFold(u.Hostname(), candidate) {
-			return invalid()
-		}
-		return normalizeURL(u), nil
 	}
 	if strings.ContainsFunc(s, unicode.IsSpace) {
 		return SearchURL(s), nil
@@ -140,17 +140,12 @@ func knownUnsupportedScheme(s string) bool {
 }
 
 func userinfoHost(s string) (string, bool) {
-	at := strings.LastIndexByte(s, '@')
-	if at < 0 || !strings.Contains(s[:at], ":") {
+	authority := hostAuthority(s)
+	at := strings.LastIndexByte(authority, '@')
+	if at < 0 || !strings.Contains(authority[:at], ":") {
 		return "", false
 	}
-	host := s[at+1:]
-	if i := strings.IndexFunc(host, func(r rune) bool { return r == '/' || r == '?' || r == '#' || unicode.IsSpace(r) }); i >= 0 {
-		host = host[:i]
-	}
-	if !strings.ContainsAny(host, ".:") && !strings.EqualFold(host, "localhost") && net.ParseIP(host) == nil {
-		return "", false
-	}
+	host := authority[at+1:]
 	if strings.HasPrefix(host, "[") {
 		if end := strings.IndexByte(host, ']'); end >= 0 {
 			return host[1:end], true
