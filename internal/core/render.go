@@ -18,6 +18,10 @@ const (
 
 	maxDepth = 512   // 要素を辿る深さの上限（超えた部分は表示しない）
 	maxLinks = 10000 // リンク番号を振る数の上限（超えたリンクは通常テキスト）
+
+	maxPreCells      = 4096    // <pre> の1行の展開後の表示幅・セル数の上限（超えた分は切り捨て）
+	maxURLBytes      = 8192    // 解決後のリンクURLの最大バイト数（超えたリンクは通常テキスト）
+	maxTotalURLBytes = 4 << 20 // 保持するリンクURLの総バイト数の上限（超えたリンクは通常テキスト）
 )
 
 // Page は描画済みのページ。
@@ -58,8 +62,9 @@ type renderer struct {
 	width       int
 	contentOnly bool
 
-	lines []Line
-	links []Link
+	lines    []Line
+	links    []Link
+	urlBytes int // links に保持している URL の総バイト数
 
 	runs   []cell // 組み立て中の段落
 	prefix string // 段落1行目の行頭文字列
@@ -90,7 +95,7 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 	root := doc
 	if contentOnly {
 		// article は記事一覧で複数並ぶことがあるので、1つだけに絞り込むことはしない
-		if n := findElement(doc, atom.Main); n != nil {
+		if n := findFirst(doc, 0, func(n *html.Node) bool { return n.DataAtom == atom.Main }, skipForMain); n != nil {
 			root = n
 		}
 	}
@@ -130,7 +135,7 @@ func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
 	n := findFirst(doc, 0, func(n *html.Node) bool {
 		_, ok := attr(n, "href")
 		return n.DataAtom == atom.Base && ok
-	})
+	}, skipForBase)
 	if n == nil {
 		return docURL
 	}
@@ -149,19 +154,41 @@ func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
 }
 
 func findElement(n *html.Node, a atom.Atom) *html.Node {
-	return findFirst(n, 0, func(n *html.Node) bool { return n.DataAtom == a })
+	return findFirst(n, 0, func(n *html.Node) bool { return n.DataAtom == a }, nil)
+}
+
+// skipForMain は本文候補（<main>）を探すときに子孫へ入らない要素なら true を返す。
+func skipForMain(n *html.Node) bool {
+	return n.DataAtom == atom.Head || skipForBase(n)
+}
+
+// skipForBase は <base href> を探すときに子孫へ入らない要素なら true を返す。
+// base は通常 head の中にあるので、head は除外しない。
+func skipForBase(n *html.Node) bool {
+	switch n.DataAtom {
+	case atom.Nav, atom.Header, atom.Footer, atom.Aside, atom.Script, atom.Style,
+		atom.Form, atom.Template, atom.Noscript:
+		return true
+	}
+	return false
 }
 
 // findFirst は文書順で最初に match を満たす HTML 要素を返す。maxDepth より深い部分は探さない。
-func findFirst(n *html.Node, depth int, match func(*html.Node) bool) *html.Node {
-	if n.Type == html.ElementNode && n.Namespace == "" && match(n) {
-		return n
+// skip が nil でなければ、skip を満たす要素の子孫は探さない。
+func findFirst(n *html.Node, depth int, match, skip func(*html.Node) bool) *html.Node {
+	if n.Type == html.ElementNode && n.Namespace == "" {
+		if match(n) {
+			return n
+		}
+		if skip != nil && skip(n) {
+			return nil
+		}
 	}
 	if depth >= maxDepth {
 		return nil
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := findFirst(c, depth+1, match); found != nil {
+		if found := findFirst(c, depth+1, match, skip); found != nil {
 			return found
 		}
 	}
@@ -400,12 +427,13 @@ func (rd *renderer) anchor(n *html.Node) {
 		return
 	}
 	target, ok := rd.resolve(href)
-	if !ok {
+	if !ok || len(target) > maxURLBytes || rd.urlBytes+len(target) > maxTotalURLBytes {
 		rd.walkChildren(n)
 		return
 	}
 	idx := len(rd.links) + 1
 	rd.links = append(rd.links, Link{Index: idx, URL: target})
+	rd.urlBytes += len(target)
 	for _, r := range fmt.Sprintf("[%02d]", idx) {
 		rd.runs = append(rd.runs, cell{r: r, link: idx})
 	}
@@ -489,23 +517,33 @@ func (rd *renderer) flush() bool {
 	if len(cells) == 0 {
 		return false
 	}
-	rd.lines = append(rd.lines, wrapCells(cells, rd.width, rd.prefix, rd.indent)...)
+	rd.lines = append(rd.lines, wrapCells(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines))...)
 	rd.prefix = rd.indent
 	return true
 }
 
+// flushPre は組み立て中の整形済みテキストを改行ごとに行へ追加する。
+// 1行は maxPreCells 桁まで、行数は MaxLines までの残りで打ち切る。
 func (rd *renderer) flushPre() {
+	budget := MaxLines - len(rd.lines)
 	var rows [][]cell
-	var row []cell
+	var row preRow
 	for _, c := range rd.runs {
+		if len(rows) >= budget {
+			break
+		}
 		if c.r == '\n' {
-			rows = append(rows, row)
-			row = nil
+			if len(rows) > 0 || len(row.cells) > 0 { // 先頭の空行は数えない
+				rows = append(rows, row.cells)
+			}
+			row = preRow{}
 			continue
 		}
-		row = append(row, c)
+		row.add(c)
 	}
-	rows = append(rows, row)
+	if len(rows) < budget {
+		rows = append(rows, row.cells)
+	}
 	rd.runs = nil
 	for len(rows) > 0 && len(rows[0]) == 0 {
 		rows = rows[1:]
@@ -514,7 +552,7 @@ func (rd *renderer) flushPre() {
 		rows = rows[:len(rows)-1]
 	}
 	for _, row := range rows {
-		rd.lines = append(rd.lines, toLine("", expandTabs(row)))
+		rd.lines = append(rd.lines, toLine("", row))
 	}
 }
 
@@ -527,25 +565,34 @@ func (rd *renderer) blankLine() {
 	}
 }
 
-// expandTabs はタブを8桁ごとのタブ位置まで空白に展開し、その他の制御文字を除く。
-func expandTabs(row []cell) []cell {
-	out := make([]cell, 0, len(row))
-	col := 0
-	for _, c := range row {
-		if c.r == '\t' {
-			for n := 8 - col%8; n > 0; n-- {
-				out = append(out, cell{r: ' ', link: c.link})
-				col++
-			}
-			continue
+// preRow は組み立て中の整形済みテキストの1行。タブは8桁ごとのタブ位置まで空白に展開し、
+// その他の制御文字は除く。表示幅かセル数が maxPreCells を超える分は捨てる。
+type preRow struct {
+	cells []cell
+	col   int
+	full  bool // 上限に達したので以降の文字を捨てる
+}
+
+func (p *preRow) add(c cell) {
+	if c.r == '\t' {
+		for n := 8 - p.col%8; n > 0 && !p.full; n-- {
+			p.put(cell{r: ' ', link: c.link}, 1)
 		}
-		if unicode.IsControl(c.r) {
-			continue
-		}
-		out = append(out, c)
-		col += RuneWidth(c.r)
+		return
 	}
-	return out
+	if unicode.IsControl(c.r) {
+		return
+	}
+	p.put(c, RuneWidth(c.r))
+}
+
+func (p *preRow) put(c cell, w int) {
+	if p.full || len(p.cells) >= maxPreCells || p.col+w > maxPreCells {
+		p.full = true
+		return
+	}
+	p.cells = append(p.cells, c)
+	p.col += w
 }
 
 func trimRightSpace(cells []cell) []cell {
@@ -571,8 +618,11 @@ func cellsWidth(cells []cell) int {
 }
 
 // wrapCells は cells を width 桁で折り返す。空白の位置と全角文字の前後で改行でき、
-// 改行位置がない長い語は強制的に分割する。
-func wrapCells(cells []cell, width int, first, rest string) []Line {
+// 改行位置がない長い語は強制的に分割する。行は limit 行までしか作らず、達したら打ち切る。
+func wrapCells(cells []cell, width int, first, rest string, limit int) []Line {
+	if limit <= 0 {
+		return nil
+	}
 	var rows [][]cell
 	if width <= 0 {
 		rows = [][]cell{cells}
@@ -588,6 +638,9 @@ func wrapCells(cells []cell, width int, first, rest string) []Line {
 		lineW := 0
 		cut, next := -1, -1 // 改行するなら line[:cut] を出力し line[next:] を次行へ送る
 		for _, c := range cells {
+			if len(rows) >= limit {
+				break
+			}
 			w := RuneWidth(c.r)
 			if c.r == ' ' {
 				if len(line) == 0 {
@@ -626,8 +679,11 @@ func wrapCells(cells []cell, width int, first, rest string) []Line {
 				cut, next = len(line), len(line)
 			}
 		}
-		if len(line) > 0 {
+		if len(line) > 0 && len(rows) < limit {
 			rows = append(rows, trimRightSpace(line))
+		}
+		if len(rows) > limit { // 1文字で2行確定した場合
+			rows = rows[:limit]
 		}
 	}
 

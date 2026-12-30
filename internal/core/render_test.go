@@ -131,6 +131,18 @@ func TestRenderLines(t *testing.T) {
 			want:        []string{"## Main", "", "Text"},
 		},
 		{
+			name:        "contentOnly では除外要素内の main を本文候補にしない",
+			src:         "<aside><main>広告</main></aside><main>本文</main>",
+			contentOnly: true,
+			want:        []string{"本文"},
+		},
+		{
+			name:        "contentOnly で除外要素内の main しかなければ本文全体",
+			src:         "<nav><main>Menu</main></nav><div>Body</div>",
+			contentOnly: true,
+			want:        []string{"Body"},
+		},
+		{
 			name:        "contentOnly で main がなければ article だけに絞らない",
 			src:         "<div>Outside</div><article><p>In</p></article>",
 			contentOnly: true,
@@ -373,6 +385,18 @@ func TestRenderBaseHref(t *testing.T) {
 			want: []string{"https://example.com/dir/x.html"},
 		},
 		{
+			name: "template 内の base は使わない",
+			src:  `<head><template><base href="https://evil.example/"></template></head><a href="x.html">X</a>`,
+			base: doc,
+			want: []string{"https://example.com/dir/x.html"},
+		},
+		{
+			name: "body の template 内の base も使わず、後の base を使う",
+			src:  `<body><template><base href="https://evil.example/"></template><base href="/ok/"><a href="x.html">X</a></body>`,
+			base: doc,
+			want: []string{"https://example.com/ok/x.html"},
+		},
+		{
 			name: "base がなければ文書URL",
 			src:  `<a href="x.html">X</a>`,
 			base: doc,
@@ -439,6 +463,113 @@ func TestRenderLineLimit(t *testing.T) {
 	page = renderString(t, src, nil, false, 1)
 	if len(page.Lines) != MaxLines {
 		t.Errorf("折り返し: len(Lines) = %d, want %d", len(page.Lines), MaxLines)
+	}
+}
+
+func TestWrapCellsLimit(t *testing.T) {
+	cells := make([]cell, 1000)
+	for i := range cells {
+		cells[i] = cell{r: 'a'}
+	}
+	for _, limit := range []int{0, 1, 10} {
+		if n := len(wrapCells(cells, 1, "", "", limit)); n != limit {
+			t.Errorf("limit %d: len = %d, want %d", limit, n, limit)
+		}
+	}
+	// 2行目以降の字下げで1文字に2行確定する場合も limit を超えない
+	var two []cell
+	for _, r := range "a bcde" {
+		two = append(two, cell{r: r})
+	}
+	if n := len(wrapCells(two, 5, "", "    ", 1)); n != 1 {
+		t.Errorf("2行確定: len = %d, want 1", n)
+	}
+}
+
+func TestRenderWrapStopsAtBudget(t *testing.T) {
+	// 既に確定した行の分だけ、長い段落の折り返し行数が減る
+	src := strings.Repeat("x<br>", MaxLines-5) + "<p>" + strings.Repeat("a", 3*MaxLines) + "</p>"
+	page := renderString(t, src, nil, false, 1)
+	if n := len(page.Lines); n != MaxLines {
+		t.Fatalf("len(Lines) = %d, want %d", n, MaxLines)
+	}
+	if got := page.Lines[MaxLines-1].Text; got != "a" {
+		t.Errorf("last line = %q, want %q", got, "a")
+	}
+
+	// 幅1・空白なしの長い段落も MaxLines で打ち切る
+	page = renderString(t, "<p>"+strings.Repeat("a", 3*MaxLines)+"</p>", nil, false, 1)
+	if n := len(page.Lines); n != MaxLines {
+		t.Errorf("幅1: len(Lines) = %d, want %d", n, MaxLines)
+	}
+}
+
+func TestRenderPreLimits(t *testing.T) {
+	// タブを大量に含む1行は maxPreCells 桁で切り捨てる
+	page := renderString(t, "<pre>a"+strings.Repeat("\t", 10000)+"z</pre>", nil, false, 80)
+	if len(page.Lines) != 1 {
+		t.Fatalf("len(Lines) = %d, want 1", len(page.Lines))
+	}
+	if w := DisplayWidth(page.Lines[0].Text); w > maxPreCells {
+		t.Errorf("width = %d, want <= %d", w, maxPreCells)
+	}
+	if strings.Contains(page.Lines[0].Text, "z") {
+		t.Errorf("上限を超えた文字が残っている")
+	}
+
+	// 全角文字でも表示幅で上限を守る
+	page = renderString(t, "<pre>"+strings.Repeat("あ", maxPreCells)+"</pre>", nil, false, 80)
+	if w := DisplayWidth(page.Lines[0].Text); w != maxPreCells {
+		t.Errorf("全角: width = %d, want %d", w, maxPreCells)
+	}
+
+	// 行数も残りの予算で打ち切る
+	src := strings.Repeat("x<br>", MaxLines-5) + "<pre>" + strings.Repeat("p\n", 100) + "</pre>"
+	page = renderString(t, src, nil, false, 80)
+	if n := len(page.Lines); n > MaxLines {
+		t.Errorf("len(Lines) = %d, want <= %d", n, MaxLines)
+	}
+	if got := page.Lines[len(page.Lines)-1].Text; got != "p" {
+		t.Errorf("last line = %q, want %q", got, "p")
+	}
+}
+
+func TestRenderURLLimits(t *testing.T) {
+	// 解決後に maxURLBytes を超えるリンクは番号を付けずに通常テキストにする
+	long := "https://e.x/" + strings.Repeat("a", maxURLBytes) + "/"
+	src := `<base href="` + long + `"><p><a href="x">Long</a> <a href="https://short.example/">S</a></p>`
+	page := renderString(t, src, nil, false, 0)
+	want := []Link{{Index: 1, URL: "https://short.example/", Text: "S"}}
+	if !reflect.DeepEqual(page.Links, want) {
+		t.Errorf("Links = %#v, want %#v", page.Links, want)
+	}
+	if got := lineTexts(page); !reflect.DeepEqual(got, []string{"Long [01]S"}) {
+		t.Errorf("lines = %q", got)
+	}
+
+	// 保持する URL の総バイト数は maxTotalURLBytes まで
+	base := "https://e.x/" + strings.Repeat("b", 1000) + "/"
+	var b strings.Builder
+	b.WriteString(`<base href="` + base + `">`)
+	const n = 6000 // 1件約1KBなので総量は上限を超える
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, `<a href="p%d">L%d</a> `, i, i)
+	}
+	page = renderString(t, b.String(), nil, false, 0)
+	total := 0
+	for _, l := range page.Links {
+		total += len(l.URL)
+	}
+	if total > maxTotalURLBytes {
+		t.Errorf("total URL bytes = %d, want <= %d", total, maxTotalURLBytes)
+	}
+	if len(page.Links) == 0 || len(page.Links) >= n {
+		t.Fatalf("len(Links) = %d, want 1..%d", len(page.Links), n-1)
+	}
+	text := strings.Join(lineTexts(page), "\n")
+	last := fmt.Sprintf(" L%d ", n-2)
+	if !strings.Contains(text, last) {
+		t.Errorf("上限を超えたリンクの文字列 %q が通常テキストとして残っていない", last)
 	}
 }
 

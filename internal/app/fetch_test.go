@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -254,6 +255,57 @@ func TestFetchSingleRequestTimeout(t *testing.T) {
 	f.Timeout = 50 * time.Millisecond
 	if _, err := f.Fetch(srv.URL); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+}
+
+// lateTransport は slow に含まれるパスへのリクエストだけ、期限が切れるまで待ってから
+// 完全な応答を返す（応答本文はメモリ上にあるので、期限切れでも読み込みは成功する）。
+type lateTransport struct {
+	slow  map[string]bool
+	count atomic.Int32
+}
+
+func (lt *lateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	lt.count.Add(1)
+	if lt.slow[req.URL.Path] {
+		<-req.Context().Done()
+	}
+	body := "done"
+	if req.URL.Path == "/a" {
+		body = `<meta http-equiv="refresh" content="0;url=/b">`
+	}
+	return &http.Response{
+		StatusCode:    http.StatusOK,
+		Header:        http.Header{"Content-Type": {"text/html"}},
+		Body:          io.NopCloser(strings.NewReader(body)),
+		ContentLength: int64(len(body)),
+		Request:       req,
+	}, nil
+}
+
+func TestFetchDeadlineAfterSuccessfulGet(t *testing.T) {
+	tests := []struct {
+		name      string
+		slow      string
+		wantCount int32
+	}{
+		{"最初の取得で期限切れ", "/a", 1},
+		{"meta refresh の追従先で期限切れ", "/b", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lt := &lateTransport{slow: map[string]bool{tt.slow: true}}
+			f := NewFetcher()
+			f.Client = &http.Client{Transport: lt}
+			f.Timeout = 50 * time.Millisecond
+			res, err := f.Fetch("http://example.test/a")
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("err = %v, res = %#v, want context.DeadlineExceeded", err, res)
+			}
+			if got := lt.count.Load(); got != tt.wantCount {
+				t.Errorf("リクエスト回数 = %d, want %d", got, tt.wantCount)
+			}
+		})
 	}
 }
 

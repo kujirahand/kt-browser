@@ -686,7 +686,8 @@ func (a *App) topBarText() string {
 }
 
 // rowWriter は1行に左から文字を描く。幅0の文字（結合濁点 U+3099 など）は捨てずに、
-// 直前のセルへ結合文字として付ける。
+// 直前のセルへ結合文字として付ける。行頭の結合文字は次に描く文字のセルに付けるので、
+// 描画位置は core 側の表示幅（結合文字は幅0）と一致する。描き終えたら finish を呼ぶ。
 type rowWriter struct {
 	screen tcell.Screen
 	x, y   int // 次に描く位置
@@ -696,6 +697,9 @@ type rowWriter struct {
 	prevMain  rune
 	prevComb  []rune
 	prevStyle tcell.Style
+
+	pending      []rune // 行頭にあり、まだ付ける先のセルがない結合文字
+	pendingStyle tcell.Style
 }
 
 func (a *App) newRowWriter(x, y, maxX int) *rowWriter {
@@ -717,23 +721,37 @@ func (w *rowWriter) put(r rune, style tcell.Style) bool {
 		if !unicode.In(r, unicode.Mn, unicode.Me) {
 			return true // 行頭のゼロ幅スペースなどの書式文字は描かない
 		}
-		// 行頭の結合文字は付ける先がないので、空白を土台にして1桁で描く。
+		// 行頭の結合文字は付ける先がないので、次に描く文字のセルに付けるまで保留する。
 		// tcell は幅0の文字をセルの主文字にすると空白として扱うため、主文字にはしない。
-		if w.x+1 > w.maxX {
-			return false
+		if len(w.pending) == 0 {
+			w.pendingStyle = style
 		}
-		w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, ' ', []rune{r}, style
-		w.screen.SetContent(w.x, w.y, ' ', w.prevComb, style)
-		w.x++
+		w.pending = append(w.pending, r)
 		return true
 	}
 	if w.x+rw > w.maxX {
+		w.pending = nil // 付ける先の文字を描けないので、保留中の結合文字も描かない
 		return false
 	}
-	w.screen.SetContent(w.x, w.y, r, nil, style)
-	w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, r, nil, style
+	comb := w.pending
+	w.pending = nil
+	w.screen.SetContent(w.x, w.y, r, comb, style)
+	w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, r, comb, style
 	w.x += rw
 	return true
+}
+
+// finish は保留中の結合文字が残っていれば（行が結合文字だけで終わる場合）、空白を土台にして1桁で描く。
+func (w *rowWriter) finish() {
+	if len(w.pending) == 0 {
+		return
+	}
+	if w.x+1 <= w.maxX {
+		w.screen.SetContent(w.x, w.y, ' ', w.pending, w.pendingStyle)
+		w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, ' ', w.pending, w.pendingStyle
+		w.x++
+	}
+	w.pending = nil
 }
 
 // drawText は s を (x, y) から maxX 桁の手前まで描き、描き終えた桁を返す。収まらない部分は省略する。
@@ -744,6 +762,7 @@ func (a *App) drawText(x, y, maxX int, s string, style tcell.Style) int {
 			break
 		}
 	}
+	w.finish()
 	return w.x
 }
 
@@ -811,6 +830,7 @@ func (a *App) drawLine(y, w int, line core.Line) {
 			break
 		}
 	}
+	rw.finish()
 }
 
 func (a *App) drawInput(y, w int, prompt string) {
@@ -839,6 +859,7 @@ func (a *App) drawInput(y, w int, prompt string) {
 			break
 		}
 	}
+	rw.finish()
 	if cursorX < 0 {
 		cursorX = rw.x
 	}
@@ -864,31 +885,43 @@ func (a *App) drawCandidates(y, w int) {
 	}
 }
 
+// narrowBarWidth 未満の幅では、状態メッセージの領域を残すため下部バーのボタンを短縮形で描く。
+const narrowBarWidth = 110
+
 func (a *App) drawBottomBar(y, w int) {
 	a.fillRow(y, w, styleBar)
 	buttons := []struct {
-		label   string
-		enabled bool
-		fn      func()
+		label, short string
+		enabled      bool
+		fn           func()
 	}{
-		{"[●] 再読込", a.res != nil, a.reload},
-		{"[←] 戻る", a.history.CanBack(), a.back},
-		{"[→] 進む", a.history.CanForward(), a.forward},
-		{"[i] URL/検索語句入力", true, a.enterURLMode},
-		{"[:] コマンド", true, a.enterCommandMode},
-		{"[q] 終了", true, a.requestQuit},
+		{"[●] 再読込", "[●]", a.res != nil, a.reload},
+		{"[←] 戻る", "[←]", a.history.CanBack(), a.back},
+		{"[→] 進む", "[→]", a.history.CanForward(), a.forward},
+		{"[i] URL/検索語句入力", "[i]", true, a.enterURLMode},
+		{"[:] コマンド", "[:]", true, a.enterCommandMode},
+		{"[q] 終了", "[q]", true, a.requestQuit},
+	}
+	narrow := w < narrowBarWidth
+	sep := "  "
+	if narrow {
+		sep = " "
 	}
 	x := 0
 	for i, b := range buttons {
 		if i > 0 {
-			x = a.drawText(x, y, w, "  ", styleBar)
+			x = a.drawText(x, y, w, sep, styleBar)
 		}
 		style := styleBar
 		if !b.enabled {
 			style = styleBarDisabled
 		}
+		label := b.label
+		if narrow {
+			label = b.short
+		}
 		x0 := x
-		x = a.drawText(x, y, w, b.label, style)
+		x = a.drawText(x, y, w, label, style)
 		a.addHit(y, x0, x, b.fn)
 	}
 

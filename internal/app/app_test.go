@@ -77,7 +77,7 @@ func TestTextPageLineLimit(t *testing.T) {
 }
 
 func TestDrawTextCombining(t *testing.T) {
-	a, s := newTestApp(t, 20, 3)
+	a, s := newTestApp(t, 20, 5)
 
 	// 結合濁点は直前のセルに結合文字として付く
 	if x := a.drawText(0, 0, 20, "がa", styleText); x != 3 {
@@ -85,11 +85,25 @@ func TestDrawTextCombining(t *testing.T) {
 	}
 	checkCells(t, s, 0, []wantCell{{0, 'か', []rune{'゙'}}, {2, 'a', nil}})
 
-	// 行頭の結合文字は空白を土台にして1桁で描く（前の描画呼び出しのセルには付かない）
-	if x := a.drawText(0, 1, 20, "゙b", styleText); x != 2 {
-		t.Errorf("行頭: drawText の戻り値 = %d, want 2", x)
+	// 行頭の結合文字は次の文字のセルに付け、桁を進めない（前の描画呼び出しのセルには付かない）
+	if x := a.drawText(0, 1, 20, "゙b", styleText); x != 1 {
+		t.Errorf("行頭: drawText の戻り値 = %d, want 1", x)
 	}
-	checkCells(t, s, 1, []wantCell{{0, ' ', []rune{'゙'}}, {1, 'b', nil}})
+	checkCells(t, s, 1, []wantCell{{0, 'b', []rune{'゙'}}})
+
+	// 結合文字だけの行は空白を土台にして1桁で描く
+	if x := a.drawText(0, 3, 20, "゙゚", styleText); x != 1 {
+		t.Errorf("結合文字のみ: drawText の戻り値 = %d, want 1", x)
+	}
+	checkCells(t, s, 3, []wantCell{{0, ' ', []rune{'゙', '゚'}}})
+
+	// 行頭の結合文字の後の文字が収まらなければ、結合文字も描かない
+	if x := a.drawText(0, 4, 1, "゙あ", styleText); x != 0 {
+		t.Errorf("収まらない: drawText の戻り値 = %d, want 0", x)
+	}
+	if _, comb, _, _ := s.GetContent(0, 4); len(comb) != 0 {
+		t.Errorf("収まらない: 結合文字が描かれた: %q", comb)
+	}
 
 	// 右端に収まった文字には結合文字が付き、はみ出す文字は描かない
 	if x := a.drawText(0, 2, 2, "ab゙c", styleText); x != 2 {
@@ -111,6 +125,78 @@ func TestDrawLineCombiningBeforeLink(t *testing.T) {
 	}
 	if _, _, style, _ := s.GetContent(6, 0); style != styleLink {
 		t.Errorf("リンク本文のスタイルが違う")
+	}
+}
+
+func TestDrawLineLeadingCombiningLink(t *testing.T) {
+	// core は行頭の結合文字を幅0として数えるので、リンク範囲は桁0から始まる
+	line := core.Line{
+		Text:  "゙[01]xy",
+		Links: []core.LinkSpan{{Start: 0, End: 6, Index: 1}},
+	}
+	if w := core.DisplayWidth(line.Text); w != 6 {
+		t.Fatalf("DisplayWidth = %d, want 6", w)
+	}
+	a, s := newTestApp(t, 20, 1)
+	a.drawLine(0, 20, line)
+	checkCells(t, s, 0, []wantCell{{0, '[', []rune{'゙'}}, {3, ']', nil}, {4, 'x', nil}, {5, 'y', nil}})
+	for x := 0; x < 4; x++ {
+		if _, _, style, _ := s.GetContent(x, 0); style != styleLinkLabel {
+			t.Errorf("桁 %d: リンク番号のスタイルが違う", x)
+		}
+	}
+	for x := 4; x < 6; x++ {
+		if _, _, style, _ := s.GetContent(x, 0); style != styleLink {
+			t.Errorf("桁 %d: リンク本文のスタイルが違う", x)
+		}
+	}
+	if _, _, style, _ := s.GetContent(6, 0); style == styleLink {
+		t.Errorf("リンク範囲の外までリンクのスタイルになった")
+	}
+}
+
+// rowText は y 行目の画面の文字列を返す。描画側と同じく core.RuneWidth で全角文字の2桁目を飛ばす。
+func rowText(s tcell.Screen, y, w int) string {
+	var b strings.Builder
+	for x := 0; x < w; {
+		main, comb, _, _ := s.GetContent(x, y)
+		b.WriteRune(main)
+		b.WriteString(string(comb))
+		x += max(core.RuneWidth(main), 1)
+	}
+	return b.String()
+}
+
+func TestDrawBottomBarNarrow(t *testing.T) {
+	const msg = "読み込み失敗: Get \"https://example.com/\": dial tcp: lookup example.com: no such host"
+	a, s := newTestApp(t, 80, 24)
+	a.setError(msg)
+	a.draw()
+	bar := rowText(s, 23, 80)
+	if !strings.HasPrefix(bar, "[●] [←] [→] [i] [:] [q] [本文のみ] ") {
+		t.Errorf("短縮形のボタンになっていない: %q", bar)
+	}
+	// 状態メッセージは右端で切れるが、先頭から表示される
+	i := strings.Index(bar, "読み込み失敗: Get")
+	if i < 0 {
+		t.Fatalf("状態メッセージの先頭が描画されていない: %q", bar)
+	}
+	x := core.DisplayWidth(bar[:i])
+	if _, _, style, _ := s.GetContent(x, 23); style != styleBarError {
+		t.Errorf("状態メッセージのスタイルが違う")
+	}
+
+	// ボタンのクリック範囲も短縮形に合わせる（[q] は 20〜22 桁目）
+	a.click(21, 23)
+	if !a.quit {
+		t.Errorf("[q] のクリックで終了しない")
+	}
+
+	// 幅110以上は従来どおり
+	a, s = newTestApp(t, 110, 24)
+	a.draw()
+	if bar := rowText(s, 23, 110); !strings.HasPrefix(bar, "[●] 再読込  [←] 戻る  [→] 進む  [i] URL/検索語句入力  [:] コマンド  [q] 終了 [本文のみ]") {
+		t.Errorf("幅110: %q", bar)
 	}
 }
 

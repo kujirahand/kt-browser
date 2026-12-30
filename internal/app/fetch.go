@@ -88,7 +88,12 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	// 本文を読み終えた直後に期限が切れた場合も、取得には成功しているので get はエラーにならない。
+	// 期限内に終わらなかった Fetch を成功にしないよう、各 get の後と最後に期限を確かめる。
 	res, err := f.get(ctx, rawurl)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -98,9 +103,15 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 			break
 		}
 		res, err = f.get(ctx, next)
+		if err == nil {
+			err = ctx.Err()
+		}
 		if err != nil {
 			return nil, fmt.Errorf("meta refresh の追従に失敗しました: %w", err)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return res, nil
 }
