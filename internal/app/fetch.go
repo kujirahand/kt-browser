@@ -158,7 +158,10 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	if resp.ContentLength > limit {
 		return nil, fmt.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
 	}
-	raw := bufio.NewReader(resp.Body)
+	// デコード後がほとんど空になる本文（状態切り替えのエスケープ列だけなど）でも受信量が際限なく
+	// 増えないよう、受信した生のバイト数にも上限をかける。上限を1バイト超えて読めたら大きすぎる
+	rawBody := &io.LimitedReader{R: resp.Body, N: limit + 1}
+	raw := bufio.NewReader(rawBody)
 	if ct == "" {
 		// 種類はデコード前のバイト列で判定する。判定結果の charset は推測にすぎないので使わない
 		head, _ := raw.Peek(512)
@@ -172,11 +175,12 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 	body, err := io.ReadAll(io.LimitReader(decoded, limit+1))
+	// 生の本文を上限で打ち切ったことによるデコードの失敗より、大きすぎることを優先して報告する
+	if rawBody.N <= 0 || int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
-	}
-	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
 	}
 
 	return &Result{

@@ -443,15 +443,22 @@ func (rd *renderer) anchor(n *html.Node) {
 		rd.walkChildren(n)
 		return
 	}
+	// 段落が maxParagraphCells に達して番号ラベルを表示できないなら、画面に出ないリンクを
+	// 番号入力で開けてしまわないよう、リンクとして登録せず通常テキストとして描く（中身も捨てられる）
+	idx := len(rd.links) + 1
+	label := fmt.Sprintf("[%02d]", idx)
+	if len(rd.runs)+len(label) > maxParagraphCells {
+		rd.walkChildren(n)
+		return
+	}
 	target, ok := rd.resolve(href)
 	if !ok || len(target) > maxURLBytes || rd.urlBytes+len(target) > maxTotalURLBytes {
 		rd.walkChildren(n)
 		return
 	}
-	idx := len(rd.links) + 1
 	rd.links = append(rd.links, Link{Index: idx, URL: target})
 	rd.urlBytes += len(target)
-	for _, r := range fmt.Sprintf("[%02d]", idx) {
+	for _, r := range label {
 		rd.push(cell{r: r, link: idx})
 	}
 	rd.linkCur = idx
@@ -535,9 +542,13 @@ func (rd *renderer) addCell(r rune) {
 	}
 }
 
-// push は c を組み立て中の段落に追加する。連続する幅0の文字（結合文字など）は
-// MaxCombining 個までとし、超えた分は捨てる。追加したら true。
+// push は c を組み立て中の段落に追加する。段落（<pre> を含む）は maxParagraphCells セルまでとし、
+// 達したら以降のセルは捨てる。連続する幅0の文字（結合文字など）は MaxCombining 個までとし、
+// 超えた分は捨てる。追加したら true。
 func (rd *renderer) push(c cell) bool {
+	if len(rd.runs) >= maxParagraphCells {
+		return false
+	}
 	if !unicode.IsControl(c.r) && RuneWidth(c.r) == 0 {
 		if rd.zeroRun >= MaxCombining {
 			return false

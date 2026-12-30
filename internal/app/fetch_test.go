@@ -541,6 +541,59 @@ func TestFetchBodySizeLimit(t *testing.T) {
 	}
 }
 
+func TestFetchRawBodySizeLimit(t *testing.T) {
+	// デコード後はほとんど空になる ISO-2022-JP の状態切り替えエスケープ列だけを、Content-Length なしの
+	// chunked で送る。デコード後の大きさによらず、受信した生のバイト数が上限を超えたら ErrTooLarge にする
+	const limit = 60000
+	esc := "\x1b$B\x1b(B" // JIS X 0208 へ切り替えて ASCII に戻す（出力は空）
+	if limit%len(esc) != 0 {
+		t.Fatal("limit はエスケープ列の長さの倍数にする")
+	}
+	tests := []struct {
+		name    string
+		ct      string
+		size    int
+		wantErr bool
+	}{
+		{"テキスト 上限ちょうど", "text/plain; charset=iso-2022-jp", limit, false},
+		{"テキスト 上限超過", "text/plain; charset=iso-2022-jp", limit + len(esc), true},
+		{"HTML 上限超過", "text/html; charset=iso-2022-jp", limit + len(esc), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tt.ct)
+				chunk := []byte(strings.Repeat(esc, 1000))
+				for rest := tt.size; rest > 0; {
+					n := min(rest, len(chunk))
+					if _, err := w.Write(chunk[:n]); err != nil {
+						return
+					}
+					w.(http.Flusher).Flush() // Content-Length を付けずに chunked で送る
+					rest -= n
+				}
+			}))
+			defer srv.Close()
+
+			f := NewFetcher()
+			f.MaxBodySize = limit
+			res, err := f.Fetch(srv.URL)
+			if tt.wantErr {
+				if !errors.Is(err, ErrTooLarge) {
+					t.Fatalf("err = %v, want ErrTooLarge", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Body) != 0 {
+				t.Errorf("len(Body) = %d, want 0", len(res.Body))
+			}
+		})
+	}
+}
+
 func TestFetchRejectsContentType(t *testing.T) {
 	for _, ct := range []string{"image/png", "application/json", "application/octet-stream"} {
 		t.Run(ct, func(t *testing.T) {

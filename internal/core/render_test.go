@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/mattn/go-runewidth"
 )
 
 func mustParseURL(t *testing.T, s string) *url.URL {
@@ -788,6 +790,86 @@ func TestRenderParagraphLimit(t *testing.T) {
 	}
 }
 
+func TestPushParagraphLimit(t *testing.T) {
+	// 組み立て中の段落は追加の時点で maxParagraphCells セルまでに抑え、入力サイズまで膨らませない
+	for _, pre := range []int{0, 1} {
+		rd := &renderer{pre: pre}
+		rd.addText(strings.Repeat("a", maxParagraphCells+100000))
+		if len(rd.runs) != maxParagraphCells {
+			t.Errorf("pre=%d: len(runs) = %d, want %d", pre, len(rd.runs), maxParagraphCells)
+		}
+		if rd.push(cell{r: 'b'}) {
+			t.Errorf("pre=%d: 上限到達後の push が true を返した", pre)
+		}
+		if len(rd.runs) != maxParagraphCells {
+			t.Errorf("pre=%d: 上限到達後に len(runs) = %d", pre, len(rd.runs))
+		}
+	}
+}
+
+func TestRenderPreParagraphLimit(t *testing.T) {
+	// <pre> も同じ上限で切り詰める（各行は maxPreCells 桁まで）
+	row := strings.Repeat("a", 999) + "\n" // 改行を含めて 1000 セル
+	n := maxParagraphCells/len(row) + 100
+	page := renderString(t, "<pre>"+strings.Repeat(row, n)+"</pre><p>after</p>", nil, false, 0)
+	lines := lineTexts(page)
+	if want := maxParagraphCells/len(row) + 2; len(lines) != want { // 空行と "after" の分
+		t.Fatalf("len(Lines) = %d, want %d", len(lines), want)
+	}
+	if got := lines[len(lines)-1]; got != "after" {
+		t.Errorf("last line = %q, want %q", got, "after")
+	}
+}
+
+func TestRenderLinkAfterParagraphLimit(t *testing.T) {
+	// 段落が上限に達した後のリンクは登録せず、表示される番号と Page.Links を一致させる
+	base := mustParseURL(t, "https://e.x/")
+	src := "<p>" + strings.Repeat("a", maxParagraphCells-20) +
+		`<a href="/before">B</a>` + strings.Repeat("c", 100) +
+		`<a href="/after">A</a></p><p><a href="/next">N</a></p>`
+	page := renderString(t, src, base, false, 0)
+	wantURLs := []string{"https://e.x/before", "https://e.x/next"}
+	var urls []string
+	for i, l := range page.Links {
+		if l.Index != i+1 {
+			t.Errorf("Links[%d].Index = %d", i, l.Index)
+		}
+		urls = append(urls, l.URL)
+	}
+	if !reflect.DeepEqual(urls, wantURLs) {
+		t.Fatalf("Links = %v, want %v", urls, wantURLs)
+	}
+	text := strings.Join(lineTexts(page), "\n")
+	for _, label := range []string{"[01]B", "[02]N"} {
+		if !strings.Contains(text, label) {
+			t.Errorf("%q が表示されていない", label)
+		}
+	}
+	if strings.Contains(text, "[03]") {
+		t.Errorf("登録されていない番号が表示された")
+	}
+	// 行内のリンク範囲もすべて Page.Links のリンクを指す
+	for _, l := range page.Lines {
+		for _, s := range l.Links {
+			if s.Index < 1 || s.Index > len(page.Links) {
+				t.Errorf("LinkSpan.Index = %d が Page.Links にない", s.Index)
+			}
+		}
+	}
+}
+
+func TestRenderLinkLabelAtParagraphLimit(t *testing.T) {
+	// 番号ラベルが途中で切れる位置のリンクも登録しない
+	src := "<p>" + strings.Repeat("a", maxParagraphCells-2) + `<a href="https://e.x/">x</a></p>`
+	page := renderString(t, src, nil, false, 0)
+	if len(page.Links) != 0 {
+		t.Errorf("len(Links) = %d, want 0", len(page.Links))
+	}
+	if text := strings.Join(lineTexts(page), "\n"); strings.Contains(text, "[") {
+		t.Errorf("切れた番号ラベルが表示された")
+	}
+}
+
 func TestRenderLinkLimit(t *testing.T) {
 	var b strings.Builder
 	for i := 1; i <= maxLinks+5; i++ {
@@ -840,6 +922,16 @@ func TestDisplayWidth(t *testing.T) {
 	for _, tt := range tests {
 		if got := DisplayWidth(tt.s); got != tt.want {
 			t.Errorf("DisplayWidth(%q) = %d, want %d", tt.s, got, tt.want)
+		}
+	}
+}
+
+func TestRuneWidthMatchesRunewidth(t *testing.T) {
+	// tcell と同じく go-runewidth の既定の条件で判定する。East Asian Ambiguous の文字
+	// （…、α、○、→ など）の幅は環境設定で変わるので、固定値ではなく runewidth.RuneWidth と比べる
+	for _, r := range "a日ｱ😀́​…α○→é§" {
+		if got, want := RuneWidth(r), runewidth.RuneWidth(r); got != want {
+			t.Errorf("RuneWidth(%U) = %d, want %d", r, got, want)
 		}
 	}
 }
