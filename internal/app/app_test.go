@@ -60,6 +60,20 @@ func TestTextPage(t *testing.T) {
 	}
 }
 
+func TestTextPageWideRuneAtWidthOne(t *testing.T) {
+	page := textPage([]byte("日A"), 1)
+	for _, line := range page.Lines {
+		if core.DisplayWidth(line.Text) > 1 {
+			t.Fatalf("line too wide: %q", line.Text)
+		}
+	}
+	a, screen := newTestApp(t, 1, 1)
+	for _, line := range page.Lines {
+		a.drawText(0, 0, 1, line.Text, styleText)
+	}
+	checkCells(t, screen, 0, []wantCell{{0, 'A', nil}})
+}
+
 func TestTextPageLineLimit(t *testing.T) {
 	tests := []struct {
 		name  string

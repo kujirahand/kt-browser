@@ -112,7 +112,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
-	for _, input := range []string{"first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "user:secret @localhost/path", "user:secret @[::1]/"} {
+	for _, input := range []string{"first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {

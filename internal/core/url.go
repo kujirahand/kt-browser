@@ -175,15 +175,19 @@ func equalRawHost(a, b string) bool {
 
 func looksLikeCredentials(s string) bool {
 	colon := strings.IndexByte(s, ':')
-	at := strings.LastIndexByte(s, '@')
-	if colon > 0 && at > colon && !strings.Contains(s[:colon], "/") && !strings.ContainsFunc(s[:colon], unicode.IsSpace) {
-		host := s[at+1:]
-		if end := strings.IndexFunc(host, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("/?#", r) }); end >= 0 {
-			host = host[:end]
+	for at, r := range s {
+		if r != '@' {
+			continue
 		}
-		if strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost") ||
-			(host != "" && !unicode.IsSpace([]rune(s[colon+1:])[0])) {
-			return true
+		if colon > 0 && at > colon && !strings.Contains(s[:colon], "/") && !strings.ContainsFunc(s[:colon], unicode.IsSpace) {
+			host := s[at+1:]
+			if end := strings.IndexFunc(host, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("/?#", r) }); end >= 0 {
+				host = host[:end]
+			}
+			if strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost") ||
+				(host != "" && !unicode.IsSpace([]rune(s[colon+1:])[0])) {
+				return true
+			}
 		}
 	}
 	for i, r := range s {

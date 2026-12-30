@@ -273,6 +273,9 @@ func textPage(body []byte, width int) *core.Page {
 				return false
 			}
 		}
+		if width > 0 && col+w > width {
+			return true
+		}
 		b.WriteRune(r)
 		col += w
 		cells += w
