@@ -174,6 +174,17 @@ func equalRawHost(a, b string) bool {
 }
 
 func looksLikeCredentials(s string) bool {
+	colon := strings.IndexByte(s, ':')
+	at := strings.LastIndexByte(s, '@')
+	if colon > 0 && at > colon && !strings.Contains(s[:colon], "/") && !strings.ContainsFunc(s[:colon], unicode.IsSpace) {
+		host := s[at+1:]
+		if end := strings.IndexFunc(host, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("/?#", r) }); end >= 0 {
+			host = host[:end]
+		}
+		if strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost") {
+			return true
+		}
+	}
 	for i, r := range s {
 		if r != '@' || i == 0 {
 			continue
@@ -252,7 +263,8 @@ func looksLikeHost(h string) bool {
 			return false
 		}
 		rest := h[end+1:]
-		return net.ParseIP(h[1:end]) != nil && (rest == "" || isPort(rest))
+		addr, _, _ := strings.Cut(h[1:end], "%")
+		return net.ParseIP(addr) != nil && (rest == "" || isPort(rest))
 	}
 	if i := strings.LastIndex(h, ":"); i >= 0 {
 		if !isPort(h[i:]) {

@@ -417,6 +417,12 @@ func TestRenderBaseHref(t *testing.T) {
 			want: []string{"https://example.com/ok/x.html"},
 		},
 		{
+			name: "header 内の最初の base を使う",
+			src:  `<header><base href="/assets/"></header><base href="/later/"><a href="x.html">X</a>`,
+			base: doc,
+			want: []string{"https://example.com/assets/x.html"},
+		},
+		{
 			name: "base がなければ文書URL",
 			src:  `<a href="x.html">X</a>`,
 			base: doc,

@@ -240,7 +240,7 @@ func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
 	n := findFirst(doc, 0, func(n *html.Node) bool {
 		_, ok := attr(n, "href")
 		return n.DataAtom == atom.Base && ok
-	}, skipForBase)
+	}, func(n *html.Node) bool { return n.DataAtom == atom.Template })
 	if n == nil {
 		return docURL
 	}
@@ -264,12 +264,11 @@ func findElement(n *html.Node, a atom.Atom) *html.Node {
 
 // skipForMain は本文候補（<main>）を探すときに子孫へ入らない要素なら true を返す。
 func skipForMain(n *html.Node) bool {
-	return n.DataAtom == atom.Head || skipForBase(n)
+	return n.DataAtom == atom.Head || skipForMainContent(n)
 }
 
-// skipForBase は <base href> を探すときに子孫へ入らない要素なら true を返す。
-// base は通常 head の中にあるので、head は除外しない。
-func skipForBase(n *html.Node) bool {
+// skipForMainContent は本文候補の探索から除外する要素を返す。
+func skipForMainContent(n *html.Node) bool {
 	switch n.DataAtom {
 	case atom.Nav, atom.Header, atom.Footer, atom.Aside, atom.Script, atom.Style,
 		atom.Form, atom.Template, atom.Noscript:

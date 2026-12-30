@@ -39,6 +39,8 @@ func TestNormalizeInput(t *testing.T) {
 		{"ポートのみ", "localhost:1", nil, "https://localhost:1"},
 		{"IPv4", "127.0.0.1", nil, "https://127.0.0.1"},
 		{"IPv6", "[::1]:8080", nil, "https://[::1]:8080"},
+		{"IPv6 ゾーン", "[fe80::1%25Eth0]/", nil, "https://[fe80::1%25Eth0]/"},
+		{"IPv6 ゾーンとポート", "[fe80::1%25Eth0]:8080/", nil, "https://[fe80::1%25Eth0]:8080/"},
 		{"ドットなしは検索", "hello", nil, SearchURLPrefix + "hello"},
 		{"空白を含むと検索", "hello world", nil, SearchURLPrefix + "hello+world"},
 		{"メールアドレスは検索", "alice@example.com", nil, SearchURL("alice@example.com")},
@@ -110,9 +112,13 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
-	got, err := NormalizeInput("first.last:my secret/part @example.com", nil)
-	if err == nil || got != "" {
-		t.Fatalf("got %q, %v; want error and empty URL", got, err)
+	for _, input := range []string{"first.last:my secret/part @example.com", "first.last:my secret @example.com", "user:secret @localhost/path", "user:secret @[::1]/"} {
+		t.Run(input, func(t *testing.T) {
+			got, err := NormalizeInput(input, nil)
+			if err == nil || got != "" {
+				t.Fatalf("got %q, %v; want error and empty URL", got, err)
+			}
+		})
 	}
 }
 
