@@ -173,7 +173,7 @@ func equalRawHost(a, b string) bool {
 
 func looksLikeCredentials(s string) bool {
 	colon := strings.IndexByte(s, ':')
-	prefixOK := colon > 0 && !strings.ContainsAny(s[:colon], "/") && !strings.ContainsFunc(s[:colon], unicode.IsSpace)
+	prefixOK := colon > 0 && !strings.ContainsAny(s[:colon], "/@") && !strings.ContainsFunc(s[:colon], unicode.IsSpace)
 	lastAt := strings.LastIndexByte(s, '@')
 	lastContent := -1
 	for i, r := range s {
@@ -206,6 +206,9 @@ func looksLikeCredentials(s string) bool {
 	slashAfterColon := false
 	for i, r := range s {
 		if r == '@' && prefixOK && i > colon {
+			if i < lastContent && !strings.Contains(s[colon+1:i], ":") {
+				return true
+			}
 			prev, _ := utf8.DecodeLastRuneInString(s[:i])
 			next, _ := utf8.DecodeRuneInString(s[colon+1:])
 			if hostMatch[i] || (i+1 < len(s) && !unicode.IsSpace(next)) || !unicode.IsSpace(prev) || slashAfterColon {

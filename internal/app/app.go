@@ -403,11 +403,14 @@ func (a *App) requestQuit() {
 }
 
 func (a *App) execCommand(text string) {
-	a.leaveInput()
 	cmd, err := core.ParseCommand(text)
 	if err != nil {
+		a.leaveInput()
 		a.setError(err.Error())
 		return
+	}
+	if cmd.Kind != core.CmdBack && cmd.Kind != core.CmdForward && cmd.Kind != core.CmdReload {
+		a.leaveInput()
 	}
 	switch cmd.Kind {
 	case core.CmdQuit:

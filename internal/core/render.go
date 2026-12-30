@@ -208,7 +208,8 @@ func (rd *renderer) hiddenLinks(lines []Line) []int {
 }
 
 func extractTitle(doc *html.Node) string {
-	n := findElement(doc, atom.Title)
+	n := findFirst(doc, 0, func(n *html.Node) bool { return n.DataAtom == atom.Title },
+		func(n *html.Node) bool { return n.DataAtom == atom.Template })
 	if n == nil {
 		return ""
 	}

@@ -886,3 +886,41 @@ func TestWrappedLinkLabelNavigates(t *testing.T) {
 		t.Fatalf("requests = %v, want [/page /next]", requests)
 	}
 }
+
+func TestBackCommandPreservesInputWhenUnavailable(t *testing.T) {
+	for _, method := range []string{"enter", "candidate"} {
+		t.Run(method, func(t *testing.T) {
+			a, _ := newTestApp(t, 80, 24)
+			a.enterCommandMode()
+			a.input, a.cursor = []rune(":back"), 3
+			if method == "enter" {
+				a.handleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+			} else {
+				a.draw()
+				a.handleMouse(tcell.NewEventMouse(1, 21, tcell.Button1, 0))
+			}
+			if a.mode != modeCommand || string(a.input) != ":back" || a.cursor != 3 {
+				t.Fatalf("mode = %v, input = %q, cursor = %d", a.mode, string(a.input), a.cursor)
+			}
+		})
+	}
+}
+
+func TestBackCommandWithHistoryClosesInput(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<p>page</p>")
+	}))
+	defer srv.Close()
+	a, _ := newTestApp(t, 80, 24)
+	a.open(srv.URL + "/first")
+	a.open(srv.URL + "/second")
+	a.enterCommandMode()
+	a.input, a.cursor = []rune(":back"), 5
+	a.handleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+	if a.mode != modeView || len(a.input) != 0 || a.cursor != 0 {
+		t.Fatalf("mode = %v, input = %q, cursor = %d", a.mode, string(a.input), a.cursor)
+	}
+	if got, ok := a.history.Current(); !ok || got != srv.URL+"/first" {
+		t.Fatalf("history current = %q, %v", got, ok)
+	}
+}

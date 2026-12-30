@@ -198,6 +198,7 @@ func TestRenderTitle(t *testing.T) {
 	}{
 		{"<html><head><title>  Hello \n  World </title></head><body>x</body></html>", "Hello World"},
 		{"<title>日本語 タイトル</title>", "日本語 タイトル"},
+		{"<head><template><title>下書き</title></template><title>公開ページ</title></head>", "公開ページ"},
 		{"<p>no title</p>", ""},
 	}
 	for _, tt := range tests {
