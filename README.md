@@ -114,8 +114,10 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 - Jumping to in-page anchors (`#...`) is not supported yet.
 - Long lines in `<pre>` are not wrapped; horizontal scrolling is not supported,
   so they are cut off at the right edge of the screen.
-- Loading a page (including redirects and meta refresh) times out after
-  15 seconds in total. Key input is not accepted while loading.
+- Fetching a page (including redirects and meta refresh) times out after
+  15 seconds in total. Rendering after the fetch is not included in this
+  budget, but is bounded by fixed size limits. Key input is not accepted
+  while loading.
 - Very large pages are truncated at 100,000 lines; only the first 10,000 links
   are numbered.
 

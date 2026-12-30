@@ -65,20 +65,22 @@ func (r *Result) IsHTML() bool {
 
 // Fetcher はページを取得する。ゼロ値ではなく NewFetcher で作る。
 type Fetcher struct {
-	Client      *http.Client
-	Timeout     time.Duration // Fetch 全体の期限（0 以下なら DefaultTimeout）
-	MaxBodySize int64
-	MaxRefresh  int
+	Client             *http.Client
+	Timeout            time.Duration // Fetch 全体の期限（0 以下なら DefaultTimeout）
+	MaxBodySize        int64
+	MaxRefresh         int
+	parseRefreshTarget func(*Result) (string, bool)
 }
 
 // NewFetcher は既定の設定の Fetcher を作る。リダイレクトは http.Client の標準動作に任せる。
 // 期限は Fetch 全体にかけるので、http.Client 側にはタイムアウトを設定しない。
 func NewFetcher() *Fetcher {
 	return &Fetcher{
-		Client:      &http.Client{},
-		Timeout:     DefaultTimeout,
-		MaxBodySize: DefaultMaxBodySize,
-		MaxRefresh:  DefaultMaxRefresh,
+		Client:             &http.Client{},
+		Timeout:            DefaultTimeout,
+		MaxBodySize:        DefaultMaxBodySize,
+		MaxRefresh:         DefaultMaxRefresh,
+		parseRefreshTarget: refreshTargetParsed,
 	}
 }
 
@@ -105,7 +107,7 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		next, ok, err := refreshTarget(ctx, res)
+		next, ok, err := f.refreshTarget(ctx, res)
 		if err != nil {
 			return nil, err
 		}
@@ -267,7 +269,7 @@ func (e redactedError) Unwrap() error { return e.error }
 // 移動先がない・自分自身・http/https 以外の場合は ok が false。
 // Fetch は期限内に返り、解析自体は協調的にキャンセルしない。本文はサイズ上限があり、
 // 解析は短時間で終了し、期限後の結果は破棄される。
-func refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
+func (f *Fetcher) refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
 	if !res.IsHTML() {
 		return "", false, nil
 	}
@@ -280,7 +282,7 @@ func refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
 	}
 	ch := make(chan result, 1)
 	go func() {
-		target, ok := parseRefreshTarget(res)
+		target, ok := f.parseRefreshTarget(res)
 		ch <- result{target, ok}
 	}()
 	select {
@@ -293,8 +295,6 @@ func refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
 		return r.target, r.ok, nil
 	}
 }
-
-var parseRefreshTarget = refreshTargetParsed
 
 func refreshTargetParsed(res *Result) (string, bool) {
 	content, ok := findMetaRefresh(res.Body)
@@ -358,7 +358,7 @@ func normalizeRefreshHost(u *url.URL) {
 
 // findMetaRefresh は HTML 名前空間の template 外にある最初の refresh を返す。
 func findMetaRefresh(body []byte) (string, bool) {
-	doc, err := html.Parse(bytes.NewReader(body))
+	doc, err := html.ParseWithOptions(bytes.NewReader(body), html.ParseOptionEnableScripting(false))
 	if err != nil {
 		return "", false
 	}

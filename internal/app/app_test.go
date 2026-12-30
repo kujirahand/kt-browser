@@ -634,3 +634,28 @@ func TestInvalidRedirectDoesNotExposePassword(t *testing.T) {
 		t.Fatalf("password exposed after redaction: %q", got)
 	}
 }
+
+func TestSchemeRelativeRedirectDoesNotExposePassword(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "//:secret@"+r.Host+"/next")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+	_, err := NewFetcher().Fetch(server.URL)
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("Fetcher error = %v", err)
+	}
+	a, screen := newTestApp(t, 120, 24)
+	if a.load(server.URL) || !a.statusErr || strings.Contains(a.status, "secret") {
+		t.Fatalf("status = %q", a.status)
+	}
+	a.draw()
+	var row strings.Builder
+	for x := 0; x < 120; x++ {
+		ch, _, _, _ := screen.GetContent(x, 23)
+		row.WriteRune(ch)
+	}
+	if strings.Contains(row.String(), "secret") {
+		t.Fatalf("password exposed on screen: %q", row.String())
+	}
+}

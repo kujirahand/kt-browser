@@ -1067,12 +1067,12 @@ func displayURL(raw string) string {
 func redactURLPasswords(s string) string {
 	var out strings.Builder
 	for {
-		i := strings.Index(s, "://")
+		i := strings.Index(s, "//")
 		if i < 0 {
 			out.WriteString(s)
 			return out.String()
 		}
-		i += len("://")
+		i += len("//")
 		out.WriteString(s[:i])
 		s = s[i:]
 		end := strings.IndexAny(s, "/?# \t\r\n\"'<>")

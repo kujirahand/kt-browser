@@ -187,7 +187,7 @@ func TestFetchMetaRefreshNotFollowed(t *testing.T) {
 
 func TestRefreshTargetSamePageWithCurrentFragment(t *testing.T) {
 	res := &Result{FinalURL: "https://example.com/self#top", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=/self">`)}
-	if target, ok, _ := refreshTarget(context.Background(), res); ok {
+	if target, ok, _ := NewFetcher().refreshTarget(context.Background(), res); ok {
 		t.Errorf("refreshTarget = %q, want suppressed", target)
 	}
 }
@@ -689,7 +689,7 @@ func TestFetchMetaRefreshEmptyPathSamePage(t *testing.T) {
 		t.Fatalf("requests=%d final URL=%q", count.Load(), res.FinalURL)
 	}
 	example := &Result{FinalURL: "https://example.com", ContentType: "text/html", Body: res.Body}
-	if target, ok, _ := refreshTarget(context.Background(), example); ok {
+	if target, ok, _ := NewFetcher().refreshTarget(context.Background(), example); ok {
 		t.Fatalf("unexpected refresh: %q", target)
 	}
 }
@@ -698,7 +698,7 @@ func TestRefreshTargetNormalizesHost(t *testing.T) {
 	for _, target := range []string{"https://EXAMPLE.COM:443/#top", "https://EXAMPLE.COM/#top"} {
 		t.Run(target, func(t *testing.T) {
 			res := &Result{FinalURL: "https://example.com/", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=` + target + `">`)}
-			if got, ok, _ := refreshTarget(context.Background(), res); ok {
+			if got, ok, _ := NewFetcher().refreshTarget(context.Background(), res); ok {
 				t.Errorf("refreshTarget = %q, want suppressed", got)
 			}
 		})
@@ -712,7 +712,7 @@ func TestRefreshTargetNormalizesZeroPaddedDefaultPorts(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			res := &Result{FinalURL: tc.base, ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=` + tc.target + `">`)}
-			if got, ok, _ := refreshTarget(context.Background(), res); ok {
+			if got, ok, _ := NewFetcher().refreshTarget(context.Background(), res); ok {
 				t.Errorf("refreshTarget = %q, want suppressed", got)
 			}
 		})
@@ -793,11 +793,11 @@ func TestRefreshTargetContextAndAbsolute(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	res := &Result{FinalURL: "https://example.com/", ContentType: "text/html", Body: []byte(`<base href="/other/"><meta http-equiv="refresh" content="0;url=next">`)}
-	if got, ok, err := refreshTarget(ctx, res); got != "" || ok || !errors.Is(err, context.Canceled) {
+	if got, ok, err := NewFetcher().refreshTarget(ctx, res); got != "" || ok || !errors.Is(err, context.Canceled) {
 		t.Fatalf("relative: %q %v %v", got, ok, err)
 	}
 	res.Body = []byte(`<base href="/other/"><meta http-equiv="refresh" content="0;url=https://other.example/next">`)
-	if got, ok, err := refreshTarget(context.Background(), res); got != "https://other.example/next" || !ok || err != nil {
+	if got, ok, err := NewFetcher().refreshTarget(context.Background(), res); got != "https://other.example/next" || !ok || err != nil {
 		t.Fatalf("absolute: %q %v %v", got, ok, err)
 	}
 }
@@ -809,8 +809,8 @@ func TestFetchTimeoutDuringRefreshParsing(t *testing.T) {
 	}))
 	defer server.Close()
 	started, release, done, finished := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
-	original := parseRefreshTarget
-	parseRefreshTarget = func(*Result) (string, bool) {
+	f := NewFetcher()
+	f.parseRefreshTarget = func(*Result) (string, bool) {
 		close(started)
 		<-release
 		close(done)
@@ -832,9 +832,7 @@ func TestFetchTimeoutDuringRefreshParsing(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Error("Fetch did not finish")
 		}
-		parseRefreshTarget = original
 	}()
-	f := NewFetcher()
 	f.Timeout = time.Second
 	result := make(chan error, 1)
 	go func() { defer close(finished); _, err := f.Fetch(server.URL); result <- err }()
@@ -850,5 +848,24 @@ func TestFetchTimeoutDuringRefreshParsing(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Fetch did not return after deadline")
+	}
+}
+
+func TestFetchMetaRefreshInsideHeadNoscript(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<html><head><noscript><meta http-equiv="refresh" content="0;url=/next"></noscript></head></html>`)
+			return
+		}
+		fmt.Fprint(w, "done")
+	}))
+	defer server.Close()
+	res, err := NewFetcher().Fetch(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.FinalURL != server.URL+"/next" {
+		t.Fatalf("FinalURL = %q", res.FinalURL)
 	}
 }
