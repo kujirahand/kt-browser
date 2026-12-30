@@ -658,3 +658,17 @@ func TestRefreshTargetNormalizesHost(t *testing.T) {
 		})
 	}
 }
+
+func TestRefreshTargetNormalizesZeroPaddedDefaultPorts(t *testing.T) {
+	for _, tc := range []struct{ base, target string }{
+		{"http://example.com/", "http://example.com:080/#top"},
+		{"https://example.com/", "https://example.com:0443/#top"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			res := &Result{FinalURL: tc.base, ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=` + tc.target + `">`)}
+			if got, ok := refreshTarget(res); ok {
+				t.Errorf("refreshTarget = %q, want suppressed", got)
+			}
+		})
+	}
+}

@@ -295,6 +295,33 @@ func attr(n *html.Node, key string) (string, bool) {
 	return "", false
 }
 
+func (rd *renderer) chargeWork(n int) bool {
+	if rd.stopped {
+		return false
+	}
+	if rd.work != nil {
+		if n > *rd.work {
+			*rd.work = 0
+			rd.stopped = true
+			return false
+		}
+		*rd.work -= n
+	}
+	return true
+}
+
+func (rd *renderer) attr(n *html.Node, key string) (string, bool) {
+	for _, a := range n.Attr {
+		if !rd.chargeWork(len(a.Key)) || !rd.chargeWork(len(a.Val)) {
+			return "", false
+		}
+		if a.Namespace == "" && a.Key == key {
+			return a.Val, true
+		}
+	}
+	return "", false
+}
+
 func headingLevel(a atom.Atom) int {
 	switch a {
 	case atom.H1:
@@ -396,7 +423,7 @@ func (rd *renderer) walkNode(n *html.Node) {
 		rd.anchor(n)
 	case atom.Img:
 		if rd.inAnchor > 0 {
-			if alt, _ := attr(n, "alt"); alt != "" {
+			if alt, _ := rd.attr(n, "alt"); alt != "" {
 				rd.addText(alt)
 			}
 		}
@@ -522,7 +549,9 @@ func (rd *renderer) tableRow(n *html.Node) {
 			if count > 0 {
 				rd.cellSeparator()
 			}
+			rd.depth++
 			rd.walkChildren(c)
+			rd.depth--
 			count++
 			continue
 		}
@@ -544,7 +573,7 @@ func (rd *renderer) cellSeparator() {
 func (rd *renderer) anchor(n *html.Node) {
 	rd.inAnchor++
 	defer func() { rd.inAnchor-- }()
-	href, ok := attr(n, "href")
+	href, ok := rd.attr(n, "href")
 	if !ok {
 		rd.walkChildren(n)
 		return
@@ -596,14 +625,9 @@ func (rd *renderer) resolve(href string) (string, bool) {
 	if !rd.consumeWork() {
 		return "", false
 	}
-	if rd.work != nil {
-		// 引数の走査やパースより先に、入力全体を共有予算へ計上する。
-		if len(href) > *rd.work || rd.baseLen > *rd.work-len(href) {
-			*rd.work = 0
-			rd.stopped = true
-			return "", false
-		}
-		*rd.work -= len(href) + rd.baseLen
+	// 走査やパースより先に href 全体を計上する。
+	if !rd.chargeWork(len(href)) {
+		return "", false
 	}
 	href = strings.TrimSpace(href)
 	u, err := url.Parse(href)
@@ -614,6 +638,9 @@ func (rd *renderer) resolve(href string) (string, bool) {
 		if !u.IsAbs() { // 絶対URLの解決は base を使わないので数えない
 			cost := rd.baseLen + len(href)
 			if rd.baseLen > maxResolveBaseBytes || rd.resolveBytes+cost > maxResolveBytes {
+				return "", false
+			}
+			if !rd.chargeWork(rd.baseLen) {
 				return "", false
 			}
 			rd.resolveBytes += cost

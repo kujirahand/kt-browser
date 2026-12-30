@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -282,7 +283,8 @@ func refreshTarget(res *Result) (string, bool) {
 // normalizeRefreshHost は比較用 URL のホスト名と既定ポートを正規化する。
 func normalizeRefreshHost(u *url.URL) {
 	host, port := strings.ToLower(u.Hostname()), u.Port()
-	if (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+	portNumber, err := strconv.ParseUint(port, 10, 16)
+	if err == nil && ((u.Scheme == "http" && portNumber == 80) || (u.Scheme == "https" && portNumber == 443)) {
 		port = ""
 	}
 	if port != "" {

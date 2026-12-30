@@ -9,6 +9,7 @@ import (
 
 	"github.com/mattn/go-runewidth"
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 func mustParseURL(t *testing.T, s string) *url.URL {
@@ -1219,7 +1220,7 @@ func TestResolveChargesInputBytesBeforeParsing(t *testing.T) {
 		"https://example.com/" + strings.Repeat("x", 10000) + "%zz",
 	} {
 		t.Run(href[:8], func(t *testing.T) {
-			cost := 1 + len(href) + len(base.String())
+			cost := 1 + len(href)
 			remaining := cost + 10
 			rd := &renderer{base: base, baseLen: len(base.String()), work: &remaining}
 			rd.resolve(href)
@@ -1232,5 +1233,59 @@ func TestResolveChargesInputBytesBeforeParsing(t *testing.T) {
 				t.Fatalf("ok=%v stopped=%v remaining=%d", ok, rd.stopped, remaining)
 			}
 		})
+	}
+}
+
+func TestRenderAbsoluteLinksWithHugeBase(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<base href="https://example.com/` + strings.Repeat("a", 1<<20) + `/">`)
+	for i := 0; i < 50; i++ {
+		fmt.Fprintf(&b, `<a href="https://other.example/a/../p%d">link</a> `, i)
+	}
+	page := renderString(t, b.String(), nil, false, 0)
+	if len(page.Links) != 50 {
+		t.Fatalf("links = %d, want 50", len(page.Links))
+	}
+	for i, link := range page.Links {
+		if want := fmt.Sprintf("https://other.example/p%d", i); link.URL != want {
+			t.Errorf("link %d = %q, want %q", i, link.URL, want)
+		}
+	}
+}
+
+func TestRenderNestedTableDepthLimit(t *testing.T) {
+	root := &html.Node{Type: html.DocumentNode}
+	parent := root
+	for i := 0; i < maxDepth/3+1; i++ {
+		for _, tag := range []atom.Atom{atom.Table, atom.Tr, atom.Td} {
+			n := &html.Node{Type: html.ElementNode, DataAtom: tag, Data: tag.String()}
+			parent.AppendChild(n)
+			parent = n
+		}
+	}
+	parent.AppendChild(&html.Node{Type: html.TextNode, Data: "TOO_DEEP"})
+	rd := &renderer{}
+	rd.walkChildren(root)
+	rd.flush()
+	for _, line := range rd.lines {
+		if strings.Contains(line.Text, "TOO_DEEP") {
+			t.Fatal("rendered text beyond the depth limit")
+		}
+	}
+}
+
+func TestRenderAttributeWorkBudgetDisabledAnchor(t *testing.T) {
+	doc, err := html.Parse(strings.NewReader(`<a data-long="1234567890" href="https://example.com/">text</a>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := findElement(doc, atom.A)
+	for _, disabled := range []bool{false, true} {
+		remaining := 1 + len("data-long") + len("1234567890") - 1
+		rd := &renderer{work: &remaining, disabled: map[int]bool{0: disabled}}
+		rd.walk(anchor)
+		if !rd.stopped || remaining != 0 {
+			t.Errorf("disabled=%v: stopped=%v remaining=%d", disabled, rd.stopped, remaining)
+		}
 	}
 }
