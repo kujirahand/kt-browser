@@ -32,6 +32,7 @@ const (
 	maxResolveBaseBytes = 8192    // base の URL がこれより長ければ相対リンクの解決を一切試みない
 
 	maxRenderCells  = 50000000 // 再描画全体で追加するセル数の上限
+	maxRenderWork   = 50000000 // 再描画全体のノード・文字・URL解決の処理量上限
 	maxRenderPasses = 1000     // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
 )
 
@@ -97,13 +98,16 @@ type renderer struct {
 
 	skipSpace   bool // 直後の空白を捨てる（リンク番号の直後など）
 	linkCur     int
+	inAnchor    int
 	linkPending bool // リンク番号を出したがまだ本文がない
 	linkText    strings.Builder
 
 	pre       int
 	inline    int // 表の行の中など、ブロック要素でも改行しない
 	listDepth int
-	depth     int // 辿っている要素の深さ
+	depth     int  // 辿っている要素の深さ
+	work      *int // パス間で共有する残り処理量。nil はフォールバック描画
+	stopped   bool
 }
 
 // Render は HTML を解析してテキスト表示用の Page を作る。
@@ -121,6 +125,10 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 }
 
 func renderWithCellBudget(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget int) (*Page, error) {
+	return renderWithBudgets(r, base, contentOnly, width, cellBudget, maxRenderWork)
+}
+
+func renderWithBudgets(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget, workBudget int) (*Page, error) {
 	doc, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(false))
 	if err != nil {
 		return nil, err
@@ -146,12 +154,12 @@ func renderWithCellBudget(r io.Reader, base *url.URL, contentOnly bool, width, c
 	consistent := false
 	totalCells := 0
 	for pass := 0; pass < maxRenderPasses; pass++ {
-		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, disabled: disabled}
+		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, disabled: disabled, work: &workBudget}
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
 		totalCells += rd.pushed
-		if totalCells > cellBudget {
+		if rd.stopped || totalCells > cellBudget {
 			break
 		}
 		missing := rd.hiddenLinks(lines)
@@ -305,14 +313,28 @@ func headingLevel(a atom.Atom) int {
 	return 0
 }
 
+func (rd *renderer) consumeWork() bool {
+	if rd.stopped {
+		return false
+	}
+	if rd.work != nil {
+		if *rd.work <= 0 {
+			rd.stopped = true
+			return false
+		}
+		*rd.work--
+	}
+	return true
+}
+
 func (rd *renderer) walkChildren(n *html.Node) {
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
+	for c := n.FirstChild; c != nil && !rd.stopped; c = c.NextSibling {
 		rd.walk(c)
 	}
 }
 
 func (rd *renderer) walk(n *html.Node) {
-	if rd.depth >= maxDepth || len(rd.lines) >= MaxLines || rd.cells >= MaxCells {
+	if rd.stopped || rd.depth >= maxDepth || len(rd.lines) >= MaxLines || rd.cells >= MaxCells {
 		return
 	}
 	rd.depth++
@@ -321,6 +343,9 @@ func (rd *renderer) walk(n *html.Node) {
 }
 
 func (rd *renderer) walkNode(n *html.Node) {
+	if !rd.consumeWork() {
+		return
+	}
 	switch n.Type {
 	case html.TextNode:
 		rd.addText(n.Data)
@@ -360,7 +385,7 @@ func (rd *renderer) walkNode(n *html.Node) {
 	case atom.A:
 		rd.anchor(n)
 	case atom.Img:
-		if rd.linkCur != 0 {
+		if rd.inAnchor > 0 {
 			if alt, _ := attr(n, "alt"); alt != "" {
 				rd.addText(alt)
 			}
@@ -479,8 +504,11 @@ func (rd *renderer) tableRow(n *html.Node) {
 	}
 	rd.inline++
 	count := 0
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
+	for c := n.FirstChild; c != nil && !rd.stopped; c = c.NextSibling {
 		if c.Type == html.ElementNode && (c.DataAtom == atom.Td || c.DataAtom == atom.Th) {
+			if !rd.consumeWork() {
+				break
+			}
 			if count > 0 {
 				rd.cellSeparator()
 			}
@@ -504,6 +532,8 @@ func (rd *renderer) cellSeparator() {
 }
 
 func (rd *renderer) anchor(n *html.Node) {
+	rd.inAnchor++
+	defer func() { rd.inAnchor-- }()
 	href, ok := attr(n, "href")
 	if !ok {
 		rd.walkChildren(n)
@@ -553,6 +583,9 @@ func (rd *renderer) anchor(n *html.Node) {
 // base の URL が maxResolveBaseBytes より長い場合や、解決に使った base と href のバイト数の累計が
 // maxResolveBytes を超える場合は解決を試みずに false を返す。
 func (rd *renderer) resolve(href string) (string, bool) {
+	if !rd.consumeWork() {
+		return "", false
+	}
 	href = strings.TrimSpace(href)
 	u, err := url.Parse(href)
 	if err != nil {
@@ -587,6 +620,9 @@ func (rd *renderer) lineBreak() {
 
 func (rd *renderer) addText(s string) {
 	for _, r := range s {
+		if !rd.consumeWork() {
+			return
+		}
 		if rd.pre > 0 {
 			if r != '\r' {
 				rd.addCell(r)
@@ -624,7 +660,7 @@ func (rd *renderer) addCell(r rune) {
 // 達したら以降のセルは捨てる。連続する幅0の文字（結合文字など）は MaxCombining 個までとし、
 // 超えた分は捨てる。追加したら true。
 func (rd *renderer) push(c cell) bool {
-	if len(rd.runs) >= maxParagraphCells {
+	if rd.stopped || len(rd.runs) >= maxParagraphCells {
 		return false
 	}
 	if !unicode.IsControl(c.r) && RuneWidth(c.r) == 0 {
@@ -643,7 +679,7 @@ func (rd *renderer) push(c cell) bool {
 // flush は組み立て中の段落を折り返して行に追加する。何か出力したら true。
 // 段落が maxParagraphCells セルを超える場合は、先頭からその数までに切り詰める。
 func (rd *renderer) flush() bool {
-	if rd.pre > 0 || rd.linkPending {
+	if rd.stopped || rd.pre > 0 || rd.linkPending {
 		// リンク番号と本文が別の行に分かれないようにする
 		return false
 	}
@@ -671,6 +707,9 @@ func (rd *renderer) flush() bool {
 // 1行は maxPreCells 桁まで、行数は MaxLines まで、表示幅の合計は MaxCells までで打ち切る。
 // 先頭と末尾の空行は追加しない。
 func (rd *renderer) flushPre() {
+	if rd.stopped {
+		return
+	}
 	runs := rd.runs
 	rd.runs, rd.zeroRun = nil, 0
 	start := len(rd.lines)
@@ -719,7 +758,7 @@ func (rd *renderer) flushPre() {
 }
 
 func (rd *renderer) blankLine() {
-	if rd.inline > 0 || rd.listDepth > 0 || rd.pre > 0 {
+	if rd.stopped || rd.inline > 0 || rd.listDepth > 0 || rd.pre > 0 {
 		return
 	}
 	if n := len(rd.lines); n > 0 && rd.lines[n-1].Text != "" {

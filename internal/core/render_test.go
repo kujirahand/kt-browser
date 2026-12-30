@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mattn/go-runewidth"
+	"golang.org/x/net/html"
 )
 
 func mustParseURL(t *testing.T, s string) *url.URL {
@@ -1126,5 +1127,80 @@ func TestRenderManyHiddenLinks(t *testing.T) {
 	want := []Link{{Index: 1, URL: "https://example.com/before", Text: "before"}, {Index: 2, URL: "https://example.com/after", Text: "after"}}
 	if !reflect.DeepEqual(page.Links, want) {
 		t.Errorf("Links = %v, want %v", page.Links, want)
+	}
+}
+
+func TestRenderWorkBudgetAcrossPasses(t *testing.T) {
+	base := mustParseURL(t, "https://example.com/")
+	src := `<a href="/a"><img alt="Logo"></a><a href="/b">next</a>`
+	// 幅3では番号ラベルが分断され、無効化後にもう一度描画する。
+	doc, err := html.Parse(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remaining := 1000
+	first := &renderer{base: base, baseLen: len(base.String()), width: 3, disabled: map[int]bool{}, work: &remaining}
+	first.walkChildren(doc)
+	first.flush()
+	missing := first.hiddenLinks(trimLines(first.lines))
+	if len(missing) == 0 {
+		t.Fatal("expected a split label")
+	}
+	firstCost := 1000 - remaining
+	disabled := map[int]bool{}
+	for _, seq := range missing {
+		disabled[seq] = true
+	}
+	before := remaining
+	second := &renderer{base: base, baseLen: len(base.String()), width: 3, disabled: disabled, work: &remaining}
+	second.walkChildren(doc)
+	second.flush()
+	secondCost := before - remaining
+	budget := max(firstCost, secondCost)
+	if budget >= firstCost+secondCost {
+		t.Fatal("invalid test budget")
+	}
+	page, err := renderWithBudgets(strings.NewReader(src), base, false, 3, maxRenderCells, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Links) != 0 || !strings.Contains(strings.Join(lineTexts(page), ""), "Logo") {
+		t.Fatalf("fallback = %#v", page)
+	}
+}
+
+func TestRenderWorkBudgetStopsScanning(t *testing.T) {
+	for _, src := range []string{"<p>" + strings.Repeat(" ", 1000) + "</p>", "<div>" + strings.Repeat("<script></script>", 1000) + "</div>"} {
+		doc, err := html.Parse(strings.NewReader(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		remaining := 20
+		rd := &renderer{work: &remaining}
+		rd.walkChildren(doc)
+		if !rd.stopped || remaining != 0 || rd.pushed > 1 {
+			t.Fatalf("scan did not stop: stopped=%v remaining=%d cells=%d", rd.stopped, remaining, rd.pushed)
+		}
+		page, err := renderWithBudgets(strings.NewReader(`<a href="https://example.com/">link</a>`+src), nil, false, 80, maxRenderCells, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Links) != 0 {
+			t.Fatalf("expected fallback: %#v", page.Links)
+		}
+	}
+}
+
+func TestRenderSplitImageLinkKeepsAlt(t *testing.T) {
+	page := renderString(t, `<a href="https://example.com/"><img alt="Logo"></a>`, nil, false, 3)
+	if len(page.Links) != 0 || strings.Join(lineTexts(page), "") != "Logo" {
+		t.Fatalf("page = %#v", page)
+	}
+	page, err := renderWithBudgets(strings.NewReader(`<a href="https://example.com/"><img alt="Logo"></a>`), nil, false, 80, maxRenderCells, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Links) != 0 || strings.Join(lineTexts(page), "") != "Logo" {
+		t.Fatalf("fallback = %#v", page)
 	}
 }

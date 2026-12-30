@@ -263,7 +263,14 @@ func refreshTarget(res *Result) (string, bool) {
 	}
 	next.Fragment, next.RawFragment = "", ""
 	base.Fragment, base.RawFragment = "", ""
-	if next.String() == base.String() {
+	baseCompare, nextCompare := *base, *next
+	if baseCompare.Path == "" {
+		baseCompare.Path = "/"
+	}
+	if nextCompare.Path == "" {
+		nextCompare.Path = "/"
+	}
+	if nextCompare.String() == baseCompare.String() {
 		return "", false
 	}
 	return next.String(), true

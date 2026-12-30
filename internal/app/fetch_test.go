@@ -626,3 +626,24 @@ func TestFetchRejectsScheme(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchMetaRefreshEmptyPathSamePage(t *testing.T) {
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<meta http-equiv="refresh" content="0;url=/#top">`)
+	}))
+	defer srv.Close()
+	res, err := NewFetcher().Fetch(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count.Load() != 1 || res.FinalURL != srv.URL {
+		t.Fatalf("requests=%d final URL=%q", count.Load(), res.FinalURL)
+	}
+	example := &Result{FinalURL: "https://example.com", ContentType: "text/html", Body: res.Body}
+	if target, ok := refreshTarget(example); ok {
+		t.Fatalf("unexpected refresh: %q", target)
+	}
+}
