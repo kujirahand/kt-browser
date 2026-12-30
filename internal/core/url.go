@@ -214,7 +214,17 @@ func looksLikeCredentials(s string) bool {
 	hasSlashAt, allDigits, hasDot := false, true, false
 	slashAfterColon := false
 	for i, r := range s {
-		candidate := r == ':' && i > tokenStart && !hasSlashAt && !allDigits
+		candidate := r == ':' && i > tokenStart && !hasSlashAt && !(allDigits && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9')
+		if candidate && i+1 < len(s) {
+			next, _ := utf8.DecodeRuneInString(s[i+1:])
+			at := nextAt[i]
+			if unicode.IsSpace(next) && at < len(s) {
+				prev, _ := utf8.DecodeLastRuneInString(s[:at])
+				if !unicode.IsSpace(prev) {
+					candidate = false
+				}
+			}
+		}
 		if i == colon {
 			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:nextAt[i]])
 		}
@@ -294,7 +304,7 @@ func knownUnsupportedScheme(s string) bool {
 func userinfoHost(s string) (string, bool) {
 	authority := hostAuthority(s)
 	at := strings.LastIndexByte(authority, '@')
-	if at <= 0 || unicode.IsSpace([]rune(authority[:at])[len([]rune(authority[:at]))-1]) || !strings.Contains(authority[:at], ":") {
+	if at <= 0 || strings.IndexFunc(authority[:at], unicode.IsSpace) >= 0 || !strings.Contains(authority[:at], ":") {
 		return "", false
 	}
 	host := authority[at+1:]

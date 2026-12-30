@@ -52,6 +52,7 @@ func TestNormalizeInput(t *testing.T) {
 		{"IPv6 ゾーンと明示スキーム", "https://user:pass@[fe80::1%25Eth0]/", nil, "https://user:pass@[fe80::1%25Eth0]/"},
 		{"URL とメンションを含む検索", "example at https://example.com @team", nil, SearchURL("example at https://example.com @team")},
 		{"メールアドレスを含む検索", "contact alice@example.com", nil, SearchURL("contact alice@example.com")},
+		{"コロンとメールアドレスを含む検索", "Note: contact alice@example.com", nil, SearchURL("Note: contact alice@example.com")},
 
 		{"単一ラベルの認証先", "first.last:secret@intranet", nil, "https://first.last:secret@intranet"},
 		{"ポートとメール風クエリ", "example.com:8080/?q=foo@bar.example", nil, "https://example.com:8080/?q=foo@bar.example"},
@@ -116,7 +117,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
-	for _, input := range []string{"user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
+	for _, input := range []string{"123:my secret @intranet", "user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {
