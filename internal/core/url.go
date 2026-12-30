@@ -20,7 +20,7 @@ func SearchURL(query string) string {
 }
 
 var explicitScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
-var leadingUserinfo = regexp.MustCompile(`^[^\s/@:?#]+:[^@/?#]*@`)
+var schemePrefix = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*$`)
 
 // NormalizeInput はアドレス欄への入力を開くべきURLに変換する。
 // URLらしい入力は正規化し（スキーム省略時は https:// を補完、相対URLは base で解決）、
@@ -29,6 +29,25 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	s := strings.TrimSpace(input)
 	if s == "" {
 		return "", nil
+	}
+	i := strings.IndexByte(s, ':')
+	hostPort := false
+	if i >= 0 {
+		port := s[i+1:]
+		if end := strings.IndexAny(port, "/?#"); end >= 0 {
+			port = port[:end]
+		}
+		hostPort = port != "" && strings.Trim(port, "0123456789") == ""
+	}
+	if i >= 0 && !hostPort && schemePrefix.MatchString(s[:i]) {
+		scheme := strings.ToLower(s[:i])
+		if IsNavigableScheme(scheme) {
+			if !strings.HasPrefix(s[i+1:], "//") {
+				return "", errors.New("無効なURLです")
+			}
+		} else if knownUnsupportedScheme(scheme) || !strings.Contains(s, "@") {
+			return "", errors.New("対応していないスキームです")
+		}
 	}
 	var raw string
 	switch {
@@ -40,7 +59,9 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 			scheme = base.Scheme
 		}
 		raw = scheme + ":" + s
-	case leadingUserinfo.MatchString(s):
+	case looksLikeUserinfo(s):
+		raw = "https://" + s
+	case hostPort && looksLikeHost(s[:i]):
 		raw = "https://" + s
 	}
 	if raw != "" {
@@ -82,7 +103,28 @@ func IsNavigableScheme(scheme string) bool {
 func normalizeURL(u *url.URL) string {
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
+	u.RawQuery = strings.ReplaceAll(u.RawQuery, " ", "+")
 	return u.String()
+}
+
+func knownUnsupportedScheme(s string) bool {
+	switch s {
+	case "mailto", "tel", "sms", "callto", "ftp", "ftps", "file", "javascript", "data", "vbscript", "chrome", "about", "blob", "ws", "wss", "ssh", "git", "feed", "urn":
+		return true
+	}
+	return false
+}
+
+func looksLikeUserinfo(s string) bool {
+	at := strings.IndexByte(s, '@')
+	if at < 0 || !strings.Contains(s[:at], ":") {
+		return false
+	}
+	host := s[at+1:]
+	if i := strings.IndexFunc(host, func(r rune) bool { return r == '/' || r == '?' || r == '#' || unicode.IsSpace(r) }); i >= 0 {
+		host = host[:i]
+	}
+	return strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost")
 }
 
 func isRelativeRef(s string) bool {

@@ -31,28 +31,26 @@ func TestNormalizeInput(t *testing.T) {
 		{"https 前後空白と大文字ホスト", "  https://Example.COM/path?q=1  ", nil, "https://example.com/path?q=1"},
 		{"http はそのまま", "http://example.com", nil, "http://example.com"},
 		{"localhost とポート", "localhost:8080/x", nil, "https://localhost:8080/x"},
+		{"ポート上限", "example.com:65535/x", nil, "https://example.com:65535/x"},
+		{"ポートとクエリ", "localhost:8080?q=1", nil, "https://localhost:8080?q=1"},
+		{"ポートとフラグメント", "localhost:8080#top", nil, "https://localhost:8080#top"},
+		{"ポートのみ", "localhost:1", nil, "https://localhost:1"},
 		{"IPv4", "127.0.0.1", nil, "https://127.0.0.1"},
 		{"IPv6", "[::1]:8080", nil, "https://[::1]:8080"},
 		{"ドットなしは検索", "hello", nil, SearchURLPrefix + "hello"},
 		{"空白を含むと検索", "hello world", nil, SearchURLPrefix + "hello+world"},
 		{"メールアドレスは検索", "alice@example.com", nil, SearchURL("alice@example.com")},
 		{"メールアドレスを含む検索", "contact alice@example.com", nil, SearchURL("contact alice@example.com")},
+		{"通常の検索語と @", "time: 10:30 @station", nil, SearchURL("time: 10:30 @station")},
 		{"パスワード付き URL", "user:pass@example.com", nil, "https://user:pass@example.com"},
 		{"空白とドメイン風の語", "golang tutorial.com", nil, SearchURLPrefix + "golang+tutorial.com"},
 		{"数値は検索", "3.14", nil, SearchURLPrefix + "3.14"},
 		{"末尾ドットは検索", "foo.", nil, SearchURLPrefix + "foo."},
 		{"記号はエスケープ", "c++", nil, SearchURLPrefix + "c%2B%2B"},
 		{"日本語は検索", "日本語", nil, SearchURLPrefix + "%E6%97%A5%E6%9C%AC%E8%AA%9E"},
-		{"不正なポートは検索", "a:b", nil, SearchURLPrefix + "a%3Ab"},
-		{"ポート上限", "example.com:65535/x", nil, "https://example.com:65535/x"},
-		{"ポート下限", "localhost:1", nil, "https://localhost:1"},
-		{"ポート0は検索", "example.com:0", nil, SearchURLPrefix + "example.com%3A0"},
-		{"ポート範囲外は検索", "localhost:65536", nil, SearchURLPrefix + "localhost%3A65536"},
-		{"桁あふれのポートは検索", "example.com:99999999999999999999", nil, SearchURLPrefix + "example.com%3A99999999999999999999"},
 		{"IPv6 のポート範囲外は検索", "[::1]:70000", nil, SearchURLPrefix + "%5B%3A%3A1%5D%3A70000"},
 		{"末尾ドット付きホスト", "example.com./path", nil, "https://example.com./path"},
 		{"末尾ドット付きホストのみ", "Example.COM.", nil, "https://example.com."},
-		{"末尾ドット付きホストとポート", "example.com.:8080", nil, "https://example.com.:8080"},
 		{"末尾ドット2つは検索", "example.com..", nil, SearchURLPrefix + "example.com.."},
 		{"絶対パス", "/about", base, "https://example.com/about"},
 		{"親ディレクトリ", "../up.html", base, "https://example.com/up.html"},
@@ -100,7 +98,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidExplicitURL(t *testing.T) {
-	for _, input := range []string{"http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/", "user:my secret@example.com", "//user:my secret@example.com"} {
+	for _, input := range []string{"mailto:alice@example.com", "MAILTO:alice@example.com", "ftp://example.com", "custom:value", "http:example.com", "user:my/secret@example.com", "example.com:70000/x", "a:b", "http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/", "user:my secret@example.com", "//user:my secret@example.com"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {

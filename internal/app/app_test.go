@@ -740,3 +740,28 @@ func TestUnknownCommandDoesNotExposePassword(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeQueryWithSpaces(t *testing.T) {
+	queries := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries <- r.URL.Query().Get("q")
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<p>page</p>")
+	}))
+	defer srv.Close()
+
+	a, _ := newTestApp(t, 80, 24)
+	a.open(srv.URL + "/page")
+	<-queries
+	a.enterURLMode()
+	a.input = []rune("?q=hello world")
+	a.submitInput()
+	select {
+	case got := <-queries:
+		if got != "hello world" {
+			t.Fatalf("q = %q, want hello world", got)
+		}
+	default:
+		t.Fatalf("request not received: %s", a.status)
+	}
+}
