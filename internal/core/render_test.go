@@ -249,6 +249,15 @@ func TestRenderLinks(t *testing.T) {
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "リンク"}},
 		},
 		{
+			name:  "絵文字の直後のリンク範囲は表示幅から始まる",
+			src:   `<p>🚀<a href="https://e.x/">Go</a></p>`,
+			width: 80,
+			wantLines: []Line{
+				{Text: "🚀[01]Go", Links: []LinkSpan{{Start: 2, End: 8, Index: 1}}},
+			},
+			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "Go"}},
+		},
+		{
 			name:  "折り返したリンクは各行に範囲",
 			src:   `<p>xx <a href="https://e.x/">hello world</a></p>`,
 			width: 10,
@@ -691,6 +700,94 @@ func TestRenderURLLimits(t *testing.T) {
 	}
 }
 
+func TestRenderTotalURLBytesAbsolute(t *testing.T) {
+	// 絶対URLは解決予算を使わないので、長い絶対URLのリンクが多数あれば保持量（総バイト数）の上限で打ち切られる
+	long := strings.Repeat("c", 4000)
+	target := func(i int) string { return fmt.Sprintf("https://e.x/%s/p%d", long, i) }
+	const n = 2000 // 1件約4KBなので総量は上限を超える
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, `<a href="%s">L%d</a> `, target(i), i)
+	}
+	base := mustParseURL(t, "https://e.x/")
+	page := renderString(t, b.String(), base, false, 0)
+	if len(page.Links) == 0 || len(page.Links) >= n {
+		t.Fatalf("len(Links) = %d, want 1..%d", len(page.Links), n-1)
+	}
+	total := 0
+	for i, l := range page.Links {
+		if l.URL != target(i) {
+			t.Fatalf("Links[%d].URL = %q", i, l.URL)
+		}
+		total += len(l.URL)
+	}
+	k := len(page.Links)
+	if total > maxTotalURLBytes || total+len(target(k)) <= maxTotalURLBytes {
+		t.Errorf("保持したリンク %d 件の総量 %d バイトが上限 %d で打ち切られていない", k, total, maxTotalURLBytes)
+	}
+	if text := strings.Join(lineTexts(page), "\n"); !strings.Contains(text, fmt.Sprintf(" L%d ", k)) {
+		t.Errorf("上限を超えたリンクの文字列が通常テキストとして残っていない")
+	}
+
+	// 同じリンクをすべて解決しても解決予算は使わない
+	rd := &renderer{base: base, baseLen: len(base.String())}
+	for i := 0; i < n; i++ {
+		if _, ok := rd.resolve(target(i)); !ok {
+			t.Fatalf("絶対URL %d を解決できない", i)
+		}
+	}
+	if rd.resolveBytes != 0 {
+		t.Errorf("resolveBytes = %d, want 0", rd.resolveBytes)
+	}
+}
+
+func TestRenderCombiningLimit(t *testing.T) {
+	// 1つの基底文字に続く結合文字は MaxCombining 個までにして、残りは捨てる
+	comb := strings.Repeat("́", 1000)
+	kept := strings.Repeat("́", MaxCombining)
+	tests := []struct {
+		name     string
+		src      string
+		want     string
+		wantLink string
+	}{
+		{"段落", "<p>a" + comb + "b" + comb + "</p>", "a" + kept + "b" + kept, ""},
+		{"pre", "<pre>a" + comb + "\nb" + comb + "</pre>", "a" + kept + "\nb" + kept, ""},
+		{"リンク", `<p><a href="https://e.x/">x` + comb + `</a></p>`, "[01]x" + kept, "x" + kept},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page := renderString(t, tt.src, nil, false, 80)
+			if got := strings.Join(lineTexts(page), "\n"); got != tt.want {
+				t.Errorf("結合文字 %d 個が残った, want 基底文字あたり %d 個", strings.Count(got, "́"), MaxCombining)
+			}
+			if tt.wantLink != "" && (len(page.Links) != 1 || page.Links[0].Text != tt.wantLink) {
+				t.Errorf("リンク文字列の結合文字が制限されていない")
+			}
+		})
+	}
+}
+
+func TestRenderParagraphLimit(t *testing.T) {
+	// 1段落が maxParagraphCells セルを超えたら先頭から切り詰めて折り返し、後続の要素の処理も続ける
+	const n = 1100000
+	const width = 80
+	page := renderString(t, "<p>"+strings.Repeat("a", n)+"</p><p>after</p>", nil, false, width)
+	lines := lineTexts(page)
+	if want := maxParagraphCells/width + 2; len(lines) != want { // 空行と "after" の分
+		t.Fatalf("len(Lines) = %d, want %d", len(lines), want)
+	}
+	if lines[0] != strings.Repeat("a", width) {
+		t.Errorf("Lines[0] = %q", lines[0])
+	}
+	if got := lines[len(lines)-1]; got != "after" {
+		t.Errorf("last line = %q, want %q", got, "after")
+	}
+	if total := totalWidth(page) - len("after"); total != maxParagraphCells {
+		t.Errorf("段落の表示幅 = %d, want %d", total, maxParagraphCells)
+	}
+}
+
 func TestRenderLinkLimit(t *testing.T) {
 	var b strings.Builder
 	for i := 1; i <= maxLinks+5; i++ {
@@ -736,6 +833,9 @@ func TestDisplayWidth(t *testing.T) {
 		{"é", 1},
 		{"a​b", 2},
 		{"😀", 2},
+		{"🚀", 2},
+		{"é", 1},
+		{"が", 2},
 	}
 	for _, tt := range tests {
 		if got := DisplayWidth(tt.s); got != tt.want {

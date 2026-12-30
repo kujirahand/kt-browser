@@ -12,7 +12,7 @@ and i18n are not implemented yet (see [Roadmap](#roadmap)).
 
 ## Build and run
 
-Requires Go 1.23 or later.
+Requires Go 1.27.5 or later (pinned in go.mod so builds use a toolchain with the latest standard-library security fixes).
 
 ```sh
 go mod tidy          # first time only, to fill in go.sum

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/unicode"
 )
 
 // sjis は s を Shift_JIS のバイト列に変換する。
@@ -196,6 +197,8 @@ func TestFindMetaRefresh(t *testing.T) {
 		{"入れ子の template を閉じても外側の中は無視", `<template><template></template><meta http-equiv="refresh" content="0;url=/t"></template><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
 		{"対応しない閉じタグで深さが負にならない", `</template><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
 		{"自己終了形式の template も開いたまま扱う", `<template/><meta http-equiv="refresh" content="0;url=/a">`, "", false},
+		{"重複した http-equiv は最初の値を使う", `<meta http-equiv="x" http-equiv="refresh" content="0;url=/next">`, "", false},
+		{"重複した content は最初の値を使う", `<meta content="0;url=/first" content="0;url=/second" http-equiv="refresh">`, "0;url=/first", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -364,6 +367,43 @@ func TestFetchShiftJIS(t *testing.T) {
 			}
 			if tt.isHTML && p.Title != "日本語のページ" {
 				t.Errorf("Title = %q", p.Title)
+			}
+		})
+	}
+}
+
+func TestFetchPlainTextCharset(t *testing.T) {
+	// charset のないテキストは本文中の meta タグ風の文字列で推定せず、BOM がなければ UTF-8 として読む
+	const text = "<meta charset=windows-1252>\n日本語のテキスト"
+	utf16, err := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().String(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		ct   string
+		raw  []byte
+	}{
+		{"charset なし", "text/plain", []byte(text)},
+		{"charset なし（UTF-8 の BOM）", "text/plain", []byte("\xef\xbb\xbf" + text)},
+		{"charset なし（UTF-16LE の BOM）", "text/plain", []byte(utf16)},
+		{"未知の charset", "text/plain; charset=x-unknown", []byte(text)},
+		{"charset=Shift_JIS", "text/plain; charset=Shift_JIS", sjis(t, text)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tt.ct)
+				w.Write(tt.raw)
+			}))
+			defer srv.Close()
+
+			res, err := NewFetcher().Fetch(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(res.Body) != text {
+				t.Errorf("Body = %q, want %q", res.Body, text)
 			}
 		})
 	}

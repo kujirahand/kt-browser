@@ -690,6 +690,7 @@ func (a *App) topBarText() string {
 // 描画位置は core 側の表示幅（結合文字は幅0）と一致する。
 // 例外として、結合文字だけの行（付ける先の文字がないまま行が終わる場合）は空白を土台にして
 // 1桁使うので、その行に限り描画位置が core 側の表示幅より1桁ずれる。
+// 1セルに付ける結合文字は core.MaxCombining 個までとし、超えた分は描かない。
 //
 // 結合文字を足すたびにセルを描き直すと、tcell が結合文字列全体をコピーするため結合文字の多い
 // セルで二乗時間になる。そこで描画中のセル（主文字・結合文字・スタイル）を手元に保持し、
@@ -719,6 +720,9 @@ func (w *rowWriter) put(r rune, style tcell.Style) bool {
 	}
 	rw := core.RuneWidth(r)
 	if rw == 0 {
+		if len(w.comb) >= core.MaxCombining {
+			return true // 1セルに付ける結合文字は core.MaxCombining 個まで
+		}
 		if w.hasMain {
 			w.comb = append(w.comb, r)
 			return true

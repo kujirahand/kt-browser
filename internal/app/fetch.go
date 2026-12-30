@@ -16,6 +16,9 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
+	"golang.org/x/text/encoding/htmlindex"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 
 	"github.com/kujirahand/kt-browser/internal/core"
 )
@@ -55,8 +58,7 @@ type Result struct {
 
 // IsHTML は本文が HTML なら true、プレーンテキストなら false を返す。
 func (r *Result) IsHTML() bool {
-	mt := mediaType(r.ContentType)
-	return mt == "text/html" || mt == "application/xhtml+xml"
+	return isHTMLType(r.ContentType)
 }
 
 // Fetcher はページを取得する。ゼロ値ではなく NewFetcher で作る。
@@ -165,12 +167,8 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 			return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
 		}
 	}
-	// Content-Type の charset（なければ BOM や HTML 内の meta から推定）で UTF-8 にデコードする
-	decoded, err := charset.NewReader(raw, ct)
-	switch {
-	case errors.Is(err, io.EOF): // 本文が空
-		decoded = bytes.NewReader(nil)
-	case err != nil:
+	decoded, err := decodeBody(raw, ct)
+	if err != nil {
 		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 	body, err := io.ReadAll(io.LimitReader(decoded, limit+1))
@@ -187,6 +185,34 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 		StatusCode:  resp.StatusCode,
 		Body:        body,
 	}, nil
+}
+
+// decodeBody は本文を UTF-8 にデコードする Reader を返す。
+// HTML は Content-Type の charset（なければ BOM や HTML 内の meta から推定）でデコードする。
+// テキストは HTML として扱わず、Content-Type の charset があればそのラベルで、なければ BOM に従い、
+// BOM もなければ UTF-8 としてデコードする（本文中の meta タグ風の文字列には影響されない）。
+func decodeBody(r io.Reader, ct string) (io.Reader, error) {
+	if isHTMLType(ct) {
+		decoded, err := charset.NewReader(r, ct)
+		if errors.Is(err, io.EOF) { // 本文が空
+			return bytes.NewReader(nil), nil
+		}
+		return decoded, err
+	}
+	if _, params, err := mime.ParseMediaType(ct); err == nil {
+		if label := strings.TrimSpace(params["charset"]); label != "" {
+			// 未知のラベルなら、指定がない場合と同じく BOM か UTF-8 として読む
+			if enc, err := htmlindex.Get(label); err == nil {
+				return transform.NewReader(r, enc.NewDecoder()), nil
+			}
+		}
+	}
+	return transform.NewReader(r, unicode.BOMOverride(unicode.UTF8.NewDecoder())), nil
+}
+
+func isHTMLType(ct string) bool {
+	mt := mediaType(ct)
+	return mt == "text/html" || mt == "application/xhtml+xml"
 }
 
 func mediaType(ct string) string {
@@ -262,16 +288,21 @@ func findMetaRefresh(body []byte) (string, bool) {
 			if string(name) != "meta" || !hasAttr || template > 0 {
 				continue
 			}
+			// 同じ属性が重複していたら、ブラウザと同じく最初の値を使う
 			var equiv, content string
-			hasContent := false
+			hasEquiv, hasContent := false, false
 			for more := true; more; {
 				var k, v []byte
 				k, v, more = z.TagAttr()
 				switch string(k) {
 				case "http-equiv":
-					equiv = string(v)
+					if !hasEquiv {
+						equiv, hasEquiv = string(v), true
+					}
 				case "content":
-					content, hasContent = string(v), true
+					if !hasContent {
+						content, hasContent = string(v), true
+					}
 				}
 			}
 			if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {

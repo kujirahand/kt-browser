@@ -18,8 +18,12 @@ const (
 	// MaxCells は1ページで出力する行の表示幅の合計の上限。達したら以降の出力を打ち切る。
 	MaxCells = 2000000
 
-	maxDepth = 512   // 要素を辿る深さの上限（超えた部分は表示しない）
-	maxLinks = 10000 // リンク番号を振る数の上限（超えたリンクは通常テキスト）
+	// MaxCombining は1つの基底文字に続けて付ける幅0の文字（結合文字など）の数の上限。超えた分は捨てる。
+	MaxCombining = 100
+
+	maxDepth          = 512     // 要素を辿る深さの上限（超えた部分は表示しない）
+	maxLinks          = 10000   // リンク番号を振る数の上限（超えたリンクは通常テキスト）
+	maxParagraphCells = 1000000 // 1段落（flush 単位）で折り返すセル数の上限（超えた分は切り捨て）
 
 	maxPreCells         = 4096    // <pre> の1行の展開後の表示幅・セル数の上限（超えた分は切り捨て）
 	maxURLBytes         = 8192    // 解決後のリンクURLの最大バイト数（超えたリンクは通常テキスト）
@@ -73,9 +77,10 @@ type renderer struct {
 	urlBytes     int // links に保持している URL の総バイト数
 	resolveBytes int // 相対リンクの解決に使った base と href のバイト数の累計
 
-	runs   []cell // 組み立て中の段落
-	prefix string // 段落1行目の行頭文字列
-	indent string // 折り返し行の行頭文字列
+	runs    []cell // 組み立て中の段落
+	zeroRun int    // runs の末尾に連続する幅0の文字の数
+	prefix  string // 段落1行目の行頭文字列
+	indent  string // 折り返し行の行頭文字列
 
 	skipSpace   bool // 直後の空白を捨てる（リンク番号の直後など）
 	linkCur     int
@@ -428,7 +433,7 @@ func (rd *renderer) tableRow(n *html.Node) {
 func (rd *renderer) cellSeparator() {
 	rd.runs = trimRightSpace(rd.runs)
 	for _, r := range " | " {
-		rd.runs = append(rd.runs, cell{r: r})
+		rd.push(cell{r: r})
 	}
 }
 
@@ -447,7 +452,7 @@ func (rd *renderer) anchor(n *html.Node) {
 	rd.links = append(rd.links, Link{Index: idx, URL: target})
 	rd.urlBytes += len(target)
 	for _, r := range fmt.Sprintf("[%02d]", idx) {
-		rd.runs = append(rd.runs, cell{r: r, link: idx})
+		rd.push(cell{r: r, link: idx})
 	}
 	rd.linkCur = idx
 	rd.linkPending = true
@@ -519,7 +524,9 @@ func (rd *renderer) addText(s string) {
 }
 
 func (rd *renderer) addCell(r rune) {
-	rd.runs = append(rd.runs, cell{r: r, link: rd.linkCur})
+	if !rd.push(cell{r: r, link: rd.linkCur}) {
+		return
+	}
 	if rd.linkCur != 0 {
 		rd.linkText.WriteRune(r)
 		if !unicode.IsSpace(r) {
@@ -528,14 +535,34 @@ func (rd *renderer) addCell(r rune) {
 	}
 }
 
+// push は c を組み立て中の段落に追加する。連続する幅0の文字（結合文字など）は
+// MaxCombining 個までとし、超えた分は捨てる。追加したら true。
+func (rd *renderer) push(c cell) bool {
+	if !unicode.IsControl(c.r) && RuneWidth(c.r) == 0 {
+		if rd.zeroRun >= MaxCombining {
+			return false
+		}
+		rd.zeroRun++
+	} else {
+		rd.zeroRun = 0
+	}
+	rd.runs = append(rd.runs, c)
+	return true
+}
+
 // flush は組み立て中の段落を折り返して行に追加する。何か出力したら true。
+// 段落が maxParagraphCells セルを超える場合は、先頭からその数までに切り詰める。
 func (rd *renderer) flush() bool {
 	if rd.pre > 0 || rd.linkPending {
 		// リンク番号と本文が別の行に分かれないようにする
 		return false
 	}
-	cells := trimLeftSpace(trimRightSpace(rd.runs))
-	rd.runs = nil
+	runs := rd.runs
+	if len(runs) > maxParagraphCells {
+		runs = runs[:maxParagraphCells]
+	}
+	cells := trimLeftSpace(trimRightSpace(runs))
+	rd.runs, rd.zeroRun = nil, 0
 	rd.skipSpace = false
 	if len(cells) == 0 {
 		return false
@@ -555,7 +582,7 @@ func (rd *renderer) flush() bool {
 // 先頭と末尾の空行は追加しない。
 func (rd *renderer) flushPre() {
 	runs := rd.runs
-	rd.runs = nil
+	rd.runs, rd.zeroRun = nil, 0
 	start := len(rd.lines)
 	var row preRow
 	// emit は row を1行として追加する。打ち切ったら false。

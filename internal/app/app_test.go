@@ -113,27 +113,52 @@ func TestDrawTextCombining(t *testing.T) {
 }
 
 func TestDrawTextManyCombining(t *testing.T) {
-	// 結合文字が多いセルでも描画が終わり、セルの内容は主文字＋結合文字すべてになる
+	// 結合文字が多いセルでも描画が終わり、セルの内容は主文字＋先頭から core.MaxCombining 個の結合文字になる
 	const n = 2000
 	comb := []rune(strings.Repeat("́", n))
+	kept := comb[:core.MaxCombining]
 	a, s := newTestApp(t, 20, 3)
 	if x := a.drawText(0, 0, 20, "a"+string(comb)+"b", styleText); x != 2 {
 		t.Errorf("drawText の戻り値 = %d, want 2", x)
 	}
-	checkCells(t, s, 0, []wantCell{{0, 'a', comb}, {1, 'b', nil}})
+	checkCells(t, s, 0, []wantCell{{0, 'a', kept}, {1, 'b', nil}})
 
 	// 行頭の結合文字だけの行も同じ
 	if x := a.drawText(0, 1, 20, string(comb), styleText); x != 1 {
 		t.Errorf("結合文字のみ: drawText の戻り値 = %d, want 1", x)
 	}
-	checkCells(t, s, 1, []wantCell{{0, ' ', comb}})
+	checkCells(t, s, 1, []wantCell{{0, ' ', kept}})
 
 	// リンク内の文字でもスタイルを保ったまま付く
 	line := core.Line{Text: "[01]x" + string(comb), Links: []core.LinkSpan{{Start: 0, End: 5, Index: 1}}}
 	a.drawLine(2, 20, line)
-	checkCells(t, s, 2, []wantCell{{0, '[', nil}, {4, 'x', comb}})
+	checkCells(t, s, 2, []wantCell{{0, '[', nil}, {4, 'x', kept}})
 	if _, _, style, _ := s.GetContent(4, 2); style != styleLink {
 		t.Errorf("結合文字を付けたリンク本文のスタイルが違う")
+	}
+}
+
+func TestDrawLineEmojiBeforeLink(t *testing.T) {
+	// core の表示幅と tcell の描画位置が一致し、絵文字の直後のリンクの範囲が画面上のリンクと重なる
+	page, err := core.Render(strings.NewReader(`<p>🚀<a href="https://e.x/">Go</a></p>`), nil, false, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Lines) != 1 || len(page.Lines[0].Links) != 1 {
+		t.Fatalf("Lines = %#v", page.Lines)
+	}
+	line := page.Lines[0]
+	if span := line.Links[0]; span.Start != 2 || span.End != 8 {
+		t.Fatalf("LinkSpan = %#v, want Start 2, End 8", span)
+	}
+	a, s := newTestApp(t, 20, 1)
+	a.drawLine(0, 20, line)
+	checkCells(t, s, 0, []wantCell{{0, '🚀', nil}, {2, '[', nil}, {6, 'G', nil}, {7, 'o', nil}})
+	if _, _, style, _ := s.GetContent(2, 0); style != styleLinkLabel {
+		t.Errorf("リンク番号のスタイルが違う")
+	}
+	if _, _, style, _ := s.GetContent(6, 0); style != styleLink {
+		t.Errorf("リンク本文のスタイルが違う")
 	}
 }
 
