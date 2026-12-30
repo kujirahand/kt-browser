@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -18,6 +19,9 @@ func SearchURL(query string) string {
 	return SearchURLPrefix + url.QueryEscape(query)
 }
 
+var explicitScheme = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
+var leadingUserinfo = regexp.MustCompile(`^[^\s/@:?#]+:[^@/?#]*@`)
+
 // NormalizeInput はアドレス欄への入力を開くべきURLに変換する。
 // URLらしい入力は正規化し（スキーム省略時は https:// を補完、相対URLは base で解決）、
 // それ以外（空白を含む、ホストにドットがない等）は検索URLにする。空入力は空文字列を返す。
@@ -26,41 +30,41 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	authority := s
-	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
-		authority = authority[:i]
-	}
-	hasSchemeSeparator := strings.Contains(s, "://")
-	if !hasSchemeSeparator && strings.ContainsFunc(s, unicode.IsSpace) {
-		return SearchURL(s), nil
-	}
-	at := strings.LastIndexByte(authority, '@')
-	hasPassword := at >= 0 && strings.Contains(authority[:at], ":")
-	if !hasSchemeSeparator && !strings.HasPrefix(s, "//") && at >= 0 && !hasPassword {
-		return SearchURL(s), nil
-	}
-	explicit := hasSchemeSeparator || strings.HasPrefix(s, "//") || hasPassword
-	if explicit {
-		raw := s
-		if strings.HasPrefix(s, "//") {
-			scheme := "https"
-			if base != nil && base.Scheme != "" {
-				scheme = base.Scheme
-			}
-			raw = scheme + ":" + s
-		} else if !hasSchemeSeparator {
-			raw = "https://" + s
+	var raw string
+	switch {
+	case explicitScheme.MatchString(s):
+		raw = s
+	case strings.HasPrefix(s, "//"):
+		scheme := "https"
+		if base != nil && base.Scheme != "" {
+			scheme = base.Scheme
 		}
+		raw = scheme + ":" + s
+	case leadingUserinfo.MatchString(s):
+		raw = "https://" + s
+	}
+	if raw != "" {
 		u, err := url.Parse(raw)
 		if err != nil || u.Host == "" || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) {
 			return "", errors.New("無効なURLです")
 		}
 		return normalizeURL(u), nil
 	}
+	if base != nil && strings.ContainsAny(s[:1], "/?#") {
+		if ref, err := url.Parse(s); err == nil {
+			return normalizeURL(base.ResolveReference(ref)), nil
+		}
+	}
+	if strings.ContainsFunc(s, unicode.IsSpace) {
+		return SearchURL(s), nil
+	}
 	if base != nil && isRelativeRef(s) {
 		if ref, err := url.Parse(s); err == nil {
 			return normalizeURL(base.ResolveReference(ref)), nil
 		}
+	}
+	if strings.Contains(hostAuthority(s), "@") {
+		return SearchURL(s), nil
 	}
 	if looksLikeHost(hostPart(s)) {
 		if u, err := url.Parse("https://" + s); err == nil && u.Host != "" {
@@ -88,6 +92,13 @@ func isRelativeRef(s string) bool {
 		}
 	}
 	return false
+}
+
+func hostAuthority(s string) string {
+	if i := strings.IndexAny(s, "/?#"); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 // hostPart は "user@host:port/path?query" からホスト（ポート付き）部分を取り出す。

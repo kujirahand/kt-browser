@@ -490,13 +490,12 @@ func (a *App) submitInput() {
 	case modeURL:
 		target, err := core.NormalizeInput(text, a.currentURL())
 		if err != nil {
-			safe := redactURLPasswords(text)
-			if safe == text && !strings.Contains(text, "://") && !strings.HasPrefix(text, "//") {
-				safe = strings.TrimPrefix(redactURLPasswords("//"+text), "//")
+			if strings.Contains(text, "@") {
+				a.input, a.cursor = nil, 0
+				a.setError(err.Error() + "。入力し直してください")
+			} else {
+				a.setError(err.Error())
 			}
-			a.input = []rune(safe)
-			a.cursor = len(a.input)
-			a.setError(err.Error())
 			return
 		}
 		if target == "" {
@@ -874,36 +873,33 @@ func (a *App) drawBody(top, bottom, w int) {
 // drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "[01]" は強調表示にする。
 func (a *App) drawLine(y, w int, line core.Line) {
 	rw := a.newRowWriter(0, y, w)
-	span := -1     // 描画中のリンク範囲（line.Links の添字）
+	span := 0      // 次に描画する可能性のあるリンク範囲
 	labelEnd := -1 // リンク番号部分の終わりの桁
 	for i, r := range line.Text {
 		if core.RuneWidth(r) == 0 {
-			// 結合文字などは直前のセルに付く（スタイルも直前のセルのもの）ので、リンク範囲は判定しない
+			// 結合文字は直前のセルのスタイルを引き継ぐ。
 			if !rw.put(r, styleText) {
 				break
 			}
 			continue
 		}
 		col := rw.x
-		if span >= 0 && col >= line.Links[span].End {
-			span = -1
+		for span < len(line.Links) && col >= line.Links[span].End {
+			span++
+			labelEnd = -1
 		}
-		if span < 0 {
-			for j, sp := range line.Links {
-				if col >= sp.Start && col < sp.End {
-					span, labelEnd = j, -1
-					if label := fmt.Sprintf("[%02d]", sp.Index); col == sp.Start && strings.HasPrefix(line.Text[i:], label) {
-						labelEnd = sp.Start + len(label)
-					}
-					break
-				}
+		active := span < len(line.Links) && col >= line.Links[span].Start
+		if active && col == line.Links[span].Start {
+			sp := line.Links[span]
+			if label := fmt.Sprintf("[%02d]", sp.Index); strings.HasPrefix(line.Text[i:], label) {
+				labelEnd = sp.Start + len(label)
 			}
 		}
 		style := styleText
 		switch {
-		case span >= 0 && col < labelEnd:
+		case active && col < labelEnd:
 			style = styleLinkLabel
-		case span >= 0:
+		case active:
 			style = styleLink
 		}
 		if !rw.put(r, style) {

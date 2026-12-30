@@ -191,6 +191,35 @@ func TestDrawTextManyCombining(t *testing.T) {
 	}
 }
 
+func TestDrawLineClipsMultipleLinks(t *testing.T) {
+	page, err := core.Render(strings.NewReader(`<pre><a href="https://example.com/a">A</a> text <a href="https://example.com/b">long link</a></pre>`), nil, false, 80)
+	if err != nil || len(page.Lines) != 1 || len(page.Lines[0].Links) != 2 {
+		t.Fatalf("page = %#v, err = %v", page, err)
+	}
+	line := page.Lines[0]
+	width := line.Links[1].Start + 6
+	a, screen := newTestApp(t, width, 1)
+	a.drawLine(0, width, line)
+	for x := 0; x < width; x++ {
+		want := styleText
+		for _, span := range line.Links {
+			if x >= span.Start && x < span.End {
+				want = styleLink
+				if x < span.Start+4 {
+					want = styleLinkLabel
+				}
+			}
+		}
+		if _, _, got, _ := screen.GetContent(x, 0); got != want {
+			t.Errorf("column %d: style = %v, want %v", x, got, want)
+		}
+	}
+	spans := a.drawnLinks[0]
+	if len(spans) != 2 || spans[0] != line.Links[0] || spans[1].Start != line.Links[1].Start || spans[1].End != width || spans[1].Index != line.Links[1].Index {
+		t.Fatalf("drawn links = %#v", spans)
+	}
+}
+
 func TestDrawLineEmojiBeforeLink(t *testing.T) {
 	// core の表示幅と tcell の描画位置が一致し、絵文字の直後のリンクの範囲が画面上のリンクと重なる
 	page, err := core.Render(strings.NewReader(`<p>🚀<a href="https://e.x/">Go</a></p>`), nil, false, 80)
@@ -570,7 +599,7 @@ func TestTinyBarStatusAndModeClicks(t *testing.T) {
 func TestInvalidURLShowsError(t *testing.T) {
 	a, screen := newTestApp(t, 80, 24)
 	a.enterURLMode()
-	a.input = []rune("https://user:secret@example.com:70000/")
+	a.input = []rune("https://user:my secret@example.com/")
 	a.submitInput()
 	if !a.statusErr || a.status == "" || strings.Contains(a.status, "secret") {
 		t.Fatalf("error status: %q", a.status)
@@ -584,8 +613,12 @@ func TestInvalidURLShowsError(t *testing.T) {
 			t.Fatalf("password exposed on screen: %q", row)
 		}
 	}
-	if !strings.Contains(string(a.input), "example.com:70000/") || a.cursor != len(a.input) {
-		t.Fatalf("input is not editable: %q, cursor %d", string(a.input), a.cursor)
+	if len(a.input) != 0 || a.cursor != 0 || !strings.Contains(a.status, "入力し直して") {
+		t.Fatalf("input was not cleared: %q, cursor %d, status %q", string(a.input), a.cursor, a.status)
+	}
+	a.submitInput()
+	if a.history.Len() != 0 || a.mode != modeView {
+		t.Fatal("empty resubmission must not navigate")
 	}
 }
 

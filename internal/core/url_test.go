@@ -59,6 +59,9 @@ func TestNormalizeInput(t *testing.T) {
 		{"カレントディレクトリ", "./next.html", base, "https://example.com/dir/next.html"},
 		{"@ を含むクエリ", "?q=a@b", base, "https://example.com/dir/page.html?q=a@b"},
 		{"@ を含むフラグメント", "#a@b", base, "https://example.com/dir/page.html#a@b"},
+		{"URL を含むクエリ", "?next=https://example.org/", base, "https://example.com/dir/page.html?next=https://example.org/"},
+		{"URL を含むパス", "/go?next=https://example.org/", base, "https://example.com/go?next=https://example.org/"},
+		{"不正なスキーム形式は検索", "bad scheme://example.com", nil, SearchURL("bad scheme://example.com")},
 		{"クエリのみ", "?q=2", base, "https://example.com/dir/page.html?q=2"},
 		{"フラグメントのみ", "#top", base, "https://example.com/dir/page.html#top"},
 		{"プロトコル相対 base あり", "//cdn.example.org/x", base, "https://cdn.example.org/x"},
@@ -97,7 +100,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidExplicitURL(t *testing.T) {
-	for _, input := range []string{"http://", "http://example.com:70000/", "bad scheme://example.com", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/"} {
+	for _, input := range []string{"http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/", "user:my secret@example.com", "//user:my secret@example.com"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {
