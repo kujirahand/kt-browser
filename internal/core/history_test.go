@@ -4,9 +4,9 @@ import "testing"
 
 func TestHistory(t *testing.T) {
 	type step struct {
-		op         string // visit, back, forward
+		op         string // visit, replace, back, forward
 		arg        string
-		wantURL    string // back/forward の戻り値、visit 後は Current
+		wantURL    string // back/forward の戻り値、visit/replace 後は Current
 		wantOK     bool
 		canBack    bool
 		canForward bool
@@ -69,6 +69,34 @@ func TestHistory(t *testing.T) {
 				{op: "visit", arg: "a", wantURL: "a", wantOK: true, canForward: true, wantLen: 2},
 			},
 		},
+		{
+			name: "空の履歴の置換は何もしない",
+			steps: []step{
+				{op: "replace", arg: "a", wantURL: "", wantOK: false, wantLen: 0},
+				{op: "visit", arg: "b", wantURL: "b", wantOK: true, wantLen: 1},
+			},
+		},
+		{
+			name: "現在位置の置換は前後の履歴を残す",
+			steps: []step{
+				{op: "visit", arg: "a", wantURL: "a", wantOK: true, wantLen: 1},
+				{op: "visit", arg: "b", wantURL: "b", wantOK: true, canBack: true, wantLen: 2},
+				{op: "visit", arg: "c", wantURL: "c", wantOK: true, canBack: true, wantLen: 3},
+				{op: "back", wantURL: "b", wantOK: true, canBack: true, canForward: true, wantLen: 3},
+				{op: "replace", arg: "b2", wantURL: "b2", wantOK: true, canBack: true, canForward: true, wantLen: 3},
+				{op: "back", wantURL: "a", wantOK: true, canForward: true, wantLen: 3},
+				{op: "forward", wantURL: "b2", wantOK: true, canBack: true, canForward: true, wantLen: 3},
+				{op: "forward", wantURL: "c", wantOK: true, canBack: true, wantLen: 3},
+			},
+		},
+		{
+			name: "置換後は新しいURLと同じ訪問を追加しない",
+			steps: []step{
+				{op: "visit", arg: "a", wantURL: "a", wantOK: true, wantLen: 1},
+				{op: "replace", arg: "a2", wantURL: "a2", wantOK: true, wantLen: 1},
+				{op: "visit", arg: "a2", wantURL: "a2", wantOK: true, wantLen: 1},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -79,6 +107,9 @@ func TestHistory(t *testing.T) {
 				switch s.op {
 				case "visit":
 					h.Visit(s.arg)
+					got, ok = h.Current()
+				case "replace":
+					h.ReplaceCurrent(s.arg)
 					got, ok = h.Current()
 				case "back":
 					got, ok = h.Back()

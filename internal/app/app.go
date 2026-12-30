@@ -39,6 +39,9 @@ var (
 	styleCandidate   = tcell.StyleDefault.Foreground(tcell.ColorTeal)
 )
 
+// maxInputRunes は URL・コマンド入力欄に入力できる最大文字数。
+const maxInputRunes = 4096
+
 var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "q"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
@@ -231,6 +234,7 @@ func renderResult(res *Result, contentOnly bool, width int) (*core.Page, error) 
 }
 
 // textPage はプレーンテキストを HTML として解釈せず、そのまま表示行にする。
+// 行数は core.MaxLines までで打ち切る。
 func textPage(body []byte, width int) *core.Page {
 	s := strings.ToValidUTF8(string(body), "�")
 	s = strings.TrimPrefix(s, "\ufeff")
@@ -239,6 +243,9 @@ func textPage(body []byte, width int) *core.Page {
 
 	var lines []core.Line
 	for _, raw := range strings.Split(s, "\n") {
+		if len(lines) >= core.MaxLines {
+			break
+		}
 		var b strings.Builder
 		col := 0
 		put := func(r rune) {
@@ -252,6 +259,9 @@ func textPage(body []byte, width int) *core.Page {
 			col += w
 		}
 		for _, r := range raw {
+			if len(lines) >= core.MaxLines {
+				break
+			}
 			switch {
 			case r == '\t':
 				for n := 8 - col%8; n > 0; n-- {
@@ -263,6 +273,9 @@ func textPage(body []byte, width int) *core.Page {
 			}
 		}
 		lines = append(lines, core.Line{Text: b.String()})
+	}
+	if len(lines) > core.MaxLines {
+		lines = lines[:core.MaxLines]
 	}
 	for len(lines) > 0 && lines[len(lines)-1].Text == "" {
 		lines = lines[:len(lines)-1]
@@ -281,7 +294,9 @@ func (a *App) back() {
 	}
 	if !a.load(u) {
 		a.history.Forward()
+		return
 	}
+	a.syncHistory()
 }
 
 func (a *App) forward() {
@@ -293,7 +308,9 @@ func (a *App) forward() {
 	}
 	if !a.load(u) {
 		a.history.Back()
+		return
 	}
+	a.syncHistory()
 }
 
 func (a *App) reload() {
@@ -303,7 +320,16 @@ func (a *App) reload() {
 		a.setStatus("再読込するページがありません")
 		return
 	}
-	a.load(u)
+	if a.load(u) {
+		a.syncHistory()
+	}
+}
+
+// syncHistory は履歴の現在位置を、リダイレクト等で変わった表示中ページの最終URLに合わせる。
+func (a *App) syncHistory() {
+	if cur, ok := a.history.Current(); ok && a.res != nil && cur != a.res.FinalURL {
+		a.history.ReplaceCurrent(a.res.FinalURL)
+	}
 }
 
 func (a *App) toggle() {
@@ -571,6 +597,10 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 	case tcell.KeyCtrlU:
 		a.input, a.cursor = nil, 0
 	case tcell.KeyRune:
+		if len(a.input) >= maxInputRunes {
+			a.setError(fmt.Sprintf("入力は %d 文字までです", maxInputRunes))
+			return
+		}
 		a.input = append(a.input[:a.cursor], append([]rune{ev.Rune()}, a.input[a.cursor:]...)...)
 		a.cursor++
 	}
@@ -655,20 +685,66 @@ func (a *App) topBarText() string {
 	return title + " | " + a.res.FinalURL
 }
 
+// rowWriter は1行に左から文字を描く。幅0の文字（結合濁点 U+3099 など）は捨てずに、
+// 直前のセルへ結合文字として付ける。
+type rowWriter struct {
+	screen tcell.Screen
+	x, y   int // 次に描く位置
+	maxX   int // この桁の手前まで描く
+
+	prevX     int // 直前に描いたセルの桁（-1 ならまだ描いていない）
+	prevMain  rune
+	prevComb  []rune
+	prevStyle tcell.Style
+}
+
+func (a *App) newRowWriter(x, y, maxX int) *rowWriter {
+	return &rowWriter{screen: a.screen, x: x, y: y, maxX: maxX, prevX: -1}
+}
+
+// put は r を描く。右端に収まらないときは描かずに false を返す。
+func (w *rowWriter) put(r rune, style tcell.Style) bool {
+	if unicode.IsControl(r) {
+		return true
+	}
+	rw := core.RuneWidth(r)
+	if rw == 0 {
+		if w.prevX >= 0 {
+			w.prevComb = append(w.prevComb, r)
+			w.screen.SetContent(w.prevX, w.y, w.prevMain, w.prevComb, w.prevStyle)
+			return true
+		}
+		if !unicode.In(r, unicode.Mn, unicode.Me) {
+			return true // 行頭のゼロ幅スペースなどの書式文字は描かない
+		}
+		// 行頭の結合文字は付ける先がないので、空白を土台にして1桁で描く。
+		// tcell は幅0の文字をセルの主文字にすると空白として扱うため、主文字にはしない。
+		if w.x+1 > w.maxX {
+			return false
+		}
+		w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, ' ', []rune{r}, style
+		w.screen.SetContent(w.x, w.y, ' ', w.prevComb, style)
+		w.x++
+		return true
+	}
+	if w.x+rw > w.maxX {
+		return false
+	}
+	w.screen.SetContent(w.x, w.y, r, nil, style)
+	w.prevX, w.prevMain, w.prevComb, w.prevStyle = w.x, r, nil, style
+	w.x += rw
+	return true
+}
+
 // drawText は s を (x, y) から maxX 桁の手前まで描き、描き終えた桁を返す。収まらない部分は省略する。
 func (a *App) drawText(x, y, maxX int, s string, style tcell.Style) int {
+	w := a.newRowWriter(x, y, maxX)
 	for _, r := range s {
-		rw := core.RuneWidth(r)
-		if rw == 0 {
-			continue
-		}
-		if x+rw > maxX {
+		if !w.put(r, style) {
 			break
 		}
-		a.screen.SetContent(x, y, r, nil, style)
-		x += rw
 	}
-	return x
+	return w.x
 }
 
 func (a *App) fillRow(y, w int, style tcell.Style) {
@@ -698,17 +774,18 @@ func (a *App) drawBody(top, bottom, w int) {
 
 // drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "[01]" は強調表示にする。
 func (a *App) drawLine(y, w int, line core.Line) {
-	col := 0
+	rw := a.newRowWriter(0, y, w)
 	span := -1     // 描画中のリンク範囲（line.Links の添字）
 	labelEnd := -1 // リンク番号部分の終わりの桁
 	for i, r := range line.Text {
-		rw := core.RuneWidth(r)
-		if rw == 0 {
+		if core.RuneWidth(r) == 0 {
+			// 結合文字などは直前のセルに付く（スタイルも直前のセルのもの）ので、リンク範囲は判定しない
+			if !rw.put(r, styleText) {
+				break
+			}
 			continue
 		}
-		if col+rw > w {
-			break
-		}
+		col := rw.x
 		if span >= 0 && col >= line.Links[span].End {
 			span = -1
 		}
@@ -730,8 +807,9 @@ func (a *App) drawLine(y, w int, line core.Line) {
 		case span >= 0:
 			style = styleLink
 		}
-		a.screen.SetContent(col, y, r, nil, style)
-		col += rw
+		if !rw.put(r, style) {
+			break
+		}
 	}
 }
 
@@ -741,32 +819,30 @@ func (a *App) drawInput(y, w int, prompt string) {
 	if avail < 1 {
 		return
 	}
-	// カーソルが見える位置から表示する
-	start := 0
-	for start < a.cursor && runesWidth(a.input[start:a.cursor]) > avail {
-		start++
-	}
-	cursorX := x + runesWidth(a.input[start:a.cursor])
-	for _, r := range a.input[start:] {
-		rw := core.RuneWidth(r)
-		if rw == 0 {
-			continue
-		}
-		if x+rw > w {
+	// カーソルから逆向きに1回たどり、カーソルまでが avail 桁に収まる最も前の位置から表示する
+	start, used := a.cursor, 0
+	for start > 0 {
+		cw := core.RuneWidth(a.input[start-1])
+		if used+cw > avail {
 			break
 		}
-		a.screen.SetContent(x, y, r, nil, styleText)
-		x += rw
+		used += cw
+		start--
 	}
-	a.screen.ShowCursor(cursorX, y)
-}
-
-func runesWidth(rs []rune) int {
-	w := 0
-	for _, r := range rs {
-		w += core.RuneWidth(r)
+	rw := a.newRowWriter(x, y, w)
+	cursorX := -1
+	for i, r := range a.input[start:] {
+		if start+i == a.cursor {
+			cursorX = rw.x
+		}
+		if !rw.put(r, styleText) {
+			break
+		}
 	}
-	return w
+	if cursorX < 0 {
+		cursorX = rw.x
+	}
+	a.screen.ShowCursor(min(cursorX, w-1), y)
 }
 
 func (a *App) drawCandidates(y, w int) {

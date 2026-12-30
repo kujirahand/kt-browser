@@ -2,7 +2,9 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/charset"
 
 	"github.com/kujirahand/kt-browser/internal/core"
 )
@@ -21,7 +24,7 @@ const (
 	// UserAgent は KTB が送る User-Agent。
 	UserAgent = "ktb/0.1 (+https://github.com/kujirahand/kt-browser)"
 
-	// DefaultTimeout は1回のHTTPリクエストのタイムアウト。
+	// DefaultTimeout は1回の Fetch 全体（リダイレクト・meta refresh の追従を含む）のタイムアウト。
 	DefaultTimeout = 15 * time.Second
 
 	// DefaultMaxBodySize は受け付ける本文の最大バイト数（5MB）。
@@ -47,7 +50,7 @@ type Result struct {
 	FinalURL    string // リダイレクト・meta refresh 追従後のURL
 	ContentType string
 	StatusCode  int
-	Body        []byte
+	Body        []byte // UTF-8 にデコード済みの本文
 }
 
 // IsHTML は本文が HTML なら true、プレーンテキストなら false を返す。
@@ -59,22 +62,33 @@ func (r *Result) IsHTML() bool {
 // Fetcher はページを取得する。ゼロ値ではなく NewFetcher で作る。
 type Fetcher struct {
 	Client      *http.Client
+	Timeout     time.Duration // Fetch 全体の期限（0 以下なら DefaultTimeout）
 	MaxBodySize int64
 	MaxRefresh  int
 }
 
 // NewFetcher は既定の設定の Fetcher を作る。リダイレクトは http.Client の標準動作に任せる。
+// 期限は Fetch 全体にかけるので、http.Client 側にはタイムアウトを設定しない。
 func NewFetcher() *Fetcher {
 	return &Fetcher{
-		Client:      &http.Client{Timeout: DefaultTimeout},
+		Client:      &http.Client{},
+		Timeout:     DefaultTimeout,
 		MaxBodySize: DefaultMaxBodySize,
 		MaxRefresh:  DefaultMaxRefresh,
 	}
 }
 
 // Fetch は rawurl を GET で取得する。HTML 内の meta refresh は最大 MaxRefresh 回まで追従する。
+// 追従を含めた全体に Timeout の期限をかける。
 func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
-	res, err := f.get(rawurl)
+	timeout := f.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	res, err := f.get(ctx, rawurl)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +97,7 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 		if !ok {
 			break
 		}
-		res, err = f.get(next)
+		res, err = f.get(ctx, next)
 		if err != nil {
 			return nil, fmt.Errorf("meta refresh の追従に失敗しました: %w", err)
 		}
@@ -91,7 +105,7 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 	return res, nil
 }
 
-func (f *Fetcher) get(rawurl string) (*Result, error) {
+func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, fmt.Errorf("URLが不正です: %w", err)
@@ -103,7 +117,7 @@ func (f *Fetcher) get(rawurl string) (*Result, error) {
 		return nil, fmt.Errorf("URLにホストがありません: %s", rawurl)
 	}
 
-	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("URLが不正です: %w", err)
 	}
@@ -112,7 +126,7 @@ func (f *Fetcher) get(rawurl string) (*Result, error) {
 
 	client := f.Client
 	if client == nil {
-		client = &http.Client{Timeout: DefaultTimeout}
+		client = &http.Client{}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -131,18 +145,29 @@ func (f *Fetcher) get(rawurl string) (*Result, error) {
 	if resp.ContentLength > limit {
 		return nil, fmt.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	raw := bufio.NewReader(resp.Body)
+	if ct == "" {
+		// 種類はデコード前のバイト列で判定する。判定結果の charset は推測にすぎないので使わない
+		head, _ := raw.Peek(512)
+		ct = mediaType(http.DetectContentType(head))
+		if !isSupportedType(ct) {
+			return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+		}
+	}
+	// Content-Type の charset（なければ BOM や HTML 内の meta から推定）で UTF-8 にデコードする
+	decoded, err := charset.NewReader(raw, ct)
+	switch {
+	case errors.Is(err, io.EOF): // 本文が空
+		decoded = bytes.NewReader(nil)
+	case err != nil:
+		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
+	}
+	body, err := io.ReadAll(io.LimitReader(decoded, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 	if int64(len(body)) > limit {
 		return nil, fmt.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
-	}
-	if ct == "" {
-		ct = http.DetectContentType(body)
-		if !isSupportedType(ct) {
-			return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
-		}
 	}
 
 	return &Result{
@@ -204,15 +229,26 @@ func refreshTarget(res *Result) (string, bool) {
 
 // findMetaRefresh は最初の <meta http-equiv="refresh"> の content 属性を返す。
 // トークナイザを使うので script/style 内の文字列には反応しない。
+// <template> の中身は描画されない（ブラウザも適用しない）ので、その中の meta は無視する。
 func findMetaRefresh(body []byte) (string, bool) {
 	z := html.NewTokenizer(bytes.NewReader(body))
+	template := 0 // 開いている <template> の深さ
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
 			return "", false
+		case html.EndTagToken:
+			if name, _ := z.TagName(); string(name) == "template" && template > 0 {
+				template--
+			}
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, hasAttr := z.TagName()
-			if string(name) != "meta" || !hasAttr {
+			if string(name) == "template" {
+				// template は空要素ではないので、<template/> も開始タグとして扱われる
+				template++
+				continue
+			}
+			if string(name) != "meta" || !hasAttr || template > 0 {
 				continue
 			}
 			var equiv, content string

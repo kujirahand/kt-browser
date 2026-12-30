@@ -11,6 +11,15 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
+// 描画の安全上限。極端に深い・大きいページで時間やメモリを使い切らないようにする。
+const (
+	// MaxLines は1ページの表示行数の上限。超えた分は打ち切る。
+	MaxLines = 100000
+
+	maxDepth = 512   // 要素を辿る深さの上限（超えた部分は表示しない）
+	maxLinks = 10000 // リンク番号を振る数の上限（超えたリンクは通常テキスト）
+)
+
 // Page は描画済みのページ。
 type Page struct {
 	Title string
@@ -64,22 +73,24 @@ type renderer struct {
 	pre       int
 	inline    int // 表の行の中など、ブロック要素でも改行しない
 	listDepth int
+	depth     int // 辿っている要素の深さ
 }
 
 // Render は HTML を解析してテキスト表示用の Page を作る。
-// contentOnly が true のときはナビゲーション等を除去し、main/article を優先する。
+// 相対リンクは文書内の最初の <base href>（なければ base）を基準に解決する。
+// contentOnly が true のときは <main> があればそれだけを表示し、なければ本文全体を表示する。
+// どちらの場合もナビゲーション・ヘッダー・フッター・サイドバー・フォーム等は除去する。
 // width が 0 以下なら折り返さない。
 func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, error) {
 	doc, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(false))
 	if err != nil {
 		return nil, err
 	}
-	rd := &renderer{base: base, width: width, contentOnly: contentOnly}
+	rd := &renderer{base: documentBase(doc, base), width: width, contentOnly: contentOnly}
 	root := doc
 	if contentOnly {
+		// article は記事一覧で複数並ぶことがあるので、1つだけに絞り込むことはしない
 		if n := findElement(doc, atom.Main); n != nil {
-			root = n
-		} else if n := findElement(doc, atom.Article); n != nil {
 			root = n
 		}
 	}
@@ -87,6 +98,9 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 	rd.flush()
 
 	lines := rd.lines
+	if len(lines) > MaxLines {
+		lines = lines[:MaxLines]
+	}
 	for len(lines) > 0 && lines[0].Text == "" {
 		lines = lines[1:]
 	}
@@ -110,12 +124,44 @@ func extractTitle(doc *html.Node) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
+// documentBase は相対リンクの解決基準を返す。最初の <base href> を docURL で解決したものを使い、
+// <base href> がない・http/https として辿れない場合は docURL のまま返す。
+func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
+	n := findFirst(doc, 0, func(n *html.Node) bool {
+		_, ok := attr(n, "href")
+		return n.DataAtom == atom.Base && ok
+	})
+	if n == nil {
+		return docURL
+	}
+	href, _ := attr(n, "href")
+	u, err := url.Parse(strings.TrimSpace(href))
+	if err != nil {
+		return docURL
+	}
+	if docURL != nil {
+		u = docURL.ResolveReference(u)
+	}
+	if !IsNavigableScheme(u.Scheme) || u.Host == "" {
+		return docURL
+	}
+	return u
+}
+
 func findElement(n *html.Node, a atom.Atom) *html.Node {
-	if n.Type == html.ElementNode && n.DataAtom == a && n.Namespace == "" {
+	return findFirst(n, 0, func(n *html.Node) bool { return n.DataAtom == a })
+}
+
+// findFirst は文書順で最初に match を満たす HTML 要素を返す。maxDepth より深い部分は探さない。
+func findFirst(n *html.Node, depth int, match func(*html.Node) bool) *html.Node {
+	if n.Type == html.ElementNode && n.Namespace == "" && match(n) {
 		return n
 	}
+	if depth >= maxDepth {
+		return nil
+	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := findElement(c, a); found != nil {
+		if found := findFirst(c, depth+1, match); found != nil {
 			return found
 		}
 	}
@@ -156,6 +202,15 @@ func (rd *renderer) walkChildren(n *html.Node) {
 }
 
 func (rd *renderer) walk(n *html.Node) {
+	if rd.depth >= maxDepth || len(rd.lines) >= MaxLines {
+		return
+	}
+	rd.depth++
+	rd.walkNode(n)
+	rd.depth--
+}
+
+func (rd *renderer) walkNode(n *html.Node) {
 	switch n.Type {
 	case html.TextNode:
 		rd.addText(n.Data)
@@ -340,7 +395,7 @@ func (rd *renderer) cellSeparator() {
 
 func (rd *renderer) anchor(n *html.Node) {
 	href, ok := attr(n, "href")
-	if !ok || rd.linkCur != 0 {
+	if !ok || rd.linkCur != 0 || len(rd.links) >= maxLinks {
 		rd.walkChildren(n)
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -32,7 +33,7 @@ func NormalizeInput(input string, base *url.URL) string {
 	}
 	if schemeSepRe.MatchString(s) {
 		u, err := url.Parse(s)
-		if err != nil || (IsNavigableScheme(u.Scheme) && u.Host == "") {
+		if err != nil || (IsNavigableScheme(u.Scheme) && (u.Host == "" || !validPort(u.Port()))) {
 			return SearchURL(s)
 		}
 		return normalizeURL(u)
@@ -42,7 +43,7 @@ func NormalizeInput(input string, base *url.URL) string {
 		if base != nil && base.Scheme != "" {
 			scheme = base.Scheme
 		}
-		if u, err := url.Parse(scheme + ":" + s); err == nil && u.Host != "" {
+		if u, err := url.Parse(scheme + ":" + s); err == nil && u.Host != "" && validPort(u.Port()) {
 			return normalizeURL(u)
 		}
 		return SearchURL(s)
@@ -112,7 +113,8 @@ func looksLikeHost(h string) bool {
 	if strings.EqualFold(h, "localhost") || net.ParseIP(h) != nil {
 		return true
 	}
-	labels := strings.Split(h, ".")
+	// 末尾ドット1つは完全修飾ドメイン名（example.com.）として許す
+	labels := strings.Split(strings.TrimSuffix(h, "."), ".")
 	if len(labels) < 2 {
 		return false
 	}
@@ -130,15 +132,24 @@ func looksLikeHost(h string) bool {
 	return strings.ContainsFunc(labels[len(labels)-1], unicode.IsLetter)
 }
 
-// isPort は ":8080" のような形式なら true を返す。
+// isPort は ":8080" のような形式で、ポート番号が 1〜65535 なら true を返す。
 func isPort(s string) bool {
 	if len(s) < 2 || s[0] != ':' {
 		return false
 	}
-	for _, c := range s[1:] {
+	return validPort(s[1:])
+}
+
+// validPort はポート番号の文字列が空（省略）か 1〜65535 の数字なら true を返す。
+func validPort(p string) bool {
+	if p == "" {
+		return true
+	}
+	for _, c := range p {
 		if c < '0' || c > '9' {
 			return false
 		}
 	}
-	return true
+	n, err := strconv.Atoi(p)
+	return err == nil && n >= 1 && n <= 65535
 }

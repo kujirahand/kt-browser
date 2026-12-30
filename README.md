@@ -106,11 +106,18 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 - Only HTML (`text/html`, `application/xhtml+xml`) and plain text (`text/plain`).
   Other content types are rejected.
 - Pages larger than 5 MB are rejected.
-- The body is treated as UTF-8; pages in other encodings (e.g. Shift_JIS) are
-  not converted yet.
-- No JavaScript. `<meta http-equiv="refresh">` is followed up to 5 times.
+- The body is converted to UTF-8 using the `charset` in `Content-Type`, or,
+  if absent, the BOM or `<meta charset>` in the HTML (Shift_JIS, EUC-JP, etc.
+  are supported).
+- No JavaScript. `<meta http-equiv="refresh">` is followed up to 5 times
+  (ignored inside `<template>`).
 - Jumping to in-page anchors (`#...`) is not supported yet.
-- Requests time out after 15 seconds and block the UI while loading.
+- Long lines in `<pre>` are not wrapped; horizontal scrolling is not supported,
+  so they are cut off at the right edge of the screen.
+- Loading a page (including redirects and meta refresh) times out after
+  15 seconds in total. Key input is not accepted while loading.
+- Very large pages are truncated at 100,000 lines; only the first 10,000 links
+  are numbered.
 
 ## License
 

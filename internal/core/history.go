@@ -21,6 +21,15 @@ func (h *History) Visit(u string) {
 	h.pos = len(h.entries) - 1
 }
 
+// ReplaceCurrent は現在位置のエントリを u に置き換える（リダイレクト後のURLに合わせる等）。
+// 前後の履歴はそのまま残す。履歴が空なら何もしない。
+func (h *History) ReplaceCurrent(u string) {
+	if len(h.entries) == 0 {
+		return
+	}
+	h.entries[h.pos] = u
+}
+
 // Current は現在のURLを返す。履歴が空なら ok は false。
 func (h *History) Current() (string, bool) {
 	if len(h.entries) == 0 {

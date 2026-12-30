@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,7 +10,20 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"golang.org/x/text/encoding/japanese"
 )
+
+// sjis は s を Shift_JIS のバイト列に変換する。
+func sjis(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := japanese.ShiftJIS.NewEncoder().Bytes([]byte(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
 
 func TestFetchHTML(t *testing.T) {
 	var gotUA string
@@ -141,6 +155,8 @@ func TestFetchMetaRefreshNotFollowed(t *testing.T) {
 		{"自分自身", `<meta http-equiv="refresh" content="0;url=/self#top">`},
 		{"http以外", `<meta http-equiv="refresh" content="0;url=ftp://example.com/">`},
 		{"refresh以外", `<meta name="refresh" content="0;url=/other">`},
+		{"template内", `<template><meta http-equiv="refresh" content="0;url=/other"></template>`},
+		{"入れ子のtemplate内", `<template><template></template><meta http-equiv="refresh" content="0;url=/other"></template>`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -163,6 +179,227 @@ func TestFetchMetaRefreshNotFollowed(t *testing.T) {
 				t.Errorf("リクエスト回数 = %d, want 1", got)
 			}
 		})
+	}
+}
+
+func TestFindMetaRefresh(t *testing.T) {
+	tests := []struct {
+		name   string
+		body   string
+		want   string
+		wantOK bool
+	}{
+		{"通常", `<meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
+		{"template内は無視", `<template><meta http-equiv="refresh" content="0;url=/t"></template>`, "", false},
+		{"template の後は有効", `<template><meta http-equiv="refresh" content="0;url=/t"></template><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
+		{"入れ子の template を閉じても外側の中は無視", `<template><template></template><meta http-equiv="refresh" content="0;url=/t"></template><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
+		{"対応しない閉じタグで深さが負にならない", `</template><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
+		{"自己終了形式の template も開いたまま扱う", `<template/><meta http-equiv="refresh" content="0;url=/a">`, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := findMetaRefresh([]byte(tt.body))
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("findMetaRefresh = (%q, %v), want (%q, %v)", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestFetchOverallTimeout(t *testing.T) {
+	// 1回ごとのリクエストは期限より短いが、meta refresh の追従を含めた全体では期限を超える
+	const step = 100 * time.Millisecond
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		select {
+		case <-time.After(step):
+		case <-r.Context().Done():
+			return
+		}
+		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<meta http-equiv="refresh" content="0;url=/?n=%d">`, n+1)
+	}))
+	defer srv.Close()
+
+	f := NewFetcher()
+	f.Timeout = 3 * step / 2
+	start := time.Now()
+	_, err := f.Fetch(srv.URL + "/?n=0")
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+	if got := count.Load(); got >= DefaultMaxRefresh+1 {
+		t.Errorf("リクエスト回数 = %d: 期限切れ後も追従を続けた", got)
+	}
+	if elapsed > 2*time.Second {
+		t.Errorf("期限切れまで %v かかった", elapsed)
+	}
+}
+
+func TestFetchSingleRequestTimeout(t *testing.T) {
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-done:
+		}
+	}))
+	defer srv.Close()
+	defer close(done)
+
+	f := NewFetcher()
+	f.Timeout = 50 * time.Millisecond
+	if _, err := f.Fetch(srv.URL); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+}
+
+func TestNewFetcherDefaults(t *testing.T) {
+	f := NewFetcher()
+	if f.Timeout != DefaultTimeout {
+		t.Errorf("Timeout = %v, want %v", f.Timeout, DefaultTimeout)
+	}
+	if DefaultTimeout != 15*time.Second {
+		t.Errorf("DefaultTimeout = %v, want 15s", DefaultTimeout)
+	}
+	if f.Client == nil || f.Client.Timeout != 0 {
+		t.Errorf("Client にリクエスト毎のタイムアウトを設定しない: %#v", f.Client)
+	}
+}
+
+func TestFetchShiftJIS(t *testing.T) {
+	const page = `<html><head><title>日本語のページ</title></head><body><p>こんにちは、世界</p></body></html>`
+	const metaPage = `<html><head><meta charset="Shift_JIS"><title>日本語のページ</title></head><body><p>こんにちは、世界</p></body></html>`
+	tests := []struct {
+		name   string
+		ct     string
+		body   string
+		isHTML bool
+	}{
+		{"HTML（Content-Type の charset）", "text/html; charset=Shift_JIS", page, true},
+		{"HTML（meta charset）", "text/html", metaPage, true},
+		{"テキスト（Content-Type の charset）", "text/plain; charset=shift_jis", "こんにちは、世界\n二行目", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := sjis(t, tt.body)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tt.ct)
+				w.Write(raw)
+			}))
+			defer srv.Close()
+
+			res, err := NewFetcher().Fetch(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(res.Body) != tt.body {
+				t.Errorf("Body = %q, want %q", res.Body, tt.body)
+			}
+			if res.IsHTML() != tt.isHTML {
+				t.Errorf("IsHTML() = %v", res.IsHTML())
+			}
+			p, err := renderResult(res, true, 80)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := strings.Join(pageTexts(p), "\n")
+			if !strings.Contains(text, "こんにちは、世界") {
+				t.Errorf("表示行 = %q", text)
+			}
+			if tt.isHTML && p.Title != "日本語のページ" {
+				t.Errorf("Title = %q", p.Title)
+			}
+		})
+	}
+}
+
+func TestFetchShiftJISMetaRefresh(t *testing.T) {
+	// meta refresh の移動先もデコード済みの本文から取り出す
+	start := sjis(t, `<meta http-equiv="refresh" content="0;url=/日本">`)
+	arrived := sjis(t, "到着")
+	var gotPath atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=Shift_JIS")
+		if r.URL.Path == "/start" {
+			w.Write(start)
+			return
+		}
+		gotPath.Store(r.URL.Path)
+		w.Write(arrived)
+	}))
+	defer srv.Close()
+
+	res, err := NewFetcher().Fetch(srv.URL + "/start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := gotPath.Load().(string); p != "/日本" {
+		t.Errorf("移動先のパス = %q, want %q", p, "/日本")
+	}
+	if want := srv.URL + "/%E6%97%A5%E6%9C%AC"; res.FinalURL != want {
+		t.Errorf("FinalURL = %q, want %q", res.FinalURL, want)
+	}
+	if string(res.Body) != "到着" {
+		t.Errorf("Body = %q", res.Body)
+	}
+}
+
+func TestFetchWithoutContentType(t *testing.T) {
+	htmlBody := `<html><head><meta charset="Shift_JIS"><title>題名</title></head><body>本文</body></html>`
+	tests := []struct {
+		name     string
+		raw      []byte
+		wantErr  error
+		wantBody string
+	}{
+		{"meta charset の HTML", sjis(t, htmlBody), nil, htmlBody},
+		// デコード後ではなく元のバイト列で判定するので、バイナリはテキスト扱いにならない
+		{"PNG", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), ErrUnsupportedType, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header()["Content-Type"] = nil // net/http による自動判定を止める
+				w.Write(tt.raw)
+			}))
+			defer srv.Close()
+
+			res, err := NewFetcher().Fetch(srv.URL)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.IsHTML() {
+				t.Errorf("IsHTML() = false, ContentType = %q", res.ContentType)
+			}
+			if string(res.Body) != tt.wantBody {
+				t.Errorf("Body = %q, want %q", res.Body, tt.wantBody)
+			}
+		})
+	}
+}
+
+func TestFetchEmptyBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+	}))
+	defer srv.Close()
+
+	res, err := NewFetcher().Fetch(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Body) != 0 {
+		t.Errorf("Body = %q", res.Body)
 	}
 }
 

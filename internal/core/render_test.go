@@ -131,10 +131,27 @@ func TestRenderLines(t *testing.T) {
 			want:        []string{"## Main", "", "Text"},
 		},
 		{
-			name:        "contentOnly で main がなければ article",
+			name:        "contentOnly で main がなければ article だけに絞らない",
 			src:         "<div>Outside</div><article><p>In</p></article>",
 			contentOnly: true,
-			want:        []string{"In"},
+			want:        []string{"Outside", "", "In"},
+		},
+		{
+			name:        "contentOnly で main がなく article が複数なら全部残す",
+			src:         "<nav>Menu</nav><article><h2>A</h2><p>a</p></article><article><h2>B</h2><p>b</p></article><footer>Foot</footer>",
+			contentOnly: true,
+			want:        []string{"## A", "", "a", "", "## B", "", "b"},
+		},
+		{
+			name:        "contentOnly では aside 内の article を出さない",
+			src:         "<aside><article><p>Ad</p></article></aside><div>Body</div><aside><article><p>Related</p></article></aside>",
+			contentOnly: true,
+			want:        []string{"Body"},
+		},
+		{
+			name: "contentOnly=false なら aside 内の article も表示",
+			src:  "<aside><article><p>Ad</p></article></aside><div>Body</div>",
+			want: []string{"Ad", "", "Body"},
 		},
 		{
 			name:        "contentOnly で main も article もなければ本文全体",
@@ -315,6 +332,132 @@ func TestRenderLinkNumberDigits(t *testing.T) {
 	}
 	if n := len(page.Lines[0].Links); n != 100 {
 		t.Errorf("len(spans) = %d, want 100", n)
+	}
+}
+
+func TestRenderBaseHref(t *testing.T) {
+	doc := mustParseURL(t, "https://example.com/dir/page.html")
+	tests := []struct {
+		name string
+		src  string
+		base *url.URL
+		want []string
+	}{
+		{
+			name: "絶対URLの base",
+			src:  `<head><base href="https://cdn.example.org/root/"></head><a href="x.html">X</a><a href="/abs">A</a><a href="https://other.example/">O</a>`,
+			base: doc,
+			want: []string{"https://cdn.example.org/root/x.html", "https://cdn.example.org/abs", "https://other.example/"},
+		},
+		{
+			name: "相対URLの base は文書URLで解決",
+			src:  `<head><base href="/other/"></head><a href="x.html">X</a>`,
+			base: doc,
+			want: []string{"https://example.com/other/x.html"},
+		},
+		{
+			name: "最初の base href を使う",
+			src:  `<head><base target="_blank"><base href="/first/"><base href="/second/"></head><a href="x.html">X</a>`,
+			base: doc,
+			want: []string{"https://example.com/first/x.html"},
+		},
+		{
+			name: "文書URLなしでも絶対URLの base は使う",
+			src:  `<base href="https://cdn.example.org/root/"><a href="x.html">X</a>`,
+			want: []string{"https://cdn.example.org/root/x.html"},
+		},
+		{
+			name: "辿れないスキームの base は無視",
+			src:  `<base href="javascript:void(0)/"><a href="x.html">X</a>`,
+			base: doc,
+			want: []string{"https://example.com/dir/x.html"},
+		},
+		{
+			name: "base がなければ文書URL",
+			src:  `<a href="x.html">X</a>`,
+			base: doc,
+			want: []string{"https://example.com/dir/x.html"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page := renderString(t, tt.src, tt.base, false, 80)
+			var got []string
+			for _, l := range page.Links {
+				got = append(got, l.URL)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("link URLs = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenderDeepNesting(t *testing.T) {
+	tests := []struct {
+		name string
+		tag  string
+		n    int
+	}{
+		{"div", "div", 5000},
+		{"span", "span", 50000},
+		{"ul", "ul", 3000},
+		{"blockquote", "blockquote", 3000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "<p>top</p>" + strings.Repeat("<"+tt.tag+">", tt.n) + "deep" + strings.Repeat("</"+tt.tag+">", tt.n)
+			for _, contentOnly := range []bool{false, true} {
+				// panic しないことが主目的。パーサーが深すぎる文書をエラーにする場合も許容する
+				page, err := Render(strings.NewReader(src), nil, contentOnly, 80)
+				if err != nil {
+					t.Logf("contentOnly=%v: Render: %v", contentOnly, err)
+					continue
+				}
+				text := strings.Join(lineTexts(page), "\n")
+				if !strings.Contains(text, "top") {
+					t.Errorf("contentOnly=%v: 浅い部分が表示されない: %q", contentOnly, text)
+				}
+				// 深さ上限を超えた部分は辿らない
+				if strings.Contains(text, "deep") {
+					t.Errorf("contentOnly=%v: 深さ上限を超えた部分が表示された", contentOnly)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderLineLimit(t *testing.T) {
+	src := strings.Repeat("x<br>", MaxLines+10)
+	page := renderString(t, src, nil, false, 80)
+	if len(page.Lines) != MaxLines {
+		t.Errorf("len(Lines) = %d, want %d", len(page.Lines), MaxLines)
+	}
+
+	// 1段落が上限を超える行に折り返される場合も打ち切る
+	src = "<p>" + strings.Repeat("a ", MaxLines+10) + "</p>"
+	page = renderString(t, src, nil, false, 1)
+	if len(page.Lines) != MaxLines {
+		t.Errorf("折り返し: len(Lines) = %d, want %d", len(page.Lines), MaxLines)
+	}
+}
+
+func TestRenderLinkLimit(t *testing.T) {
+	var b strings.Builder
+	for i := 1; i <= maxLinks+5; i++ {
+		fmt.Fprintf(&b, `<a href="/p%d">L%d</a> `, i, i)
+	}
+	page := renderString(t, b.String(), mustParseURL(t, "https://e.x/"), false, 0)
+	if len(page.Links) != maxLinks {
+		t.Fatalf("len(Links) = %d, want %d", len(page.Links), maxLinks)
+	}
+	text := strings.Join(lineTexts(page), "\n")
+	last := fmt.Sprintf("L%d", maxLinks+1)
+	if !strings.Contains(text, " "+last+" ") {
+		t.Errorf("上限を超えたリンクの文字列 %q が通常テキストとして残っていない", last)
+	}
+	if strings.Contains(text, fmt.Sprintf("[%d]", maxLinks+1)) {
+		t.Errorf("上限を超えたリンクに番号が振られた")
 	}
 }
 
