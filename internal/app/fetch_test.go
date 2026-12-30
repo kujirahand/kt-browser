@@ -184,6 +184,13 @@ func TestFetchMetaRefreshNotFollowed(t *testing.T) {
 	}
 }
 
+func TestRefreshTargetSamePageWithCurrentFragment(t *testing.T) {
+	res := &Result{FinalURL: "https://example.com/self#top", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=/self">`)}
+	if target, ok := refreshTarget(res); ok {
+		t.Errorf("refreshTarget = %q, want suppressed", target)
+	}
+}
+
 func TestFindMetaRefresh(t *testing.T) {
 	tests := []struct {
 		name   string

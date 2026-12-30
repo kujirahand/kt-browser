@@ -262,6 +262,7 @@ func refreshTarget(res *Result) (string, bool) {
 		return "", false
 	}
 	next.Fragment, next.RawFragment = "", ""
+	base.Fragment, base.RawFragment = "", ""
 	if next.String() == base.String() {
 		return "", false
 	}

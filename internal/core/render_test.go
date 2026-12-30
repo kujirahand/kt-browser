@@ -1080,7 +1080,6 @@ func TestLabelVisibilityRegressions(t *testing.T) {
 	base := mustParseURL(t, "https://example.com/")
 	for _, src := range []string{
 		"<pre>" + strings.Repeat("x", 80) + `<a href="/a">x</a></pre>`,
-		"<pre>" + strings.Repeat("x", maxPreCells-6) + `<a href="/a">[01]</a></pre>`,
 	} {
 		page := renderString(t, src, base, false, 80)
 		if len(page.Links) != 0 {
@@ -1089,9 +1088,43 @@ func TestLabelVisibilityRegressions(t *testing.T) {
 	}
 }
 
+func TestRenderSplitLabels(t *testing.T) {
+	base := mustParseURL(t, "https://example.com/")
+	for _, tt := range []struct {
+		name, src string
+		width     int
+	}{
+		{"wrap after prefix", `xx<a href="/a">x</a>`, 5},
+		{"width narrower than label", `<a href="/a">x</a>`, 3},
+		{"body resembles label", `xxxxx<a href="/a">[01]</a>`, 8},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			page := renderString(t, tt.src, base, false, tt.width)
+			if len(page.Links) != 0 {
+				t.Errorf("split label retained: %v", page.Links)
+			}
+		})
+	}
+}
+
+func TestRenderCellBudgetFallback(t *testing.T) {
+	base := mustParseURL(t, "https://example.com/")
+	page, err := renderWithCellBudget(strings.NewReader(`<a href="/a">hello</a>`), base, false, 80, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Links) != 0 || !reflect.DeepEqual(lineTexts(page), []string{"hello"}) {
+		t.Errorf("fallback = %#v", page)
+	}
+}
+
 func TestRenderManyHiddenLinks(t *testing.T) {
 	base := mustParseURL(t, "https://example.com/")
-	src := "<pre>" + strings.Repeat("x", maxPreCells) + strings.Repeat(`<a href="/a">x</a>`, maxLinks*10) + "</pre>"
+	src := `<p><a href="/before">before</a></p><pre>` + strings.Repeat("x", maxPreCells) + strings.Repeat(`<a href="/a">x</a>`, maxLinks*10) + `</pre><p><a href="/after">after</a></p>`
 	page := renderString(t, src, base, false, 80)
 	checkShownLinks(t, page)
+	want := []Link{{Index: 1, URL: "https://example.com/before", Text: "before"}, {Index: 2, URL: "https://example.com/after", Text: "after"}}
+	if !reflect.DeepEqual(page.Links, want) {
+		t.Errorf("Links = %v, want %v", page.Links, want)
+	}
 }
