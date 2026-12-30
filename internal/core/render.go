@@ -949,11 +949,24 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 		var line []cell
 		lineW := 0
 		cut, next := -1, -1 // 改行するなら line[:cut] を出力し line[next:] を次行へ送る
-		for _, c := range cells {
+		for idx, c := range cells {
 			if len(rows) >= limit {
 				break
 			}
 			w := RuneWidth(c.r)
+			if c.label && (idx == 0 || !cells[idx-1].label || cells[idx-1].link != c.link) && len(line) > 0 {
+				labelW := 0
+				for j := idx; j < len(cells) && cells[j].label && cells[j].link == c.link; j++ {
+					labelW += RuneWidth(cells[j].r)
+				}
+				if lineW+labelW > avail() && labelW <= max(width-restW, 1) {
+					rows = append(rows, trimRightSpace(line))
+					line, lineW, cut, next = nil, 0, -1, -1
+					if len(rows) >= limit {
+						break
+					}
+				}
+			}
 			if w > width {
 				continue
 			}

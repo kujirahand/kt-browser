@@ -1115,8 +1115,12 @@ func TestRenderSplitLabels(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			page := renderString(t, tt.src, base, false, tt.width)
-			if len(page.Links) != 0 {
-				t.Errorf("split label retained: %v", page.Links)
+			wantLinks := 0
+			if tt.name == "wrap after prefix" || tt.name == "body resembles label" {
+				wantLinks = 1
+			}
+			if len(page.Links) != wantLinks {
+				t.Errorf("Links = %v, want %d links", page.Links, wantLinks)
 			}
 		})
 	}
@@ -1146,8 +1150,8 @@ func TestRenderManyHiddenLinks(t *testing.T) {
 
 func TestRenderWorkBudgetAcrossPasses(t *testing.T) {
 	base := mustParseURL(t, "https://example.com/")
-	src := `xx<a href="/a"><img alt="Logo"></a><br><a href="/b">next</a>`
-	// 幅5では最初の番号だけが分断され、無効化後にもう一度描画する。
+	src := `<ul><li><a href="/a"><img alt="Logo"></a></li></ul><a href="/b">next</a>`
+	// リスト内では最初の番号が分断され、無効化後にもう一度描画する。
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		t.Fatal(err)
@@ -1185,7 +1189,7 @@ func TestRenderWorkBudgetAcrossPasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Links) != 0 || !strings.Contains(strings.Join(lineTexts(page), ""), "Logo") {
+	if len(page.Links) != 0 || !strings.Contains(strings.ReplaceAll(strings.Join(lineTexts(page), ""), " ", ""), "Logo") {
 		t.Fatalf("fallback = %#v", page)
 	}
 }
@@ -1350,5 +1354,17 @@ func TestDocumentBaseBeyondDepthLimit(t *testing.T) {
 	doc.AppendChild(&html.Node{Type: html.ElementNode, Data: "base", DataAtom: atom.Base, Attr: []html.Attribute{{Key: "href", Val: "/later/"}}})
 	if got := documentBase(doc, mustParseURL(t, "https://example.com/page")).String(); got != "https://example.com/first/" {
 		t.Fatalf("base = %q", got)
+	}
+}
+
+func TestRenderLabelWrapAfterLongWord(t *testing.T) {
+	base := mustParseURL(t, "https://example.com/")
+	page := renderString(t, strings.Repeat("x", 78)+`<a href="/a">link</a>`, base, false, 80)
+	lines := lineTexts(page)
+	if len(lines) < 2 || !strings.HasPrefix(lines[1], "[01]") {
+		t.Fatalf("lines = %q", lines)
+	}
+	if len(page.Links) != 1 || page.Links[0].URL != "https://example.com/a" {
+		t.Fatalf("Links = %v", page.Links)
 	}
 }

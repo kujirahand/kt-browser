@@ -47,6 +47,7 @@ func TestNormalizeInput(t *testing.T) {
 		{"時刻を含む検索", "time: 10:30 @station", nil, SearchURL("time: 10:30 @station")},
 		{"IPv6 ゾーンと認証", "user:pass@[fe80::1%25Eth0]/", nil, "https://user:pass@[fe80::1%25Eth0]/"},
 		{"IPv6 ゾーンと明示スキーム", "https://user:pass@[fe80::1%25Eth0]/", nil, "https://user:pass@[fe80::1%25Eth0]/"},
+		{"URL とメンションを含む検索", "example at https://example.com @team", nil, SearchURL("example at https://example.com @team")},
 		{"メールアドレスを含む検索", "contact alice@example.com", nil, SearchURL("contact alice@example.com")},
 
 		{"単一ラベルの認証先", "first.last:secret@intranet", nil, "https://first.last:secret@intranet"},
@@ -130,5 +131,32 @@ func TestNormalizeInputInvalidExplicitURL(t *testing.T) {
 				t.Fatalf("got %q, %v; want error and empty URL", got, err)
 			}
 		})
+	}
+}
+
+func TestNormalizeRelativeSearchCredentials(t *testing.T) {
+	base, err := url.Parse("https://example.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		input string
+		base  *url.URL
+	}{
+		{"./first.last: my:secret @intranet", nil},
+		{"./path user:secret @intranet/%zz", base},
+		{"./path user:secret@example.com/%zz", base},
+	} {
+		if got, err := NormalizeInput(tt.input, tt.base); err == nil || got != "" {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want error", tt.input, got, err)
+		}
+	}
+	for _, tt := range []struct {
+		input string
+		base  *url.URL
+	}{{"./ordinary path", nil}, {"./ordinary%zz", base}} {
+		if got, err := NormalizeInput(tt.input, tt.base); err != nil || got != SearchURL(tt.input) {
+			t.Errorf("NormalizeInput(%q) = %q, %v", tt.input, got, err)
+		}
 	}
 }

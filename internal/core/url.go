@@ -32,6 +32,12 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 		return "", nil
 	}
 	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
+	search := func() (string, error) {
+		if looksLikeCredentials(s) {
+			return invalid()
+		}
+		return SearchURL(s), nil
+	}
 	parseURL := func(raw string) (string, error) {
 		u, err := url.Parse(raw)
 		if err != nil || ValidateURL(u) != nil || strings.ContainsFunc(s, unicode.IsSpace) {
@@ -52,7 +58,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 				return normalizeURL(base.ResolveReference(ref)), nil
 			}
 		}
-		return SearchURL(s), nil
+		return search()
 	}
 	if explicitScheme.MatchString(s) {
 		i := strings.IndexByte(s, ':')
@@ -85,20 +91,14 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 		unknownScheme = port == "" || strings.Trim(port, "0123456789") != ""
 	}
 	if strings.ContainsFunc(s, unicode.IsSpace) {
-		if looksLikeCredentials(s) {
-			return invalid()
-		}
-		return SearchURL(s), nil
+		return search()
 	}
 	if unknownScheme {
 		return "", errors.New("対応していないスキームです")
 	}
 	authority := hostAuthority(s)
 	if strings.Contains(authority, "@") {
-		if looksLikeCredentials(s) {
-			return invalid()
-		}
-		return SearchURL(s), nil
+		return search()
 	}
 	host := authority
 	port := ""
@@ -123,10 +123,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if looksLikeHost(authority) || (hasPort && host != "") {
 		return parseURL("https://" + s)
 	}
-	if looksLikeCredentials(s) {
-		return invalid()
-	}
-	return SearchURL(s), nil
+	return search()
 }
 
 // IsNavigableScheme はブラウザで辿れるスキーム（http/https）なら true を返す。
@@ -205,7 +202,7 @@ func looksLikeCredentials(s string) bool {
 				return true
 			}
 		}
-		if r == ':' && i < lastAt && i > tokenStart && !hasSlashAt && !allDigits {
+		if r == ':' && !strings.HasPrefix(s[i+1:], "//") && i < lastAt && i > tokenStart && !hasSlashAt && !allDigits {
 			next, _ := utf8.DecodeRuneInString(s[i+1:])
 			if !unicode.IsSpace(next) {
 				return true
