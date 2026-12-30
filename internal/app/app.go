@@ -1,0 +1,836 @@
+package app
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"unicode"
+
+	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/core"
+)
+
+// Options は起動時の設定。
+type Options struct {
+	StartURL string // 最初に開くURL（正規化済み、空なら URL 入力から始める）
+	NoImages bool
+}
+
+type mode int
+
+const (
+	modeView mode = iota
+	modeURL
+	modeCommand
+)
+
+var (
+	styleText        = tcell.StyleDefault
+	styleTopBar      = tcell.StyleDefault.Background(tcell.ColorNavy).Foreground(tcell.ColorWhite)
+	styleBar         = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorBlack)
+	styleBarDisabled = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorGray)
+	styleBarError    = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorMaroon).Bold(true)
+	styleLink        = tcell.StyleDefault.Foreground(tcell.ColorBlue).Underline(true)
+	styleLinkLabel   = tcell.StyleDefault.Background(tcell.ColorOlive).Foreground(tcell.ColorWhite).Bold(true)
+	stylePrompt      = tcell.StyleDefault.Bold(true)
+	styleCandidate   = tcell.StyleDefault.Foreground(tcell.ColorTeal)
+)
+
+var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "q"}
+
+// hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
+type hitArea struct {
+	y, x0, x1 int
+	fn        func()
+}
+
+// App は KTB の画面とブラウズ状態。
+type App struct {
+	screen   tcell.Screen
+	fetcher  *Fetcher
+	history  core.History
+	noImages bool
+
+	res         *Result
+	page        *core.Page
+	renderWidth int
+	contentOnly bool
+	scroll      int
+
+	mode   mode
+	input  []rune
+	cursor int
+	digit  rune // 入力途中のリンク番号の1桁目（0 なら入力なし）
+
+	status    string
+	statusErr bool
+
+	hits        []hitArea
+	prevButtons tcell.ButtonMask
+	quit        bool
+}
+
+// Run は端末を初期化してブラウザを起動し、終了するまで戻らない。
+func Run(opts Options) error {
+	s, err := tcell.NewScreen()
+	if err != nil {
+		return fmt.Errorf("端末を開けません（端末上で実行してください）: %w", err)
+	}
+	if err := s.Init(); err != nil {
+		return fmt.Errorf("端末を初期化できません（端末上で実行してください）: %w", err)
+	}
+	defer s.Fini()
+	s.EnableMouse()
+
+	a := newApp(s, opts)
+	a.run(opts.StartURL)
+	return nil
+}
+
+func newApp(s tcell.Screen, opts Options) *App {
+	return &App{screen: s, fetcher: NewFetcher(), noImages: opts.NoImages, contentOnly: true}
+}
+
+func (a *App) run(start string) {
+	if start != "" {
+		a.open(start)
+	} else {
+		a.enterURLMode()
+	}
+	for !a.quit {
+		a.draw()
+		switch ev := a.screen.PollEvent().(type) {
+		case nil:
+			return
+		case *tcell.EventResize:
+			a.screen.Sync()
+			a.rerender()
+		case *tcell.EventKey:
+			a.handleKey(ev)
+		case *tcell.EventMouse:
+			a.handleMouse(ev)
+		}
+	}
+}
+
+// ---- 状態表示 ----
+
+func (a *App) setStatus(msg string) {
+	a.status, a.statusErr = msg, false
+}
+
+func (a *App) setError(msg string) {
+	a.status, a.statusErr = msg, true
+}
+
+func (a *App) showImageNotice() {
+	if a.noImages {
+		a.setStatus("画像は無効です（--no-images）。画像表示は段階4で対応予定です")
+		return
+	}
+	a.setStatus("画像表示は未実装です（段階4で対応予定）")
+}
+
+// ---- ページの取得と表示 ----
+
+func (a *App) currentURL() *url.URL {
+	if a.res == nil {
+		return nil
+	}
+	u, err := url.Parse(a.res.FinalURL)
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
+// open は新しいページへ移動し、成功したら履歴に追加する。
+func (a *App) open(target string) {
+	a.leaveInput()
+	if frag, ok := a.anchorOnly(target); ok {
+		// TODO: ページ内アンカーへのスクロールに対応する
+		a.setStatus(fmt.Sprintf("ページ内リンク（#%s）への移動は未対応です", frag))
+		return
+	}
+	if a.load(target) {
+		a.history.Visit(a.res.FinalURL)
+	}
+}
+
+// anchorOnly は target が表示中のページ内のアンカー（#...）だけを指すなら、そのフラグメントを返す。
+func (a *App) anchorOnly(target string) (string, bool) {
+	cur := a.currentURL()
+	if cur == nil {
+		return "", false
+	}
+	t, err := url.Parse(target)
+	if err != nil || (t.Fragment == "" && !strings.HasSuffix(target, "#")) {
+		return "", false
+	}
+	frag := t.Fragment
+	t.Fragment, t.RawFragment = "", ""
+	c := *cur
+	c.Fragment, c.RawFragment = "", ""
+	if t.String() != c.String() {
+		return "", false
+	}
+	return frag, true
+}
+
+// load は target を取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
+func (a *App) load(target string) bool {
+	a.setStatus("読み込み中: " + target)
+	a.draw() // 取得はブロッキングなので、先に状態を描画しておく
+
+	res, err := a.fetcher.Fetch(target)
+	if err != nil {
+		a.setError("読み込み失敗: " + err.Error())
+		return false
+	}
+	w, _ := a.screen.Size()
+	page, err := renderResult(res, a.contentOnly, w)
+	if err != nil {
+		a.setError("表示に失敗しました: " + err.Error())
+		return false
+	}
+	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
+	a.setStatus("")
+	if res.StatusCode >= 400 {
+		a.setError(fmt.Sprintf("HTTP %d %s", res.StatusCode, http.StatusText(res.StatusCode)))
+	}
+	return true
+}
+
+// rerender は取得済みの本文を現在の幅・表示モードで描画し直す。
+func (a *App) rerender() {
+	if a.res == nil {
+		return
+	}
+	w, _ := a.screen.Size()
+	page, err := renderResult(a.res, a.contentOnly, w)
+	if err != nil {
+		a.setError("表示に失敗しました: " + err.Error())
+		return
+	}
+	a.page, a.renderWidth = page, w
+	a.clampScroll()
+}
+
+func renderResult(res *Result, contentOnly bool, width int) (*core.Page, error) {
+	if !res.IsHTML() {
+		return textPage(res.Body, width), nil
+	}
+	base, err := url.Parse(res.FinalURL)
+	if err != nil {
+		base = nil
+	}
+	return core.Render(bytes.NewReader(res.Body), base, contentOnly, width)
+}
+
+// textPage はプレーンテキストを HTML として解釈せず、そのまま表示行にする。
+func textPage(body []byte, width int) *core.Page {
+	s := strings.ToValidUTF8(string(body), "�")
+	s = strings.TrimPrefix(s, "\ufeff")
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+
+	var lines []core.Line
+	for _, raw := range strings.Split(s, "\n") {
+		var b strings.Builder
+		col := 0
+		put := func(r rune) {
+			w := core.RuneWidth(r)
+			if width > 0 && col > 0 && col+w > width {
+				lines = append(lines, core.Line{Text: b.String()})
+				b.Reset()
+				col = 0
+			}
+			b.WriteRune(r)
+			col += w
+		}
+		for _, r := range raw {
+			switch {
+			case r == '\t':
+				for n := 8 - col%8; n > 0; n-- {
+					put(' ')
+				}
+			case unicode.IsControl(r):
+			default:
+				put(r)
+			}
+		}
+		lines = append(lines, core.Line{Text: b.String()})
+	}
+	for len(lines) > 0 && lines[len(lines)-1].Text == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return &core.Page{Lines: lines}
+}
+
+// ---- 操作 ----
+
+func (a *App) back() {
+	a.leaveInput()
+	u, ok := a.history.Back()
+	if !ok {
+		a.setStatus("戻れるページがありません")
+		return
+	}
+	if !a.load(u) {
+		a.history.Forward()
+	}
+}
+
+func (a *App) forward() {
+	a.leaveInput()
+	u, ok := a.history.Forward()
+	if !ok {
+		a.setStatus("進めるページがありません")
+		return
+	}
+	if !a.load(u) {
+		a.history.Back()
+	}
+}
+
+func (a *App) reload() {
+	a.leaveInput()
+	u, ok := a.history.Current()
+	if !ok {
+		a.setStatus("再読込するページがありません")
+		return
+	}
+	a.load(u)
+}
+
+func (a *App) toggle() {
+	a.contentOnly = !a.contentOnly
+	a.rerender()
+	a.scroll = 0
+	if a.contentOnly {
+		a.setStatus("本文のみ表示に切り替えました")
+	} else {
+		a.setStatus("ページ全体の表示に切り替えました")
+	}
+}
+
+func (a *App) follow(n int) {
+	if a.page == nil || n < 1 || n > len(a.page.Links) {
+		a.setError(fmt.Sprintf("リンク番号 %02d はありません", n))
+		return
+	}
+	a.open(a.page.Links[n-1].URL)
+}
+
+func (a *App) requestQuit() {
+	a.quit = true
+}
+
+func (a *App) execCommand(text string) {
+	a.leaveInput()
+	cmd, err := core.ParseCommand(text)
+	if err != nil {
+		a.setError(err.Error())
+		return
+	}
+	switch cmd.Kind {
+	case core.CmdQuit:
+		a.requestQuit()
+	case core.CmdBack:
+		a.back()
+	case core.CmdForward:
+		a.forward()
+	case core.CmdReload:
+		a.reload()
+	case core.CmdToggle:
+		a.toggle()
+	case core.CmdOpen:
+		if target := core.NormalizeInput(cmd.URL, a.currentURL()); target != "" {
+			a.open(target)
+		}
+	case core.CmdFollow:
+		a.follow(cmd.Link)
+	}
+}
+
+// ---- スクロール ----
+
+// layout は画面幅と本文エリアの行範囲 [top, bottom) を返す。
+func (a *App) layout() (w, top, bottom int) {
+	w, h := a.screen.Size()
+	top = 1
+	if a.mode == modeURL {
+		top = 2
+	}
+	bottom = h - 1
+	if a.mode == modeCommand {
+		bottom = h - 3
+	}
+	return w, top, max(bottom, top)
+}
+
+func (a *App) bodyHeight() int {
+	_, top, bottom := a.layout()
+	return bottom - top
+}
+
+func (a *App) scrollBy(n int) {
+	a.scroll += n
+	a.clampScroll()
+}
+
+func (a *App) clampScroll() {
+	lines := 0
+	if a.page != nil {
+		lines = len(a.page.Lines)
+	}
+	a.scroll = min(a.scroll, lines-a.bodyHeight())
+	a.scroll = max(a.scroll, 0)
+}
+
+// ---- 入力モード ----
+
+func (a *App) enterURLMode() {
+	a.digit = 0
+	a.mode = modeURL
+	a.input, a.cursor = nil, 0
+}
+
+func (a *App) enterCommandMode() {
+	a.digit = 0
+	a.mode = modeCommand
+	a.input, a.cursor = nil, 0
+}
+
+func (a *App) leaveInput() {
+	a.digit = 0
+	a.mode = modeView
+	a.input, a.cursor = nil, 0
+	a.clampScroll()
+}
+
+func (a *App) submitInput() {
+	text := string(a.input)
+	switch a.mode {
+	case modeURL:
+		target := core.NormalizeInput(text, a.currentURL())
+		if target == "" {
+			a.leaveInput()
+			return
+		}
+		a.open(target)
+	case modeCommand:
+		if strings.TrimSpace(text) == "" {
+			a.leaveInput()
+			return
+		}
+		a.execCommand(text)
+	}
+}
+
+// ---- キー入力 ----
+
+func (a *App) handleKey(ev *tcell.EventKey) {
+	// どのモードでも有効なキー
+	switch ev.Key() {
+	case tcell.KeyCtrlQ:
+		a.requestQuit()
+		return
+	case tcell.KeyCtrlL:
+		a.enterURLMode()
+		return
+	case tcell.KeyCtrlP:
+		a.back()
+		return
+	case tcell.KeyCtrlN:
+		a.forward()
+		return
+	case tcell.KeyCtrlR:
+		a.reload()
+		return
+	case tcell.KeyCtrlT:
+		a.digit = 0
+		a.toggle()
+		return
+	case tcell.KeyCtrlG, tcell.KeyTab: // 端末では Ctrl+I は Tab と区別できない
+		a.digit = 0
+		a.showImageNotice()
+		return
+	case tcell.KeyEscape:
+		switch {
+		case a.mode == modeCommand:
+			a.setStatus("コマンドを取り消しました")
+		case a.digit != 0:
+			a.setStatus("リンク番号の入力を取り消しました")
+		}
+		a.leaveInput()
+		return
+	}
+
+	if a.mode == modeView {
+		a.handleViewKey(ev)
+	} else {
+		a.handleInputKey(ev)
+	}
+}
+
+func (a *App) handleViewKey(ev *tcell.EventKey) {
+	if a.digit != 0 {
+		first := a.digit
+		a.digit = 0
+		if d, ok := digitOf(ev); ok {
+			a.follow(int(first-'0')*10 + int(d-'0'))
+		} else {
+			a.setStatus("リンク番号の入力を取り消しました")
+		}
+		return
+	}
+
+	page := max(a.bodyHeight(), 1)
+	switch ev.Key() {
+	case tcell.KeyUp:
+		a.scrollBy(-1)
+	case tcell.KeyDown:
+		a.scrollBy(1)
+	case tcell.KeyPgUp:
+		a.scrollBy(-page)
+	case tcell.KeyPgDn:
+		a.scrollBy(page)
+	case tcell.KeyHome:
+		a.scroll = 0
+	case tcell.KeyEnd:
+		a.scrollBy(1 << 30)
+	case tcell.KeyLeft:
+		a.back()
+	case tcell.KeyRight:
+		a.forward()
+	case tcell.KeyRune:
+		if d, ok := digitOf(ev); ok {
+			a.digit = d
+			a.setStatus(fmt.Sprintf("リンク番号: %c_", d))
+			return
+		}
+		switch ev.Rune() {
+		case 'k':
+			a.scrollBy(-1)
+		case 'j':
+			a.scrollBy(1)
+		case 'h':
+			a.scrollBy(-page)
+		case 'l':
+			a.scrollBy(page)
+		case ':', '：':
+			a.enterCommandMode()
+		case 'i':
+			a.enterURLMode()
+		case 'q':
+			a.requestQuit()
+		}
+	}
+}
+
+// digitOf は数字キー（全角数字を含む）なら '0'〜'9' を返す。
+func digitOf(ev *tcell.EventKey) (rune, bool) {
+	if ev.Key() != tcell.KeyRune {
+		return 0, false
+	}
+	r := ev.Rune()
+	switch {
+	case r >= '0' && r <= '9':
+		return r, true
+	case r >= '０' && r <= '９':
+		return r - '０' + '0', true
+	}
+	return 0, false
+}
+
+func (a *App) handleInputKey(ev *tcell.EventKey) {
+	switch ev.Key() {
+	case tcell.KeyEnter:
+		a.submitInput()
+	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		if a.cursor > 0 {
+			a.input = append(a.input[:a.cursor-1], a.input[a.cursor:]...)
+			a.cursor--
+		}
+	case tcell.KeyDelete:
+		if a.cursor < len(a.input) {
+			a.input = append(a.input[:a.cursor], a.input[a.cursor+1:]...)
+		}
+	case tcell.KeyLeft:
+		a.cursor = max(a.cursor-1, 0)
+	case tcell.KeyRight:
+		a.cursor = min(a.cursor+1, len(a.input))
+	case tcell.KeyHome, tcell.KeyCtrlA:
+		a.cursor = 0
+	case tcell.KeyEnd, tcell.KeyCtrlE:
+		a.cursor = len(a.input)
+	case tcell.KeyCtrlU:
+		a.input, a.cursor = nil, 0
+	case tcell.KeyRune:
+		a.input = append(a.input[:a.cursor], append([]rune{ev.Rune()}, a.input[a.cursor:]...)...)
+		a.cursor++
+	}
+}
+
+// ---- マウス ----
+
+func (a *App) handleMouse(ev *tcell.EventMouse) {
+	btn := ev.Buttons()
+	pressed := btn&tcell.Button1 != 0 && a.prevButtons&tcell.Button1 == 0
+	a.prevButtons = btn
+	switch {
+	case btn&tcell.WheelUp != 0:
+		a.scrollBy(-3)
+	case btn&tcell.WheelDown != 0:
+		a.scrollBy(3)
+	case pressed:
+		a.click(ev.Position())
+	}
+}
+
+func (a *App) click(x, y int) {
+	for _, h := range a.hits {
+		if y == h.y && x >= h.x0 && x < h.x1 {
+			h.fn()
+			return
+		}
+	}
+	_, top, bottom := a.layout()
+	if a.page == nil || y < top || y >= bottom {
+		return
+	}
+	i := a.scroll + y - top
+	if i >= len(a.page.Lines) {
+		return
+	}
+	for _, sp := range a.page.Lines[i].Links {
+		if x >= sp.Start && x < sp.End {
+			a.follow(sp.Index)
+			return
+		}
+	}
+}
+
+// ---- 描画 ----
+
+func (a *App) draw() {
+	s := a.screen
+	s.Clear()
+	s.HideCursor()
+	a.hits = a.hits[:0]
+	a.clampScroll()
+
+	w, top, bottom := a.layout()
+	_, h := s.Size()
+
+	a.fillRow(0, w, styleTopBar)
+	a.drawText(0, 0, w, a.topBarText(), styleTopBar)
+
+	if a.mode == modeURL && h > 2 {
+		a.drawInput(1, w, "URL> ")
+	}
+	a.drawBody(top, bottom, w)
+	if a.mode == modeCommand && h > 3 {
+		a.drawCandidates(h-3, w)
+		a.drawInput(h-2, w, ":")
+	}
+	if h > 1 {
+		a.drawBottomBar(h-1, w)
+	}
+	s.Show()
+}
+
+func (a *App) topBarText() string {
+	if a.res == nil {
+		return "KTB | URLを入力してください"
+	}
+	title := "KTB"
+	if a.page != nil && a.page.Title != "" {
+		title = a.page.Title
+	}
+	return title + " | " + a.res.FinalURL
+}
+
+// drawText は s を (x, y) から maxX 桁の手前まで描き、描き終えた桁を返す。収まらない部分は省略する。
+func (a *App) drawText(x, y, maxX int, s string, style tcell.Style) int {
+	for _, r := range s {
+		rw := core.RuneWidth(r)
+		if rw == 0 {
+			continue
+		}
+		if x+rw > maxX {
+			break
+		}
+		a.screen.SetContent(x, y, r, nil, style)
+		x += rw
+	}
+	return x
+}
+
+func (a *App) fillRow(y, w int, style tcell.Style) {
+	for x := 0; x < w; x++ {
+		a.screen.SetContent(x, y, ' ', nil, style)
+	}
+}
+
+func (a *App) addHit(y, x0, x1 int, fn func()) {
+	if x1 > x0 {
+		a.hits = append(a.hits, hitArea{y: y, x0: x0, x1: x1, fn: fn})
+	}
+}
+
+func (a *App) drawBody(top, bottom, w int) {
+	if a.page == nil {
+		return
+	}
+	for y := top; y < bottom; y++ {
+		i := a.scroll + y - top
+		if i >= len(a.page.Lines) {
+			break
+		}
+		a.drawLine(y, w, a.page.Lines[i])
+	}
+}
+
+// drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "[01]" は強調表示にする。
+func (a *App) drawLine(y, w int, line core.Line) {
+	col := 0
+	span := -1     // 描画中のリンク範囲（line.Links の添字）
+	labelEnd := -1 // リンク番号部分の終わりの桁
+	for i, r := range line.Text {
+		rw := core.RuneWidth(r)
+		if rw == 0 {
+			continue
+		}
+		if col+rw > w {
+			break
+		}
+		if span >= 0 && col >= line.Links[span].End {
+			span = -1
+		}
+		if span < 0 {
+			for j, sp := range line.Links {
+				if col >= sp.Start && col < sp.End {
+					span, labelEnd = j, -1
+					if label := fmt.Sprintf("[%02d]", sp.Index); col == sp.Start && strings.HasPrefix(line.Text[i:], label) {
+						labelEnd = sp.Start + len(label)
+					}
+					break
+				}
+			}
+		}
+		style := styleText
+		switch {
+		case span >= 0 && col < labelEnd:
+			style = styleLinkLabel
+		case span >= 0:
+			style = styleLink
+		}
+		a.screen.SetContent(col, y, r, nil, style)
+		col += rw
+	}
+}
+
+func (a *App) drawInput(y, w int, prompt string) {
+	x := a.drawText(0, y, w, prompt, stylePrompt)
+	avail := w - x - 1 // 末尾にカーソル分の1桁を残す
+	if avail < 1 {
+		return
+	}
+	// カーソルが見える位置から表示する
+	start := 0
+	for start < a.cursor && runesWidth(a.input[start:a.cursor]) > avail {
+		start++
+	}
+	cursorX := x + runesWidth(a.input[start:a.cursor])
+	for _, r := range a.input[start:] {
+		rw := core.RuneWidth(r)
+		if rw == 0 {
+			continue
+		}
+		if x+rw > w {
+			break
+		}
+		a.screen.SetContent(x, y, r, nil, styleText)
+		x += rw
+	}
+	a.screen.ShowCursor(cursorX, y)
+}
+
+func runesWidth(rs []rune) int {
+	w := 0
+	for _, r := range rs {
+		w += core.RuneWidth(r)
+	}
+	return w
+}
+
+func (a *App) drawCandidates(y, w int) {
+	x := 0
+	for i, c := range commandCandidates {
+		if i > 0 {
+			x = a.drawText(x, y, w, " ", styleText)
+		}
+		x0 := x
+		x = a.drawText(x, y, w, "["+c+"]", styleCandidate)
+		if c == "open" {
+			a.addHit(y, x0, x, func() {
+				a.input = []rune("open ")
+				a.cursor = len(a.input)
+			})
+		} else {
+			a.addHit(y, x0, x, func() { a.execCommand(c) })
+		}
+	}
+}
+
+func (a *App) drawBottomBar(y, w int) {
+	a.fillRow(y, w, styleBar)
+	buttons := []struct {
+		label   string
+		enabled bool
+		fn      func()
+	}{
+		{"[●] 再読込", a.res != nil, a.reload},
+		{"[←] 戻る", a.history.CanBack(), a.back},
+		{"[→] 進む", a.history.CanForward(), a.forward},
+		{"[i] URL/検索語句入力", true, a.enterURLMode},
+		{"[:] コマンド", true, a.enterCommandMode},
+		{"[q] 終了", true, a.requestQuit},
+	}
+	x := 0
+	for i, b := range buttons {
+		if i > 0 {
+			x = a.drawText(x, y, w, "  ", styleBar)
+		}
+		style := styleBar
+		if !b.enabled {
+			style = styleBarDisabled
+		}
+		x0 := x
+		x = a.drawText(x, y, w, b.label, style)
+		a.addHit(y, x0, x, b.fn)
+	}
+
+	label := "[ページ全体]"
+	if a.contentOnly {
+		label = "[本文のみ]"
+	}
+	x = a.drawText(x, y, w, " ", styleBar)
+	x0 := x
+	x = a.drawText(x, y, w, label, styleBar)
+	a.addHit(y, x0, x, a.toggle)
+
+	if a.status != "" {
+		style := styleBar
+		if a.statusErr {
+			style = styleBarError
+		}
+		x = a.drawText(x, y, w, " ", styleBar)
+		a.drawText(x, y, w, a.status, style)
+	}
+}

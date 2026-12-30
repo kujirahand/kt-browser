@@ -1,0 +1,83 @@
+package core
+
+import (
+	"net/url"
+	"testing"
+)
+
+// TestSearchURLPrefixValue は検索先が DuckDuckGo Lite であることを固定する。
+// 他のテストが SearchURLPrefix 定数自体を使って期待値を組むため、
+// 定数の値そのものをここでリテラルと比較する（ミューテーションテストで検出）。
+func TestSearchURLPrefixValue(t *testing.T) {
+	if SearchURLPrefix != "https://lite.duckduckgo.com/lite/?q=" {
+		t.Errorf("SearchURLPrefix = %q, want DuckDuckGo Lite URL", SearchURLPrefix)
+	}
+}
+
+func TestNormalizeInput(t *testing.T) {
+	base, err := url.Parse("https://example.com/dir/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		input string
+		base  *url.URL
+		want  string
+	}{
+		{"空入力", "   ", nil, ""},
+		{"スキーム省略", "example.com", nil, "https://example.com"},
+		{"スキーム省略パス付き", "example.com/a/b?x=1", nil, "https://example.com/a/b?x=1"},
+		{"https 前後空白と大文字ホスト", "  https://Example.COM/path?q=1  ", nil, "https://example.com/path?q=1"},
+		{"http はそのまま", "http://example.com", nil, "http://example.com"},
+		{"localhost とポート", "localhost:8080/x", nil, "https://localhost:8080/x"},
+		{"IPv4", "127.0.0.1", nil, "https://127.0.0.1"},
+		{"IPv6", "[::1]:8080", nil, "https://[::1]:8080"},
+		{"ドットなしは検索", "hello", nil, SearchURLPrefix + "hello"},
+		{"空白を含むと検索", "hello world", nil, SearchURLPrefix + "hello+world"},
+		{"空白とドメイン風の語", "golang tutorial.com", nil, SearchURLPrefix + "golang+tutorial.com"},
+		{"数値は検索", "3.14", nil, SearchURLPrefix + "3.14"},
+		{"末尾ドットは検索", "foo.", nil, SearchURLPrefix + "foo."},
+		{"記号はエスケープ", "c++", nil, SearchURLPrefix + "c%2B%2B"},
+		{"日本語は検索", "日本語", nil, SearchURLPrefix + "%E6%97%A5%E6%9C%AC%E8%AA%9E"},
+		{"不正なポートは検索", "a:b", nil, SearchURLPrefix + "a%3Ab"},
+		{"ホストなし http は検索", "http://", nil, SearchURLPrefix + "http%3A%2F%2F"},
+		{"絶対パス", "/about", base, "https://example.com/about"},
+		{"親ディレクトリ", "../up.html", base, "https://example.com/up.html"},
+		{"カレントディレクトリ", "./next.html", base, "https://example.com/dir/next.html"},
+		{"クエリのみ", "?q=2", base, "https://example.com/dir/page.html?q=2"},
+		{"フラグメントのみ", "#top", base, "https://example.com/dir/page.html#top"},
+		{"プロトコル相対 base あり", "//cdn.example.org/x", base, "https://cdn.example.org/x"},
+		{"プロトコル相対 base なし", "//cdn.example.org/x", nil, "https://cdn.example.org/x"},
+		{"base なしの相対パスは検索", "/about", nil, SearchURLPrefix + "%2Fabout"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NormalizeInput(tt.input, tt.base); got != tt.want {
+				t.Errorf("NormalizeInput(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsNavigableScheme(t *testing.T) {
+	tests := []struct {
+		scheme string
+		want   bool
+	}{
+		{"http", true},
+		{"https", true},
+		{"HTTPS", true},
+		{"mailto", false},
+		{"javascript", false},
+		{"tel", false},
+		{"data", false},
+		{"ftp", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := IsNavigableScheme(tt.scheme); got != tt.want {
+			t.Errorf("IsNavigableScheme(%q) = %v, want %v", tt.scheme, got, tt.want)
+		}
+	}
+}

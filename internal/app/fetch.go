@@ -1,0 +1,235 @@
+// Package app は KTB の端末UIとページ取得を提供する。
+package app
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"golang.org/x/net/html"
+
+	"github.com/kujirahand/kt-browser/internal/core"
+)
+
+const (
+	// UserAgent は KTB が送る User-Agent。
+	UserAgent = "ktb/0.1 (+https://github.com/kujirahand/kt-browser)"
+
+	// DefaultTimeout は1回のHTTPリクエストのタイムアウト。
+	DefaultTimeout = 15 * time.Second
+
+	// DefaultMaxBodySize は受け付ける本文の最大バイト数（5MB）。
+	DefaultMaxBodySize = 5 << 20
+
+	// DefaultMaxRefresh は meta refresh を追従する最大回数。
+	DefaultMaxRefresh = 5
+)
+
+var (
+	// ErrUnsupportedScheme は http/https 以外のURLを開こうとしたときのエラー。
+	ErrUnsupportedScheme = errors.New("未対応のスキームです（http/https のみ対応）")
+
+	// ErrUnsupportedType は HTML/テキスト以外の Content-Type のときのエラー。
+	ErrUnsupportedType = errors.New("未対応の Content-Type です（HTML/テキストのみ対応）")
+
+	// ErrTooLarge は本文が最大サイズを超えたときのエラー。
+	ErrTooLarge = errors.New("ページが大きすぎます")
+)
+
+// Result は取得したページ。
+type Result struct {
+	FinalURL    string // リダイレクト・meta refresh 追従後のURL
+	ContentType string
+	StatusCode  int
+	Body        []byte
+}
+
+// IsHTML は本文が HTML なら true、プレーンテキストなら false を返す。
+func (r *Result) IsHTML() bool {
+	mt := mediaType(r.ContentType)
+	return mt == "text/html" || mt == "application/xhtml+xml"
+}
+
+// Fetcher はページを取得する。ゼロ値ではなく NewFetcher で作る。
+type Fetcher struct {
+	Client      *http.Client
+	MaxBodySize int64
+	MaxRefresh  int
+}
+
+// NewFetcher は既定の設定の Fetcher を作る。リダイレクトは http.Client の標準動作に任せる。
+func NewFetcher() *Fetcher {
+	return &Fetcher{
+		Client:      &http.Client{Timeout: DefaultTimeout},
+		MaxBodySize: DefaultMaxBodySize,
+		MaxRefresh:  DefaultMaxRefresh,
+	}
+}
+
+// Fetch は rawurl を GET で取得する。HTML 内の meta refresh は最大 MaxRefresh 回まで追従する。
+func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
+	res, err := f.get(rawurl)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < f.MaxRefresh; i++ {
+		next, ok := refreshTarget(res)
+		if !ok {
+			break
+		}
+		res, err = f.get(next)
+		if err != nil {
+			return nil, fmt.Errorf("meta refresh の追従に失敗しました: %w", err)
+		}
+	}
+	return res, nil
+}
+
+func (f *Fetcher) get(rawurl string) (*Result, error) {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return nil, fmt.Errorf("URLが不正です: %w", err)
+	}
+	if !core.IsNavigableScheme(u.Scheme) {
+		return nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
+	}
+	if u.Host == "" {
+		return nil, fmt.Errorf("URLにホストがありません: %s", rawurl)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("URLが不正です: %w", err)
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1")
+
+	client := f.Client
+	if client == nil {
+		client = &http.Client{Timeout: DefaultTimeout}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	ct := resp.Header.Get("Content-Type")
+	if ct != "" && !isSupportedType(ct) {
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+	}
+	limit := f.MaxBodySize
+	if limit <= 0 {
+		limit = DefaultMaxBodySize
+	}
+	if resp.ContentLength > limit {
+		return nil, fmt.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
+	}
+	if ct == "" {
+		ct = http.DetectContentType(body)
+		if !isSupportedType(ct) {
+			return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+		}
+	}
+
+	return &Result{
+		FinalURL:    resp.Request.URL.String(),
+		ContentType: ct,
+		StatusCode:  resp.StatusCode,
+		Body:        body,
+	}, nil
+}
+
+func mediaType(ct string) string {
+	if mt, _, err := mime.ParseMediaType(ct); err == nil {
+		return mt
+	}
+	mt, _, _ := strings.Cut(ct, ";")
+	return strings.ToLower(strings.TrimSpace(mt))
+}
+
+func isSupportedType(ct string) bool {
+	switch mediaType(ct) {
+	case "text/html", "application/xhtml+xml", "text/plain":
+		return true
+	}
+	return false
+}
+
+// refreshTarget は HTML の meta refresh の移動先を返す。
+// 移動先がない・自分自身・http/https 以外の場合は ok が false。
+func refreshTarget(res *Result) (string, bool) {
+	if !res.IsHTML() {
+		return "", false
+	}
+	content, ok := findMetaRefresh(res.Body)
+	if !ok {
+		return "", false
+	}
+	_, target, ok := core.ParseMetaRefresh(content)
+	if !ok || target == "" {
+		return "", false
+	}
+	base, err := url.Parse(res.FinalURL)
+	if err != nil {
+		return "", false
+	}
+	ref, err := url.Parse(target)
+	if err != nil {
+		return "", false
+	}
+	next := base.ResolveReference(ref)
+	if !core.IsNavigableScheme(next.Scheme) || next.Host == "" {
+		return "", false
+	}
+	next.Fragment, next.RawFragment = "", ""
+	if next.String() == base.String() {
+		return "", false
+	}
+	return next.String(), true
+}
+
+// findMetaRefresh は最初の <meta http-equiv="refresh"> の content 属性を返す。
+// トークナイザを使うので script/style 内の文字列には反応しない。
+func findMetaRefresh(body []byte) (string, bool) {
+	z := html.NewTokenizer(bytes.NewReader(body))
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return "", false
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, hasAttr := z.TagName()
+			if string(name) != "meta" || !hasAttr {
+				continue
+			}
+			var equiv, content string
+			hasContent := false
+			for more := true; more; {
+				var k, v []byte
+				k, v, more = z.TagAttr()
+				switch string(k) {
+				case "http-equiv":
+					equiv = string(v)
+				case "content":
+					content, hasContent = string(v), true
+				}
+			}
+			if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {
+				return content, true
+			}
+		}
+	}
+}

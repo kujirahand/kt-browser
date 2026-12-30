@@ -1,0 +1,53 @@
+package core
+
+import "testing"
+
+func TestParseCommand(t *testing.T) {
+	tests := []struct {
+		input   string
+		want    Command
+		wantErr bool
+	}{
+		{":q", Command{Kind: CmdQuit}, false},
+		{":quit", Command{Kind: CmdQuit}, false},
+		{"  :quit  ", Command{Kind: CmdQuit}, false},
+		{"q", Command{Kind: CmdQuit}, false},
+		{":back", Command{Kind: CmdBack}, false},
+		{":forward", Command{Kind: CmdForward}, false},
+		{":reload", Command{Kind: CmdReload}, false},
+		{":toggle", Command{Kind: CmdToggle}, false},
+		{":open https://example.com/", Command{Kind: CmdOpen, URL: "https://example.com/"}, false},
+		{":o example.com", Command{Kind: CmdOpen, URL: "example.com"}, false},
+		{":open   example.com  ", Command{Kind: CmdOpen, URL: "example.com"}, false},
+		{":3", Command{Kind: CmdFollow, Link: 3}, false},
+		{":01", Command{Kind: CmdFollow, Link: 1}, false},
+		{":120", Command{Kind: CmdFollow, Link: 120}, false},
+		{"", Command{}, true},
+		{":", Command{}, true},
+		{":unknown", Command{}, true},
+		{":Q", Command{}, true},
+		{":q now", Command{}, true},
+		{":back 2", Command{}, true},
+		{":reload x", Command{}, true},
+		{":open", Command{}, true},
+		{":open a b", Command{}, true},
+		{":0", Command{}, true},
+		{":-1", Command{}, true},
+		{":3 4", Command{}, true},
+		{":3a", Command{}, true},
+		{":99999999999999999999999", Command{}, true},
+	}
+	for _, tt := range tests {
+		got, err := ParseCommand(tt.input)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("ParseCommand(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
+			continue
+		}
+		if err != nil && err.Error() == "" {
+			t.Errorf("ParseCommand(%q) returned empty error message", tt.input)
+		}
+		if got != tt.want {
+			t.Errorf("ParseCommand(%q) = %+v, want %+v", tt.input, got, tt.want)
+		}
+	}
+}
