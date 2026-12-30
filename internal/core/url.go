@@ -179,7 +179,7 @@ func looksLikeCredentials(s string) bool {
 			secondColon = colon + 1 + offset
 		}
 	}
-	prefixOK := colon > 0 && !strings.ContainsAny(s[:colon], "/@") && !strings.ContainsFunc(s[:colon], unicode.IsSpace) && !startsWithTime(s[colon+1:])
+	prefixOK := false
 	lastContent := -1
 	for i, r := range s {
 		if r != '/' && r != '?' && r != '#' && !unicode.IsSpace(r) {
@@ -210,6 +210,10 @@ func looksLikeCredentials(s string) bool {
 	hasSlashAt, allDigits, hasDot := false, true, false
 	slashAfterColon := false
 	for i, r := range s {
+		candidate := r == ':' && i > tokenStart && !hasSlashAt && !allDigits
+		if i == colon {
+			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:])
+		}
 		if r == '@' && prefixOK && i > colon {
 			if i < lastContent && (secondColon < 0 || secondColon >= i) {
 				return true
@@ -220,10 +224,10 @@ func looksLikeCredentials(s string) bool {
 				return true
 			}
 		}
-		if r == ':' && hasDot && i < lastHostAt {
+		if candidate && hasDot && i < lastHostAt {
 			return true
 		}
-		if r == ':' && !strings.HasPrefix(s[i+1:], "//") && i < lastHostAt && i > tokenStart && !hasSlashAt && !allDigits {
+		if candidate && !strings.HasPrefix(s[i+1:], "//") && i < lastHostAt {
 			if !startsWithTime(s[i+1:]) {
 				return true
 			}
@@ -261,7 +265,22 @@ func startsWithTime(s string) bool {
 	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {
 		i++
 	}
-	return i > 0 && i+1 < len(trimmed) && trimmed[i] == ':' && trimmed[i+1] >= '0' && trimmed[i+1] <= '9'
+	if i == 0 || i >= len(trimmed) || trimmed[i] != ':' {
+		return false
+	}
+	i++
+	start := i
+	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {
+		i++
+	}
+	if i == start {
+		return false
+	}
+	if i == len(trimmed) {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(trimmed[i:])
+	return unicode.IsSpace(r)
 }
 
 func knownUnsupportedScheme(s string) bool {

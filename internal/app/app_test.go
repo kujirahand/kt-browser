@@ -858,9 +858,42 @@ func TestUnavailableBackCancelsLinkNumber(t *testing.T) {
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '0', 0))
 	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlP, 0, 0))
-	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
 	if requests.Load() != 1 || a.status != "戻れるページがありません" {
 		t.Fatalf("requests = %d, status = %q", requests.Load(), a.status)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+	if requests.Load() != 1 || a.status != "リンク番号: 1_" {
+		t.Fatalf("requests = %d, status = %q", requests.Load(), a.status)
+	}
+}
+
+func TestLinkNumberAfterUnavailableBack(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		for i := 1; i <= 12; i++ {
+			fmt.Fprintf(w, `<a href="/link%d">link</a>`, i)
+		}
+	}))
+	defer srv.Close()
+	a, screen := newTestApp(t, 80, 24)
+	a.open(srv.URL + "/page")
+	if len(a.page.Links) != 12 {
+		t.Fatalf("links = %v", a.page.Links)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '0', 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlP, 0, 0))
+	if requests.Load() != 1 {
+		t.Fatalf("unexpected request after cancellation: %d", requests.Load())
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+	a.draw()
+	if got := rowText(screen, 23, 80); !strings.Contains(got, "リンク番号: 1_") {
+		t.Fatalf("status row = %q", got)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', 0))
+	if requests.Load() != 2 || a.res.FinalURL != srv.URL+"/link12" {
+		t.Fatalf("requests = %d, URL = %q", requests.Load(), a.res.FinalURL)
 	}
 }
 

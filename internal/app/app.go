@@ -602,9 +602,7 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 	case tcell.KeyRune:
 		if d, ok := digitOf(ev); ok {
 			a.digit = d
-			if a.status != "戻れるページがありません" && a.status != "進めるページがありません" && a.status != "再読込するページがありません" {
-				a.setStatus(fmt.Sprintf("リンク番号: %c_", d))
-			}
+			a.setStatus(fmt.Sprintf("リンク番号: %c_", d))
 			return
 		}
 		switch ev.Rune() {

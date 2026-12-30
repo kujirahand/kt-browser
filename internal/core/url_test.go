@@ -45,6 +45,8 @@ func TestNormalizeInput(t *testing.T) {
 		{"空白を含むと検索", "hello world", nil, SearchURLPrefix + "hello+world"},
 		{"メールアドレスは検索", "alice@example.com", nil, SearchURL("alice@example.com")},
 		{"時刻を含む検索", "time: 10:30 @station", nil, SearchURL("time: 10:30 @station")},
+		{"先頭の時刻を含む検索", "10:30 @station", nil, SearchURL("10:30 @station")},
+		{"ポート付き URL とメンションの検索", "see https://example.com:443 @team", nil, SearchURL("see https://example.com:443 @team")},
 		{"数字のみの時刻を含む検索", "meet at 10:30 @station", nil, SearchURL("meet at 10:30 @station")},
 		{"IPv6 ゾーンと認証", "user:pass@[fe80::1%25Eth0]/", nil, "https://user:pass@[fe80::1%25Eth0]/"},
 		{"IPv6 ゾーンと明示スキーム", "https://user:pass@[fe80::1%25Eth0]/", nil, "https://user:pass@[fe80::1%25Eth0]/"},
@@ -114,7 +116,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
-	for _, input := range []string{"user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
+	for _, input := range []string{"user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {
