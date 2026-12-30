@@ -61,6 +61,9 @@ func TestTextPage(t *testing.T) {
 }
 
 func TestTextPageWideRuneAtWidthOne(t *testing.T) {
+	if got := pageTexts(textPage([]byte("A日\nB"), 1)); !reflect.DeepEqual(got, []string{"A", "B"}) {
+		t.Fatalf("lines = %q, want [A B]", got)
+	}
 	page := textPage([]byte("日A"), 1)
 	for _, line := range page.Lines {
 		if core.DisplayWidth(line.Text) > 1 {

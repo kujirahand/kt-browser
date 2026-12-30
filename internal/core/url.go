@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // SearchURLPrefix は URL でない入力を検索するときの DuckDuckGo Lite の URL。
@@ -175,31 +176,55 @@ func equalRawHost(a, b string) bool {
 
 func looksLikeCredentials(s string) bool {
 	colon := strings.IndexByte(s, ':')
-	for at, r := range s {
-		if r != '@' {
-			continue
+	prefixOK := colon > 0 && !strings.ContainsAny(s[:colon], "/") && !strings.ContainsFunc(s[:colon], unicode.IsSpace)
+	lastAt := strings.LastIndexByte(s, '@')
+	// Track the end and punctuation of each host candidate in one reverse pass.
+	nextEnd, nextSpecial := len(s), len(s)
+	hostMatch := make([]bool, len(s))
+	for i := len(s) - 1; i >= 0; i-- {
+		r, _ := utf8.DecodeRuneInString(s[i:])
+		if s[i] == '/' || s[i] == '?' || s[i] == '#' || unicode.IsSpace(r) {
+			nextEnd = i
+			nextSpecial = len(s)
 		}
-		if colon > 0 && at > colon && !strings.Contains(s[:colon], "/") && !strings.ContainsFunc(s[:colon], unicode.IsSpace) {
-			host := s[at+1:]
-			if end := strings.IndexFunc(host, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("/?#", r) }); end >= 0 {
-				host = host[:end]
-			}
-			if strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost") ||
-				(host != "" && !unicode.IsSpace([]rune(s[colon+1:])[0])) {
+		if s[i] == '.' || s[i] == ':' {
+			nextSpecial = i
+		}
+		if s[i] == '@' {
+			hostMatch[i] = nextSpecial < nextEnd || strings.EqualFold(s[i+1:nextEnd], "localhost")
+		}
+	}
+	tokenStart := 0
+	hasSlashAt, allDigits := false, true
+	slashAfterColon := false
+	for i, r := range s {
+		if r == '@' && prefixOK && i > colon {
+			prev, _ := utf8.DecodeLastRuneInString(s[:i])
+			next, _ := utf8.DecodeRuneInString(s[colon+1:])
+			if hostMatch[i] || (i+1 < len(s) && !unicode.IsSpace(next)) || !unicode.IsSpace(prev) || slashAfterColon {
 				return true
 			}
 		}
-	}
-	for i, r := range s {
-		if r != '@' || i == 0 {
-			continue
+		if r == ':' && i < lastAt && i > tokenStart && !hasSlashAt && !allDigits {
+			next, _ := utf8.DecodeRuneInString(s[i+1:])
+			if !unicode.IsSpace(next) {
+				return true
+			}
 		}
-		prev := []rune(s[:i])
-		before := s[:i]
-		colon := strings.IndexByte(before, ':')
-		if colon > 0 && !strings.ContainsAny(before[:colon], "/") && !strings.ContainsFunc(before[:colon], unicode.IsSpace) &&
-			(!unicode.IsSpace(prev[len(prev)-1]) || strings.Contains(before[colon+1:], "/")) {
-			return true
+		if i > colon && r == '/' {
+			slashAfterColon = true
+		}
+		if unicode.IsSpace(r) {
+			tokenStart = i + utf8.RuneLen(r)
+			hasSlashAt = false
+			allDigits = true
+		} else {
+			if r == '/' || r == '@' {
+				hasSlashAt = true
+			}
+			if r < '0' || r > '9' {
+				allDigits = false
+			}
 		}
 	}
 	return false

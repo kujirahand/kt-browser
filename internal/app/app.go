@@ -256,6 +256,9 @@ func textPage(body []byte, width int) *core.Page {
 	}
 	put := func(r rune) bool {
 		w := core.RuneWidth(r)
+		if width > 0 && w > width {
+			return true
+		}
 		if w == 0 {
 			if zeroRun >= core.MaxCombining {
 				return true
