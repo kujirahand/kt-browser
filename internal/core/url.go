@@ -54,6 +54,9 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	}
 	if isRelativeRef(s) {
 		if base != nil {
+			if strings.ContainsFunc(s, unicode.IsSpace) && looksLikeCredentials(s) {
+				return invalid()
+			}
 			if ref, err := url.Parse(s); err == nil {
 				resolved := normalizeURL(base.ResolveReference(ref))
 				u, err := url.Parse(resolved)
@@ -186,14 +189,47 @@ func equalRawHost(a, b string) bool {
 	return aHas == bHas && strings.EqualFold(aAddr, bAddr) && aZone == bZone
 }
 
+// fullwidthCredentialMarks は判定時だけ全角の "：" "＠" を半角と同一視する。
+var fullwidthCredentialMarks = strings.NewReplacer("：", ":", "＠", "@")
+
+// timeToken は "10:30" "10:30:00" "10:30am" "14:00-15:00" のような時刻（範囲）のトークン。
+var timeToken = regexp.MustCompile(`(?i)^(?:[01]?\d|2[0-4]):[0-5]\d(?::[0-5]\d)?(?:am|pm)?(?:[-~\x{301C}\x{FF5E}](?:[01]?\d|2[0-4]):[0-5]\d(?::[0-5]\d)?(?:am|pm)?)?$`)
+
+// spaceAfterFullwidthLabels は "宛先：alice@example.com" のように既知のラベル語・日本語ラベルの
+// 直後にある全角コロンを "宛先: " と同じに扱えるよう、半角コロンと空白に置き換える。
+// "user：pass@example.com" のような認証情報らしい入力は変えない。
+func spaceAfterFullwidthLabels(s string) string {
+	if !strings.Contains(s, "：") {
+		return s
+	}
+	var b strings.Builder
+	tokenStart := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case unicode.IsSpace(r):
+			tokenStart = i + size
+		case r == '：' && i > tokenStart && isPlainLabel(s[tokenStart:i]):
+			b.WriteString(": ")
+			i += size
+			tokenStart = i
+			continue
+		}
+		b.WriteString(s[i : i+size])
+		i += size
+	}
+	return b.String()
+}
+
 func looksLikeCredentials(s string) bool {
+	s = fullwidthCredentialMarks.Replace(spaceAfterFullwidthLabels(s))
 	emailAt := make(map[int]bool)
 	if strings.ContainsFunc(s, unicode.IsSpace) {
 		start := 0
 		previous := ""
 		attachedColon := false
 		colonBeforeEmail := false
-		colonHasUpperLabel := false
+		colonHasLabel := false
 		for start < len(s) {
 			end := start
 			for end < len(s) {
@@ -204,30 +240,37 @@ func looksLikeCredentials(s string) bool {
 				end += size
 			}
 			token := s[start:end]
-			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && isContactWord(previous) && !attachedColon && (!colonBeforeEmail || colonHasUpperLabel) {
+			// ラベルのコロンの後ろなら連絡語がなくてもメールアドレスとみなす。
+			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && !attachedColon && (colonBeforeEmail && colonHasLabel || !colonBeforeEmail && isContactWord(previous)) {
 				emailAt[start+at] = true
 			}
-			hasSlashOrAt := false
-			for i, r := range token {
-				if r == '/' || r == '@' {
-					hasSlashOrAt = true
-				}
-				if r != ':' {
-					continue
-				}
-				if start+i+1 < len(s) {
-					next, _ := utf8.DecodeRuneInString(s[start+i+1:])
-					if !unicode.IsSpace(next) {
-						attachedColon = true
+			// 時刻のコロンは認証情報の区切りとして扱わない。
+			if !timeToken.MatchString(token) {
+				// "/" の後や、メールアドレス・メンションの "@" の後のコロンは対象外。
+				// それ以外の "@" の後（"alice@corp.com:pw" のユーザー名）は対象に含める。
+				blocked, hasAt := false, false
+				for i, r := range token {
+					if r == '/' || (r == '@' && (i == 0 || emailAt[start+i])) {
+						blocked = true
+					} else if r == '@' {
+						hasAt = true
 					}
-				}
-				if !hasSlashOrAt {
-					first, _ := utf8.DecodeRuneInString(token)
-					if !colonBeforeEmail {
-						colonHasUpperLabel = true
+					if r != ':' {
+						continue
 					}
-					colonBeforeEmail = true
-					colonHasUpperLabel = colonHasUpperLabel && i > 0 && unicode.IsUpper(first)
+					if start+i+1 < len(s) {
+						next, _ := utf8.DecodeRuneInString(s[start+i+1:])
+						if !unicode.IsSpace(next) {
+							attachedColon = true
+						}
+					}
+					if !blocked {
+						if !colonBeforeEmail {
+							colonHasLabel = true
+						}
+						colonBeforeEmail = true
+						colonHasLabel = colonHasLabel && !hasAt && i > 0 && isLabel(token[:i])
+					}
 				}
 			}
 			if token != "" {
@@ -279,10 +322,17 @@ func looksLikeCredentials(s string) bool {
 		}
 	}
 	tokenStart := 0
-	hasSlashAt, allDigits, hasDot := false, true, false
+	hasSlashAt, allDigits, hasDot, inTime := false, true, false, false
 	slashAfterColon := false
 	for i, r := range s {
-		candidate := r == ':' && !hasSlashAt && !(i > tokenStart && allDigits && numericTokenEnd(s[i+1:nextAt[i]]))
+		if i == tokenStart {
+			end := strings.IndexFunc(s[i:], unicode.IsSpace)
+			if end < 0 {
+				end = len(s) - i
+			}
+			inTime = timeToken.MatchString(s[i : i+end])
+		}
+		candidate := r == ':' && !hasSlashAt && !inTime && !(i > tokenStart && allDigits && numericTokenEnd(s[i+1:nextAt[i]]))
 
 		if i == colon {
 			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:nextAt[i]])
@@ -317,7 +367,7 @@ func looksLikeCredentials(s string) bool {
 			if r == '.' {
 				hasDot = true
 			}
-			if r == '/' || r == '@' {
+			if r == '/' || (r == '@' && (i == tokenStart || emailAt[i])) {
 				hasSlashAt = true
 			}
 			if r < '0' || r > '9' {
@@ -339,6 +389,41 @@ func isContactWord(token string) bool {
 	return false
 }
 
+// isLabel は "Note:" "宛先:" "from:" のようにコロンの直前がラベルらしい語なら true を返す。
+// 大文字始まり、漢字・かな・カナを含む語、既知のラベル語（大文字小文字を問わない）を認める。
+func isLabel(label string) bool {
+	first, _ := utf8.DecodeRuneInString(label)
+	if unicode.IsUpper(first) {
+		return true
+	}
+	if strings.ContainsFunc(label, func(r rune) bool {
+		return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana)
+	}) {
+		return true
+	}
+	return isKnownLabel(label)
+}
+
+// isKnownLabel は既知のラベル語（大文字小文字を問わない）なら true を返す。
+func isKnownLabel(label string) bool {
+	switch strings.ToLower(label) {
+	case "from", "to", "cc", "bcc", "re", "fw", "fwd", "subject", "note", "notes", "memo", "error", "warning", "info", "tip", "todo", "contact", "email", "e-mail", "mail", "address", "件名", "宛先", "差出人", "メール", "連絡先", "備考":
+		return true
+	}
+	return false
+}
+
+// isPlainLabel は既知のラベル語か、漢字・かな・カナ（長音符を含む）だけからなる日本語ラベルなら true を返す。
+// isLabel と違い大文字始まりの語は認めない（"User：pass@..." を認証情報のまま扱うため）。
+func isPlainLabel(label string) bool {
+	if isKnownLabel(label) {
+		return true
+	}
+	return label != "" && !strings.ContainsFunc(label, func(r rune) bool {
+		return !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) && r != 'ー'
+	})
+}
+
 func numericTokenEnd(s string) bool {
 	i := 0
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
@@ -355,6 +440,9 @@ func startsWithTime(s string) bool {
 	trimmed := strings.TrimLeftFunc(s, unicode.IsSpace)
 	if len(trimmed) == len(s) {
 		return false
+	}
+	if timeToken.MatchString(strings.TrimRightFunc(trimmed, unicode.IsSpace)) {
+		return true
 	}
 	i := 0
 	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {

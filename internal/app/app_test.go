@@ -643,6 +643,142 @@ func TestTinyBarStatusClickCancelsLinkNumber(t *testing.T) {
 	}
 }
 
+// bottomButtonX は幅 narrowBarWidth 以上の下部バーで、ボタン label の左端の桁を返す。
+func bottomButtonX(label string) int {
+	x := 0
+	for _, b := range []string{"[●] 再読込", "[←] 戻る", "[→] 進む", "[i] URL/検索語句入力", "[:] コマンド"} {
+		if b == label {
+			return x
+		}
+		x += core.DisplayWidth(b + "  ")
+	}
+	panic("unknown button: " + label)
+}
+
+func TestEnterInputClearsLinkNumberStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for i := 1; i <= 12; i++ {
+			fmt.Fprintf(w, `<a href="/link%d">link</a> `, i)
+		}
+	}))
+	defer srv.Close()
+	tests := []struct {
+		name  string
+		enter func(a *App)
+		want  mode
+	}{
+		{"Ctrl+L", func(a *App) { a.handleKey(tcell.NewEventKey(tcell.KeyCtrlL, 0, 0)) }, modeURL},
+		{"[i] クリック", func(a *App) { a.click(bottomButtonX("[i] URL/検索語句入力"), 23) }, modeURL},
+		{"[:] クリック", func(a *App) { a.click(bottomButtonX("[:] コマンド"), 23) }, modeCommand},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, screen := newTestApp(t, 120, 24)
+			a.open(srv.URL + "/page")
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+			a.draw()
+			if got := rowText(screen, 23, 120); !strings.Contains(got, "リンク番号: 1_") {
+				t.Fatalf("status row = %q", got)
+			}
+			tt.enter(a)
+			if a.mode != tt.want || a.digit != 0 || a.status != "リンク番号の入力を取り消しました" {
+				t.Fatalf("mode = %v, digit = %q, status = %q", a.mode, a.digit, a.status)
+			}
+			a.draw()
+			if got := rowText(screen, 23, 120); strings.Contains(got, "リンク番号: 1_") {
+				t.Fatalf("stale status row = %q", got)
+			}
+		})
+	}
+}
+
+func TestReenterInputModePreservesInput(t *testing.T) {
+	tests := []struct {
+		name    string
+		mode    mode
+		reenter []func(a *App)
+	}{
+		{"URL", modeURL, []func(a *App){
+			func(a *App) { a.handleKey(tcell.NewEventKey(tcell.KeyCtrlL, 0, 0)) },
+			func(a *App) { a.click(bottomButtonX("[i] URL/検索語句入力"), 23) },
+		}},
+		{"コマンド", modeCommand, []func(a *App){
+			func(a *App) { a.click(bottomButtonX("[:] コマンド"), 23) },
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, _ := newTestApp(t, 120, 24)
+			a.enterInput(tt.mode)
+			for _, r := range "example" {
+				a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyLeft, 0, 0))
+			for i, reenter := range tt.reenter {
+				a.draw()
+				reenter(a)
+				if a.mode != tt.mode || string(a.input) != "example" || a.cursor != 6 {
+					t.Fatalf("reenter %d: mode = %v, input = %q, cursor = %d", i, a.mode, string(a.input), a.cursor)
+				}
+			}
+		})
+	}
+}
+
+func TestInputModeRequiresHeight(t *testing.T) {
+	tests := []struct {
+		name  string
+		h     int
+		enter func(a *App)
+	}{
+		{"URL 高さ2 enterURLMode", 2, (*App).enterURLMode},
+		{"URL 高さ1 Ctrl+L", 1, func(a *App) { a.handleKey(tcell.NewEventKey(tcell.KeyCtrlL, 0, 0)) }},
+		{"URL 高さ2 i キー", 2, func(a *App) { a.handleKey(tcell.NewEventKey(tcell.KeyRune, 'i', 0)) }},
+		{"コマンド 高さ3 enterCommandMode", 3, (*App).enterCommandMode},
+		{"コマンド 高さ3 : キー", 3, func(a *App) { a.handleKey(tcell.NewEventKey(tcell.KeyRune, ':', 0)) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, _ := newTestApp(t, 80, tt.h)
+			tt.enter(a)
+			if a.mode != modeView || !a.statusErr || !strings.Contains(a.status, "高さ") {
+				t.Fatalf("mode = %v, status = %q (err %v)", a.mode, a.status, a.statusErr)
+			}
+			for _, r := range "example.com" {
+				a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+			if len(a.input) != 0 || a.history.Len() != 0 || a.res != nil {
+				t.Fatalf("input accepted while hidden: input = %q, history = %d", string(a.input), a.history.Len())
+			}
+		})
+	}
+
+	// 入力欄を描ける最小の高さなら入力モードに入れる
+	for _, tt := range []struct {
+		m mode
+		h int
+	}{{modeURL, 3}, {modeCommand, 4}} {
+		a, _ := newTestApp(t, 80, tt.h)
+		a.enterInput(tt.m)
+		if a.mode != tt.m {
+			t.Errorf("height %d: mode = %v, want %v", tt.h, a.mode, tt.m)
+		}
+	}
+
+	// 入力中に高さが足りなくなったら入力を取り消す
+	a, screen := newTestApp(t, 80, 24)
+	a.enterURLMode()
+	for _, r := range "example" {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+	}
+	screen.SetSize(80, 2)
+	a.resize()
+	if a.mode != modeView || len(a.input) != 0 || !strings.Contains(a.status, "高さ") {
+		t.Fatalf("after resize: mode = %v, input = %q, status = %q", a.mode, string(a.input), a.status)
+	}
+}
+
 func TestInvalidURLShowsError(t *testing.T) {
 	a, screen := newTestApp(t, 80, 24)
 	a.enterURLMode()

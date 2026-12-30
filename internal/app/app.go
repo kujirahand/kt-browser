@@ -214,6 +214,10 @@ func (a *App) resize() {
 		a.digit = 0
 		a.setStatus("リンク番号の入力を取り消しました")
 	}
+	if a.mode != modeView && !a.inputFits(a.mode) {
+		a.leaveInput()
+		a.setError("画面の高さが足りないため入力を取り消しました")
+	}
 	a.rerender()
 }
 
@@ -478,14 +482,40 @@ func (a *App) clampScroll() {
 // ---- 入力モード ----
 
 func (a *App) enterURLMode() {
-	a.digit = 0
-	a.mode = modeURL
-	a.input, a.cursor = nil, 0
+	a.enterInput(modeURL)
 }
 
 func (a *App) enterCommandMode() {
-	a.digit = 0
-	a.mode = modeCommand
+	a.enterInput(modeCommand)
+}
+
+// inputFits は画面の高さが m の入力欄を描ける大きさかどうかを返す（draw の条件と揃える）。
+func (a *App) inputFits(m mode) bool {
+	_, h := a.screen.Size()
+	switch m {
+	case modeURL:
+		return h > 2
+	case modeCommand:
+		return h > 3
+	}
+	return true
+}
+
+// enterInput は入力モード m に入る。すでに m にいるなら入力内容とカーソルを保つ。
+// 入力欄を描けない高さなら、見えないまま入力を受け付けないよう入力モードに入らない。
+func (a *App) enterInput(m mode) {
+	if a.digit != 0 {
+		a.digit = 0
+		a.setStatus("リンク番号の入力を取り消しました")
+	}
+	if !a.inputFits(m) {
+		a.setError("画面の高さが足りないため入力欄を表示できません")
+		return
+	}
+	if a.mode == m {
+		return
+	}
+	a.mode = m
 	a.input, a.cursor = nil, 0
 }
 
@@ -731,11 +761,11 @@ func (a *App) draw() {
 	a.fillRow(0, w, styleTopBar)
 	a.drawText(0, 0, w, a.topBarText(), styleTopBar)
 
-	if a.mode == modeURL && h > 2 {
+	if a.mode == modeURL && a.inputFits(modeURL) {
 		a.drawInput(1, w, "URL> ")
 	}
 	a.drawBody(top, bottom, w)
-	if a.mode == modeCommand && h > 3 {
+	if a.mode == modeCommand && a.inputFits(modeCommand) {
 		a.drawCandidates(h-3, w)
 		a.drawInput(h-2, w, ":")
 	}

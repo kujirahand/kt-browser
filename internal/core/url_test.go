@@ -166,6 +166,65 @@ func TestNormalizeRelativeSearchCredentials(t *testing.T) {
 	}
 }
 
+func TestNormalizeInputCredentialGuard(t *testing.T) {
+	base, err := url.Parse("https://example.com/dir/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		input   string
+		base    *url.URL
+		wantErr bool
+	}{
+		// 1. ユーザー名に "@" を含む認証情報
+		{"メール形式のユーザー名と空白入りパスワード", "alice@corp.com:my pw@example.com", nil, true},
+		{"メール形式のユーザー名と単一ラベルのホスト", "alice@corp.com:pw @intranet", nil, true},
+		// 2. 時刻とメールアドレス・メンションを含む文章
+		{"文中の時刻とメールアドレス", "meeting at 10:30 with alice@example.com", nil, false},
+		{"先頭の時刻とメールアドレス", "10:30 contact alice@example.com", nil, false},
+		{"時刻の範囲とメンション", "14:00-15:00 @会議室", nil, false},
+		{"am 付きの時刻とメンション", "10:30am @station", nil, false},
+		{"秒付きの時刻とメンション", "10:30:00 @station", nil, false},
+		// 3. ラベルの後のメールアドレス
+		{"日本語ラベル 宛先", "宛先: alice@example.com", nil, false},
+		{"日本語ラベル メール", "メール: alice@example.com", nil, false},
+		{"小文字ラベル from", "from: alice@example.com", nil, false},
+		{"小文字ラベル note と連絡語", "note: contact alice@example.com", nil, false},
+		{"大文字ラベル Re", "Re: alice@example.com", nil, false},
+		{"大文字ラベルと連絡語以外", "Note: see alice@example.com", nil, false},
+		// 4. base ありの相対参照
+		{"ルートと空白後の認証情報", "/ user:secret@example.com", base, true},
+		{"相対パスと空白後の認証情報", "./path user:secret@example.com", base, true},
+		// 5. 全角コロン・全角アット
+		{"全角コロン", "user：pass@example.com", nil, true},
+		{"全角コロンと全角アット", "user：pass＠example.com", nil, true},
+		{"全角コロンの時刻は検索語のまま", "10：30 @station", nil, false},
+		// 6. 全角コロン（空白なし）のラベルの後のメールアドレス
+		{"日本語ラベル 宛先と全角コロン", "宛先：alice@example.com", nil, false},
+		{"カナのラベルと全角コロン", "メール：alice@example.com", nil, false},
+		{"既知のラベル語と全角コロン", "Note：alice@example.com", nil, false},
+		{"小文字の既知ラベル語と全角コロン", "from：alice@example.com", nil, false},
+		{"全角コロンラベルの後の認証情報", "宛先：user：pass@example.com", nil, true},
+		{"既知でない大文字始まりの語と全角コロン", "User：pass@example.com", nil, true},
+		{"全角コロンの認証情報（エスケープ表記）", "user：pass@example.com", nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NormalizeInput(tt.input, tt.base)
+			if tt.wantErr {
+				if err == nil || got != "" {
+					t.Fatalf("NormalizeInput(%q) = %q, %v; want error and empty URL", tt.input, got, err)
+				}
+				return
+			}
+			if err != nil || got != SearchURL(tt.input) {
+				t.Errorf("NormalizeInput(%q) = %q, %v; want %q", tt.input, got, err, SearchURL(tt.input))
+			}
+		})
+	}
+}
+
 func TestRelativeURLValidation(t *testing.T) {
 	for _, raw := range []string{"ftp://example.com/", "https://example.com:70000/"} {
 		base, err := url.Parse(raw)
