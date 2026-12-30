@@ -182,7 +182,7 @@ func looksLikeCredentials(s string) bool {
 			host = host[:end]
 		}
 		if strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost") ||
-			(host != "" && !strings.Contains(s[colon+1:at], ":")) {
+			(host != "" && !unicode.IsSpace([]rune(s[colon+1:])[0])) {
 			return true
 		}
 	}

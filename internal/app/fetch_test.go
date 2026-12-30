@@ -7,12 +7,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/core"
 
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/unicode"
@@ -983,5 +986,24 @@ func TestInvalidNavigationTargets(t *testing.T) {
 	defer srv.Close()
 	if _, err := NewFetcher().Fetch(srv.URL); err == nil {
 		t.Fatal("invalid redirect accepted")
+	}
+}
+
+func TestLateBaseAfterMillionNodes(t *testing.T) {
+	body := `<a href="next">next</a><meta http-equiv="refresh" content="0;url=next">` + strings.Repeat("<br>", (1<<20)+1) + `<base href="/assets/">`
+	if len(body) > DefaultMaxBodySize {
+		t.Fatalf("body size = %d", len(body))
+	}
+	page, err := core.Render(strings.NewReader(body), func() *url.URL { u, _ := url.Parse("https://example.com/dir/page"); return u }(), false, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Links) != 1 || page.Links[0].URL != "https://example.com/assets/next" {
+		t.Fatalf("links = %+v", page.Links)
+	}
+	res := &Result{FinalURL: "https://example.com/dir/page", ContentType: "text/html", Body: []byte(body)}
+	got, ok, err := NewFetcher().refreshTarget(context.Background(), res)
+	if err != nil || !ok || got != "https://example.com/assets/next" {
+		t.Fatalf("refreshTarget = %q, %v, %v", got, ok, err)
 	}
 }

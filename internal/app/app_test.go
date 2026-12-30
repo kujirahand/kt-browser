@@ -781,3 +781,31 @@ func TestRelativeQueryWithSpaces(t *testing.T) {
 		t.Fatalf("request not received: %s", a.status)
 	}
 }
+
+func TestNarrowWideTextIsVisible(t *testing.T) {
+	for _, src := range []string{`<h6>日本語</h6>`, `<ul><li><ul><li><ul><li>日本語</li></ul></li></ul></li></ul>`} {
+		t.Run(src, func(t *testing.T) {
+			page, err := core.Render(strings.NewReader(src), nil, false, 6)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, screen := newTestApp(t, 6, len(page.Lines)+1)
+			var visible strings.Builder
+			for y, line := range page.Lines {
+				if w := core.DisplayWidth(line.Text); w > 6 {
+					t.Fatalf("line %q width = %d", line.Text, w)
+				}
+				a.drawLine(y, 6, line)
+				for x := 0; x < 6; x++ {
+					r, _, _, _ := screen.GetContent(x, y)
+					if strings.ContainsRune("日本語", r) {
+						visible.WriteRune(r)
+					}
+				}
+			}
+			if got := visible.String(); got != "日本語" {
+				t.Errorf("visible = %q, want 日本語", got)
+			}
+		})
+	}
+}
