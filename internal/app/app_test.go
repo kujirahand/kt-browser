@@ -94,7 +94,7 @@ func TestTextPageResourceLimits(t *testing.T) {
 		t.Fatalf("lines = %d, limit = %d", n, core.MaxLines)
 	}
 	comb := strings.Repeat("\u0301", core.MaxCombining)
-	if got := pageTexts(textPage([]byte(comb+comb+"x"), 80)); !reflect.DeepEqual(got, []string{comb}) {
+	if got := pageTexts(textPage([]byte(comb+comb+"x\ny"), 80)); !reflect.DeepEqual(got, []string{comb + "x", "y"}) {
 		t.Errorf("combining line = %q", got)
 	}
 	page := textPage([]byte(strings.Repeat("x", core.MaxCells+10)), 0)

@@ -249,7 +249,7 @@ func textPage(body []byte, width int) *core.Page {
 		w := core.RuneWidth(r)
 		if w == 0 {
 			if zeroRun >= core.MaxCombining {
-				return false
+				return true
 			}
 			zeroRun++
 		} else {

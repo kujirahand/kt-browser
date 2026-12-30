@@ -31,7 +31,7 @@ const (
 	maxResolveBytes     = 4 << 20 // 相対リンクの解決に使う base と href のバイト数の累計の上限（超えたら通常テキスト）
 	maxResolveBaseBytes = 8192    // base の URL がこれより長ければ相対リンクの解決を一切試みない
 
-	maxRenderPasses = 10 // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
+	maxRenderPasses = 1000 // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
 )
 
 // Page は描画済みのページ。
@@ -63,8 +63,9 @@ type Link struct {
 
 // cell は描画前の1文字。link はリンク番号（0 ならリンク外）。
 type cell struct {
-	r    rune
-	link int
+	r     rune
+	link  int
+	label bool
 }
 
 type renderer struct {
@@ -72,14 +73,17 @@ type renderer struct {
 	baseLen     int // base の URL 文字列のバイト数
 	width       int
 	contentOnly bool
+	disableAll  bool
 	disabled    map[int]bool // リンクとして登録しないアンカー候補の通し番号
 
 	lines        []Line
 	cells        int // lines の表示幅の合計（MaxCells に達したら以降は出力しない）
 	links        []Link
-	urlBytes     int   // links に保持している URL の総バイト数
-	resolveBytes int   // 相対リンクの解決に使った base と href のバイト数の累計
-	anchorSeq    int   // 次のアンカー候補（href のある <a>）に振る文書順の通し番号（0始まり）
+	urlBytes     int // links に保持している URL の総バイト数
+	resolveBytes int // 相対リンクの解決に使った base と href のバイト数の累計
+	anchorSeq    int // 次のアンカー候補（href のある <a>）に振る文書順の通し番号（0始まり）
+	labelCounts  []int
+	labelEnds    []int
 	linkSeqs     []int // links[i] のアンカー候補の通し番号
 
 	runs    []cell // 組み立て中の段落
@@ -131,6 +135,7 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 	disabled := map[int]bool{}
 	var rd *renderer
 	var lines []Line
+	consistent := false
 	for pass := 0; pass < maxRenderPasses; pass++ {
 		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, disabled: disabled}
 		rd.walkChildren(root)
@@ -138,11 +143,18 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 		lines = trimLines(rd.lines)
 		missing := rd.hiddenLinks(lines)
 		if len(missing) == 0 {
+			consistent = true
 			break
 		}
 		for _, seq := range missing {
 			disabled[seq] = true
 		}
+	}
+	if !consistent {
+		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, disabled: disabled, disableAll: true}
+		rd.walkChildren(root)
+		rd.flush()
+		lines = trimLines(rd.lines)
 	}
 	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links}, nil
 }
@@ -164,44 +176,13 @@ func trimLines(lines []Line) []Line {
 // hiddenLinks は、登録したリンクのうち、そのリンクの範囲（LinkSpan）内に番号ラベルが
 // 完全な形で表示されていないもののアンカー候補の通し番号を返す。
 func (rd *renderer) hiddenLinks(lines []Line) []int {
-	shown := make([]bool, len(rd.links))
-	for _, l := range lines {
-		for _, s := range l.Links {
-			i := s.Index - 1
-			if i < 0 || i >= len(shown) || shown[i] {
-				continue
-			}
-			if strings.Contains(spanText(l.Text, s.Start, s.End), fmt.Sprintf("[%02d]", s.Index)) {
-				shown[i] = true
-			}
-		}
-	}
 	var missing []int
-	for i, ok := range shown {
-		if !ok {
+	for i := range rd.links {
+		if rd.labelCounts[i] != len(fmt.Sprintf("[%02d]", i+1)) || (rd.width > 0 && rd.labelEnds[i] > rd.width) {
 			missing = append(missing, rd.linkSeqs[i])
 		}
 	}
 	return missing
-}
-
-// spanText は text のうち表示桁 [start, end) にある部分を返す。
-func spanText(text string, start, end int) string {
-	col, from, to := 0, -1, len(text)
-	for i, r := range text {
-		if col >= end {
-			to = i
-			break
-		}
-		if from < 0 && col >= start {
-			from = i
-		}
-		col += RuneWidth(r)
-	}
-	if from < 0 {
-		return ""
-	}
-	return text[from:to]
 }
 
 func extractTitle(doc *html.Node) string {
@@ -518,7 +499,7 @@ func (rd *renderer) anchor(n *html.Node) {
 	// 描き直しても同じアンカーに同じ番号が振られるよう、href のある <a> には文書順の通し番号を振る
 	seq := rd.anchorSeq
 	rd.anchorSeq++
-	if rd.disabled[seq] || rd.linkCur != 0 || len(rd.links) >= maxLinks {
+	if rd.disableAll || rd.disabled[seq] || rd.linkCur != 0 || len(rd.links) >= maxLinks {
 		rd.walkChildren(n)
 		return
 	}
@@ -537,9 +518,11 @@ func (rd *renderer) anchor(n *html.Node) {
 	}
 	rd.links = append(rd.links, Link{Index: idx, URL: target})
 	rd.linkSeqs = append(rd.linkSeqs, seq)
+	rd.labelCounts = append(rd.labelCounts, 0)
+	rd.labelEnds = append(rd.labelEnds, 0)
 	rd.urlBytes += len(target)
 	for _, r := range label {
-		rd.push(cell{r: r, link: idx})
+		rd.push(cell{r: r, link: idx, label: true})
 	}
 	rd.linkCur = idx
 	rd.linkPending = true
@@ -658,7 +641,7 @@ func (rd *renderer) flush() bool {
 	if len(cells) == 0 {
 		return false
 	}
-	lines, used, ok := wrapCells(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines), MaxCells-rd.cells)
+	lines, used, ok := wrapCellsTracked(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines), MaxCells-rd.cells, rd.recordLabel)
 	rd.lines = append(rd.lines, lines...)
 	rd.cells += used
 	if !ok {
@@ -692,7 +675,7 @@ func (rd *renderer) flushPre() {
 			cells = truncateCells(cells, MaxCells-rd.cells)
 			w = cellsWidth(cells)
 		}
-		rd.lines = append(rd.lines, toLine("", cells))
+		rd.lines = append(rd.lines, toLineTracked("", cells, rd.recordLabel))
 		rd.cells += w
 		if full {
 			rd.cells = MaxCells
@@ -797,6 +780,10 @@ func truncateCells(cells []cell, width int) []cell {
 // 行頭文字列を含む表示幅の合計は cellLimit までとし、収まらない行が出たらそこで打ち切る。
 // 作った行と、その表示幅の合計、cellLimit で打ち切らなかったら true を返す。
 func wrapCells(cells []cell, width int, first, rest string, limit, cellLimit int) ([]Line, int, bool) {
+	return wrapCellsTracked(cells, width, first, rest, limit, cellLimit, nil)
+}
+
+func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLimit int, record func(cell, int)) ([]Line, int, bool) {
 	if cellLimit <= 0 {
 		return nil, 0, false
 	}
@@ -879,12 +866,12 @@ func wrapCells(cells []cell, width int, first, rest string, limit, cellLimit int
 			// 収まる分だけ残して打ち切る
 			if room := cellLimit - used - prefixW; room > 0 {
 				row = truncateCells(row, room)
-				lines = append(lines, toLine(prefix, row))
+				lines = append(lines, toLineTracked(prefix, row, record))
 				used += prefixW + cellsWidth(row)
 			}
 			return lines, used, false
 		}
-		lines = append(lines, toLine(prefix, row))
+		lines = append(lines, toLineTracked(prefix, row, record))
 		used += w
 	}
 	return lines, used, true
@@ -892,7 +879,17 @@ func wrapCells(cells []cell, width int, first, rest string, limit, cellLimit int
 
 // toLine は行頭文字列と文字列から Line を作り、リンク範囲を表示桁で記録する。
 // リンク末尾の空白は範囲に含めない。
-func toLine(prefix string, cells []cell) Line {
+func (rd *renderer) recordLabel(c cell, end int) {
+	if c.label {
+		i := c.link - 1
+		rd.labelCounts[i]++
+		if end > rd.labelEnds[i] {
+			rd.labelEnds[i] = end
+		}
+	}
+}
+
+func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {
 	var b strings.Builder
 	b.WriteString(prefix)
 	col := DisplayWidth(prefix)
@@ -900,6 +897,9 @@ func toLine(prefix string, cells []cell) Line {
 	cur := -1
 	for _, c := range cells {
 		w := RuneWidth(c.r)
+		if record != nil {
+			record(c, col+w)
+		}
 		switch {
 		case c.link != 0 && c.r != ' ':
 			if cur < 0 || spans[cur].Index != c.link {

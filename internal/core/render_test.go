@@ -1057,3 +1057,41 @@ func TestRuneWidthMatchesRunewidth(t *testing.T) {
 		}
 	}
 }
+
+func spanText(text string, start, end int) string {
+	col, from, to := 0, -1, len(text)
+	for i, r := range text {
+		if col >= end {
+			to = i
+			break
+		}
+		if from < 0 && col >= start {
+			from = i
+		}
+		col += RuneWidth(r)
+	}
+	if from < 0 {
+		return ""
+	}
+	return text[from:to]
+}
+
+func TestLabelVisibilityRegressions(t *testing.T) {
+	base := mustParseURL(t, "https://example.com/")
+	for _, src := range []string{
+		"<pre>" + strings.Repeat("x", 80) + `<a href="/a">x</a></pre>`,
+		"<pre>" + strings.Repeat("x", maxPreCells-6) + `<a href="/a">[01]</a></pre>`,
+	} {
+		page := renderString(t, src, base, false, 80)
+		if len(page.Links) != 0 {
+			t.Errorf("hidden link retained: %v", page.Links)
+		}
+	}
+}
+
+func TestRenderManyHiddenLinks(t *testing.T) {
+	base := mustParseURL(t, "https://example.com/")
+	src := "<pre>" + strings.Repeat("x", maxPreCells) + strings.Repeat(`<a href="/a">x</a>`, maxLinks*10) + "</pre>"
+	page := renderString(t, src, base, false, 80)
+	checkShownLinks(t, page)
+}
