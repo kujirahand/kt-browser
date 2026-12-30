@@ -72,7 +72,7 @@ func ParseCommand(s string) (Command, error) {
 		}
 		return Command{Kind: CmdFollow, Link: n}, nil
 	}
-	return Command{}, fmt.Errorf("不明なコマンドです: %s", name)
+	return Command{}, fmt.Errorf("不明なコマンドです")
 }
 
 func isDigits(s string) bool {

@@ -659,3 +659,42 @@ func TestSchemeRelativeRedirectDoesNotExposePassword(t *testing.T) {
 		t.Fatalf("password exposed on screen: %q", row.String())
 	}
 }
+
+func TestSchemeRelativeRedirectWithApostropheDoesNotExposePassword(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "//user:sec'ret@"+r.Host+"/next")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+	_, err := NewFetcher().Fetch(server.URL)
+	if err == nil || strings.Contains(err.Error(), "sec'ret") {
+		t.Fatalf("Fetcher error = %v", err)
+	}
+	a, screen := newTestApp(t, 120, 24)
+	if a.load(server.URL) || !a.statusErr || strings.Contains(a.status, "sec'ret") {
+		t.Fatalf("status = %q", a.status)
+	}
+	a.draw()
+	for y := 0; y < 24; y++ {
+		if row := rowText(screen, y, 120); strings.Contains(row, "sec'ret") {
+			t.Fatalf("password exposed on screen: %q", row)
+		}
+	}
+	if got := redactURLPasswords(`error: //user:sec'ret@example.test/next`); strings.Contains(got, "sec'ret") {
+		t.Fatalf("password exposed in embedded URL: %q", got)
+	}
+}
+
+func TestUnknownCommandDoesNotExposePassword(t *testing.T) {
+	a, screen := newTestApp(t, 120, 24)
+	a.execCommand(":https://user:secret@example.test/")
+	if !a.statusErr || strings.Contains(a.status, "secret") {
+		t.Fatalf("status = %q", a.status)
+	}
+	a.draw()
+	for y := 0; y < 24; y++ {
+		if row := rowText(screen, y, 120); strings.Contains(row, "secret") {
+			t.Fatalf("password exposed on screen: %q", row)
+		}
+	}
+}

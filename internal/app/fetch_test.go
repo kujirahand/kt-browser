@@ -869,3 +869,39 @@ func TestFetchMetaRefreshInsideHeadNoscript(t *testing.T) {
 		t.Fatalf("FinalURL = %q", res.FinalURL)
 	}
 }
+
+type responseWithoutRequestTransport struct {
+	request *http.Request
+}
+
+func (tr responseWithoutRequestTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"text/plain"}},
+		Body:       io.NopCloser(strings.NewReader("hello")),
+		Request:    tr.request,
+	}, nil
+}
+
+func TestFetchResponseWithoutRequestURL(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request *http.Request
+	}{
+		{"nil request", nil},
+		{"nil URL", &http.Request{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fetcher := NewFetcher()
+			fetcher.Client = &http.Client{Transport: responseWithoutRequestTransport{request: tc.request}}
+			const target = "https://example.test/page"
+			res, err := fetcher.Fetch(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.FinalURL != target {
+				t.Fatalf("FinalURL = %q, want %q", res.FinalURL, target)
+			}
+		})
+	}
+}

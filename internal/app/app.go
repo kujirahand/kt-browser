@@ -1065,6 +1065,12 @@ func displayURL(raw string) string {
 }
 
 func redactURLPasswords(s string) string {
+	if u, err := url.Parse(s); err == nil && u.Host != "" && u.User != nil {
+		if _, ok := u.User.Password(); ok {
+			u.User = url.UserPassword(u.User.Username(), "****")
+			return u.String()
+		}
+	}
 	var out strings.Builder
 	for {
 		i := strings.Index(s, "//")
@@ -1075,7 +1081,7 @@ func redactURLPasswords(s string) string {
 		i += len("//")
 		out.WriteString(s[:i])
 		s = s[i:]
-		end := strings.IndexAny(s, "/?# \t\r\n\"'<>")
+		end := strings.IndexAny(s, "/?# \t\r\n\"<>\\")
 		if end < 0 {
 			end = len(s)
 		}

@@ -207,8 +207,12 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 
+	finalURL := req.URL.String()
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
 	return &Result{
-		FinalURL:    resp.Request.URL.String(),
+		FinalURL:    finalURL,
 		ContentType: ct,
 		StatusCode:  resp.StatusCode,
 		Body:        body,
