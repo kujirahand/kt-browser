@@ -43,6 +43,9 @@ var (
 // maxInputRunes は URL・コマンド入力欄に入力できる最大文字数。
 const maxInputRunes = 4096
 
+// MaxInputRunes は入力欄と同じ長さ上限で、起動引数の URL にも適用する。
+const MaxInputRunes = maxInputRunes
+
 var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "q"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
@@ -1154,48 +1157,33 @@ func redactLeadingAuthority(s string) string {
 	return s[:i] + authority + redactAuthorities(s[end:])
 }
 
-// credentialDelims は redactAuthorities がパスワードの範囲を探すときの区切り文字で、狭い順に並ぶ。
-// 直前の区切り以降に ":" がなければ、パスワードに引用符などが含まれているとみなして次の段階で探し直す。
-// 空白と "/?#"（オーソリティを終わらせるのでパスワードには含まれない）は最後の段階でも区切りとする。
-var credentialDelims = [...]string{
-	"/?#\"'`<>\\=&;,()",
-	"/?#",
-}
+// credentialDelims は redactAuthorities がユーザー名の手前の区切りとみなす文字（空白のほか）。
+// "/?#" はオーソリティを終わらせるのでパスワードには含まれない。引用符・"=" "&" ";" "," 括弧などは
+// パスワードに含まれうる（"user:a=b:c@example.com"）ので区切りにしない。これらがユーザー名の手前にある場合
+// （"x=\"user:secret@example.com"）も、区切りより前にコロンがなければ最初の ":" は同じ位置になる。
+const credentialDelims = "/?#"
 
-// redactAuthorities は s に含まれる認証情報をすべて伏せる。各 "@" について、直前の区切り以降で最初に現れる
-// ":" の次から "@" の手前までを "****" に置き換える。連続スラッシュや引用符などの区切り方に左右されない。
+// redactAuthorities は s に含まれる認証情報をすべて伏せる。各 "@" について、直前の区切り（空白・"/?#"）以降で
+// 最初に現れる ":" の次から "@" の手前までを "****" に置き換える。パスワード内の引用符・"=" や2つ目の ":" に
+// 左右されない。スキームの "://" のコロンは直後の "/" で区切られるので伏字の起点にならない。
 func redactAuthorities(s string) string {
-	var start, colon [len(credentialDelims)]int
-	for k := range colon {
-		colon[k] = -1
-	}
+	start, colon := 0, -1
 	diff := make([]int, len(s)+1) // 伏せる範囲を差分で記録し、"@" が多くても線形時間で済ませる
 	hidden := false
 	for i, r := range s {
-		switch r {
-		case ':':
-			for k := range colon {
-				if colon[k] < start[k] {
-					colon[k] = i
-				}
+		switch {
+		case r == ':':
+			if colon < start {
+				colon = i
 			}
-		case '@':
-			for k := range colon {
-				if colon[k] >= start[k] {
-					if colon[k]+1 < i {
-						diff[colon[k]+1]++
-						diff[i]--
-						hidden = true
-					}
-					break
-				}
+		case r == '@':
+			if colon >= start && colon+1 < i {
+				diff[colon+1]++
+				diff[i]--
+				hidden = true
 			}
-		default:
-			for k, delims := range credentialDelims {
-				if unicode.IsSpace(r) || strings.ContainsRune(delims, r) {
-					start[k] = i + utf8.RuneLen(r)
-				}
-			}
+		case unicode.IsSpace(r) || strings.ContainsRune(credentialDelims, r):
+			start = i + utf8.RuneLen(r)
 		}
 	}
 	if !hidden {

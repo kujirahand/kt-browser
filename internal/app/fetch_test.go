@@ -1021,6 +1021,24 @@ func TestInvalidNavigationTargets(t *testing.T) {
 	}
 }
 
+// TestParseURLOr はレビュー46回目の指摘の回帰テスト。解析に失敗した URL では nil でなく fallback を返す。
+func TestParseURLOr(t *testing.T) {
+	fallback, err := url.Parse("https://example.com/dir/page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parseURLOr("https://example.com/%zz", fallback); got != fallback {
+		t.Fatalf("parseURLOr(invalid) = %v, want fallback", got)
+	}
+	if got := parseURLOr("https://example.com/assets/", fallback); got == nil || got.String() != "https://example.com/assets/" {
+		t.Fatalf("parseURLOr(valid) = %v", got)
+	}
+	res := &Result{FinalURL: "https://example.com/dir/page", ContentType: "text/html", Body: []byte(`<base href="/assets/"><meta http-equiv="refresh" content="0;url=next">`)}
+	if target, ok := refreshTargetParsed(res); !ok || target != "https://example.com/assets/next" {
+		t.Fatalf("refreshTargetParsed = %q, %v", target, ok)
+	}
+}
+
 func TestLateBaseAfterMillionNodes(t *testing.T) {
 	body := `<a href="next">next</a><meta http-equiv="refresh" content="0;url=next">` + strings.Repeat("<br>", (1<<20)+1) + `<base href="/assets/">`
 	if len(body) > DefaultMaxBodySize {

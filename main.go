@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"unicode/utf8"
 
 	"github.com/kujirahand/kt-browser/internal/app"
 	"github.com/kujirahand/kt-browser/internal/core"
@@ -43,6 +44,10 @@ func run(args []string) int {
 
 	opts := app.Options{NoImages: *noImages}
 	if fs.NArg() == 1 {
+		if utf8.RuneCountInString(fs.Arg(0)) > app.MaxInputRunes {
+			fmt.Fprintf(os.Stderr, "ktb: URL は %d 文字までです\n", app.MaxInputRunes)
+			return 2
+		}
 		var err error
 		opts.StartURL, err = core.NormalizeInput(fs.Arg(0), nil)
 		if err != nil {

@@ -386,6 +386,83 @@ func TestNormalizeInputCredentialRegionsReview45(t *testing.T) {
 	}
 }
 
+// TestNormalizeInputCredentialRegionsReview46 はレビュー46回目の指摘の回帰テスト。
+func TestNormalizeInputCredentialRegionsReview46(t *testing.T) {
+	base, err := url.Parse("https://example.com/dir/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		input string
+		base  *url.URL
+	}{
+		// 1. スラッシュやメンション語の中のコロンは、後ろのメールアドレスの免除判定を壊さない
+		{"/user: contact secret@example.com", nil},
+		{"Note: /user: secret@example.com", nil},
+		{"@user: contact secret@example.com", nil},
+		{"foo/user: to secret@example.com", nil},
+		// 2. スラッシュ入りのパスワード
+		{"open https://user:my.sec/ret@example.com", nil},
+		{"user:sec/ret @example.com", nil},
+		{"open user:sec/ret@intranet", nil},
+		{"open https://user://secret@example.com", nil},
+		{"/user:sec/ret@intranet", base},
+		// 3. ポート番号らしいコロンの免除の取り消し
+		{"first.last:123456 @intranet", nil},
+		{"alice@corp.com:8080/secret@b.example", nil},
+		{"open first.last:123456/secret@example.com", nil},
+		// 4. クエリ部のコロン
+		{"open https://a.example/go?next=//user:secret@b.example/", nil},
+		{"open https://a.example/go?cred=user:secret@b.example", nil},
+		{"open https://a.example/user:my secret@b.example", nil},
+		{"/go?next=https://user:secret@b.example/", base},
+		// 5. 時刻の直後の "?" "!" は時刻の境界にしない
+		{"10:30?secret@example.com", nil},
+		{"10:30!my secret@example.com", nil},
+	} {
+		if got, err := NormalizeInput(tt.input, tt.base); err == nil || got != "" {
+			t.Errorf("NormalizeInput(%q, base=%v) = %q, %v; want error and empty URL", tt.input, tt.base != nil, got, err)
+		}
+	}
+	// 全角文字は UTF-8 のバイト列で書く（"\xe3\x81\x8b\xe3\x82\x89" は「から」、
+	// "\xe5\xae\x9b\xe5\x85\x88" は「宛先」、"\xe4\xbc\x9a\xe8\xad\xb0\xe5\xae\xa4" は「会議室」）。
+	for _, input := range []string{
+		// 1. ラベルの後の連絡語とメールアドレス
+		"Note: contact alice@example.com",
+		// 2. ホストらしい語に続くパス
+		"see example.com:8080/users/bob@example.com",
+		// 3. ドットのないメンション
+		"connect to localhost:8080 @team",
+		"see example.com:8080/api @team",
+		// 6. 単独の時刻
+		"10:00",
+		"09:00",
+		"10:30:00",
+		"10:30:05",
+		"10:30am",
+		"14:00-15:00",
+		"10:30\xe3\x81\x8b\xe3\x82\x89",
+		// 7. URL とメールアドレスを含む文章
+		"see https://example.com Note: contact alice@example.com",
+		"https://example.com \xe5\xae\x9b\xe5\x85\x88: alice@example.com",
+		"see https://example.com:443 contact alice@example.com",
+		"localhost:8080 alice@example.com",
+		"connect to [::1]:8080 alice@example.com",
+		// 8. 時刻の境界（"T" "Z" "~" "-"）
+		"2026-12-31T10:30:00Z @team",
+		"10:30~ @\xe4\xbc\x9a\xe8\xad\xb0\xe5\xae\xa4",
+		"10:30- @\xe4\xbc\x9a\xe8\xad\xb0\xe5\xae\xa4",
+		// 境界の確認: 空白が続く "!"、メンション同士、パス内のコロンの後の連絡語とメールアドレス
+		"meet at 10:30! @station",
+		"@alice: ping @bob",
+		"see https://en.wikipedia.org/wiki/Help:Contents contact alice@example.com",
+	} {
+		if got, err := NormalizeInput(input, nil); err != nil || got != SearchURL(input) {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want %q", input, got, err, SearchURL(input))
+		}
+	}
+}
+
 func TestNumericTokenEnd(t *testing.T) {
 	long := "8080" + strings.Repeat(" ", 1<<16) + "x"
 	for _, tt := range []struct {

@@ -903,6 +903,36 @@ func TestRedactCredentialsRegardlessOfDelimiters(t *testing.T) {
 	}
 }
 
+// TestRedactPasswordWithDelimiterAndColon はレビュー46回目の指摘の回帰テスト。パスワードに区切り文字と
+// 2つ目の ":" が両方含まれても、最初の ":" から "@" までをすべて伏せる。
+func TestRedactPasswordWithDelimiterAndColon(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"https://a.example/go?next=https://user:a=b:c@b.example/", "https://a.example/go?next=https://user:****@b.example/"},
+		{`Get "https://user:s1's2:s3@example.test/": dial tcp: no such host`, `Get "https://user:****@example.test/": dial tcp: no such host`},
+		{`Get "https://user:a&b;c,d(e):f@example.test/": failed`, `Get "https://user:****@example.test/": failed`},
+		{`Get "https://user:a"b:c@example.test/": failed`, `Get "https://user:****@example.test/": failed`},
+		{"https://a.example/go?next=user:x=y:z@b.example/", "https://a.example/go?next=user:****@b.example/"},
+		{`see x="user:secret@b.example/"`, `see x="user:****@b.example/"`},
+		// スキームのコロンは伏字の起点にしない
+		{"https://admin@example.test/", "https://admin@example.test/"},
+		{"dial tcp: lookup admin@example.test", "dial tcp: lookup admin@example.test"},
+	} {
+		for name, got := range map[string]string{
+			"displayURL":         displayURL(tc.raw),
+			"redactURLPasswords": redactURLPasswords(tc.raw),
+		} {
+			if got != tc.want {
+				t.Errorf("%s(%q) = %q, want %q", name, tc.raw, got, tc.want)
+			}
+		}
+	}
+	// "@" や ":" が多くても線形時間で終わる
+	long := strings.Repeat("user:a=b:", 1<<15) + strings.Repeat("@", 1<<15)
+	if got := redactAuthorities(long); strings.Contains(got, "a=b") {
+		t.Errorf("redactAuthorities(long) exposed password")
+	}
+}
+
 func TestAnchorNoticeRedactsPassword(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "hello")

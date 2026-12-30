@@ -368,7 +368,7 @@ func refreshTargetParsed(res *Result) (string, bool) {
 	resolveBase := base
 	if !ref.IsAbs() && bytes.Contains(bytes.ToLower(res.Body), []byte("<base")) {
 		if documentURL, ok := core.DocumentBase(res.Body, res.FinalURL); ok {
-			resolveBase, _ = url.Parse(documentURL)
+			resolveBase = parseURLOr(documentURL, base)
 		}
 	}
 	next := resolveBase.ResolveReference(ref)
@@ -390,6 +390,14 @@ func refreshTargetParsed(res *Result) (string, bool) {
 		return "", false
 	}
 	return next.String(), true
+}
+
+// parseURLOr は raw を解析した URL を返す。解析に失敗したら（nil を使わないよう）fallback を返す。
+func parseURLOr(raw string, fallback *url.URL) *url.URL {
+	if u, err := url.Parse(raw); err == nil {
+		return u
+	}
+	return fallback
 }
 
 // normalizeRefreshHost は比較用 URL のホスト名と既定ポートを正規化する。
