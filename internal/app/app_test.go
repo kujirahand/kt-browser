@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -742,7 +743,7 @@ func TestUnknownCommandDoesNotExposePassword(t *testing.T) {
 }
 
 func TestRelativeQueryWithSpaces(t *testing.T) {
-	queries := make(chan string, 2)
+	queries := make(chan string, 3)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		queries <- r.URL.Query().Get("q")
 		w.Header().Set("Content-Type", "text/html")
@@ -752,7 +753,11 @@ func TestRelativeQueryWithSpaces(t *testing.T) {
 
 	a, _ := newTestApp(t, 80, 24)
 	a.open(srv.URL + "/page")
-	<-queries
+	select {
+	case <-queries:
+	case <-time.After(time.Second):
+		t.Fatalf("request not received: %s", a.status)
+	}
 	a.enterURLMode()
 	a.input = []rune("?q=hello world")
 	a.submitInput()
@@ -761,7 +766,18 @@ func TestRelativeQueryWithSpaces(t *testing.T) {
 		if got != "hello world" {
 			t.Fatalf("q = %q, want hello world", got)
 		}
-	default:
+	case <-time.After(time.Second):
+		t.Fatalf("request not received: %s", a.status)
+	}
+	a.enterURLMode()
+	a.input = []rune("?q=foo:bar@example.com")
+	a.submitInput()
+	select {
+	case got := <-queries:
+		if got != "foo:bar@example.com" {
+			t.Fatalf("q = %q, want foo:bar@example.com", got)
+		}
+	case <-time.After(time.Second):
 		t.Fatalf("request not received: %s", a.status)
 	}
 }

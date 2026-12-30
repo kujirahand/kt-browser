@@ -48,13 +48,14 @@ func TestNormalizeInput(t *testing.T) {
 		{"末尾ドットは検索", "foo.", nil, SearchURLPrefix + "foo."},
 		{"記号はエスケープ", "c++", nil, SearchURLPrefix + "c%2B%2B"},
 		{"日本語は検索", "日本語", nil, SearchURLPrefix + "%E6%97%A5%E6%9C%AC%E8%AA%9E"},
-		{"IPv6 のポート範囲外は検索", "[::1]:70000", nil, SearchURLPrefix + "%5B%3A%3A1%5D%3A70000"},
 		{"末尾ドット付きホスト", "example.com./path", nil, "https://example.com./path"},
 		{"末尾ドット付きホストのみ", "Example.COM.", nil, "https://example.com."},
 		{"末尾ドット2つは検索", "example.com..", nil, SearchURLPrefix + "example.com.."},
 		{"絶対パス", "/about", base, "https://example.com/about"},
 		{"親ディレクトリ", "../up.html", base, "https://example.com/up.html"},
 		{"カレントディレクトリ", "./next.html", base, "https://example.com/dir/next.html"},
+		{"コロンと @ を含むクエリ", "?q=foo:bar@example.com", base, "https://example.com/dir/page.html?q=foo:bar@example.com"},
+		{"任意ホストのポート", "server:8080/x", nil, "https://server:8080/x"},
 		{"@ を含むクエリ", "?q=a@b", base, "https://example.com/dir/page.html?q=a@b"},
 		{"@ を含むフラグメント", "#a@b", base, "https://example.com/dir/page.html#a@b"},
 		{"URL を含むクエリ", "?next=https://example.org/", base, "https://example.com/dir/page.html?next=https://example.org/"},
@@ -98,7 +99,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidExplicitURL(t *testing.T) {
-	for _, input := range []string{"mailto:alice@example.com", "MAILTO:alice@example.com", "ftp://example.com", "custom:value", "http:example.com", "user:my/secret@example.com", "example.com:70000/x", "a:b", "http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/", "user:my secret@example.com", "//user:my secret@example.com"} {
+	for _, input := range []string{"[::1]:70000", "127.0.0.1:70000/x", "tel:123", "http:80", "custom://alice@example.com", "user:my@secret/part@example.com", "mailto:alice@example.com", "MAILTO:alice@example.com", "ftp://example.com", "custom:value", "http:example.com", "user:my/secret@example.com", "example.com:70000/x", "a:b", "http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/", "user:my secret@example.com", "//user:my secret@example.com"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {

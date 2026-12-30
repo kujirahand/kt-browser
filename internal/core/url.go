@@ -30,67 +30,91 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	i := strings.IndexByte(s, ':')
-	hostPort := false
-	if i >= 0 {
-		port := s[i+1:]
-		if end := strings.IndexAny(port, "/?#"); end >= 0 {
-			port = port[:end]
+	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
+	parseURL := func(raw string) (string, error) {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) {
+			return invalid()
 		}
-		hostPort = port != "" && strings.Trim(port, "0123456789") == ""
+		return normalizeURL(u), nil
 	}
-	if i >= 0 && !hostPort && schemePrefix.MatchString(s[:i]) {
-		scheme := strings.ToLower(s[:i])
-		if IsNavigableScheme(scheme) {
-			if !strings.HasPrefix(s[i+1:], "//") {
-				return "", errors.New("無効なURLです")
-			}
-		} else if knownUnsupportedScheme(scheme) || !strings.Contains(s, "@") {
-			return "", errors.New("対応していないスキームです")
-		}
-	}
-	var raw string
-	switch {
-	case explicitScheme.MatchString(s):
-		raw = s
-	case strings.HasPrefix(s, "//"):
+	if strings.HasPrefix(s, "//") {
 		scheme := "https"
 		if base != nil && base.Scheme != "" {
 			scheme = base.Scheme
 		}
-		raw = scheme + ":" + s
-	case looksLikeUserinfo(s):
-		raw = "https://" + s
-	case hostPort && looksLikeHost(s[:i]):
-		raw = "https://" + s
+		return parseURL(scheme + ":" + s)
 	}
-	if raw != "" {
-		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) {
-			return "", errors.New("無効なURLです")
+	if isRelativeRef(s) {
+		if base != nil {
+			if ref, err := url.Parse(s); err == nil {
+				return normalizeURL(base.ResolveReference(ref)), nil
+			}
+		}
+		return SearchURL(s), nil
+	}
+	if explicitScheme.MatchString(s) {
+		i := strings.IndexByte(s, ':')
+		if !IsNavigableScheme(s[:i]) {
+			return "", errors.New("対応していないスキームです")
+		}
+		return parseURL(s)
+	}
+	i := strings.IndexByte(s, ':')
+	unknownScheme := false
+	if i >= 0 && !strings.Contains(s[:i], ".") && schemePrefix.MatchString(s[:i]) {
+		scheme := strings.ToLower(s[:i])
+		if knownUnsupportedScheme(scheme) {
+			return "", errors.New("対応していないスキームです")
+		}
+		if IsNavigableScheme(scheme) {
+			return invalid()
+		}
+		port := s[i+1:]
+		if end := strings.IndexAny(port, "/?#"); end >= 0 {
+			port = port[:end]
+		}
+		unknownScheme = port == "" || strings.Trim(port, "0123456789") != ""
+	}
+	if candidate, ok := userinfoHost(s); ok {
+		u, err := url.Parse("https://" + s)
+		if err != nil || u.Host == "" || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) || !strings.EqualFold(u.Hostname(), candidate) {
+			return invalid()
 		}
 		return normalizeURL(u), nil
-	}
-	if base != nil && strings.ContainsAny(s[:1], "/?#") {
-		if ref, err := url.Parse(s); err == nil {
-			return normalizeURL(base.ResolveReference(ref)), nil
-		}
 	}
 	if strings.ContainsFunc(s, unicode.IsSpace) {
 		return SearchURL(s), nil
 	}
-	if base != nil && isRelativeRef(s) {
-		if ref, err := url.Parse(s); err == nil {
-			return normalizeURL(base.ResolveReference(ref)), nil
-		}
+	if unknownScheme {
+		return "", errors.New("対応していないスキームです")
 	}
-	if strings.Contains(hostAuthority(s), "@") {
+	authority := hostAuthority(s)
+	if strings.Contains(authority, "@") {
 		return SearchURL(s), nil
 	}
-	if looksLikeHost(hostPart(s)) {
-		if u, err := url.Parse("https://" + s); err == nil && u.Host != "" {
-			return normalizeURL(u), nil
+	host := authority
+	port := ""
+	hasPort := false
+	if strings.HasPrefix(host, "[") {
+		if end := strings.IndexByte(host, ']'); end >= 0 && len(host) > end+1 {
+			hasPort = true
+			port = strings.TrimPrefix(host[end+1:], ":")
+			if host[end+1] != ':' {
+				return invalid()
+			}
+			host = host[:end+1]
 		}
+	} else if pos := strings.LastIndexByte(host, ':'); pos >= 0 {
+		hasPort = true
+		port = host[pos+1:]
+		host = host[:pos]
+	}
+	if hasPort && (port == "" || !validPort(port)) {
+		return invalid()
+	}
+	if looksLikeHost(authority) || (hasPort && host != "") {
+		return parseURL("https://" + s)
 	}
 	return SearchURL(s), nil
 }
@@ -115,16 +139,27 @@ func knownUnsupportedScheme(s string) bool {
 	return false
 }
 
-func looksLikeUserinfo(s string) bool {
-	at := strings.IndexByte(s, '@')
+func userinfoHost(s string) (string, bool) {
+	at := strings.LastIndexByte(s, '@')
 	if at < 0 || !strings.Contains(s[:at], ":") {
-		return false
+		return "", false
 	}
 	host := s[at+1:]
 	if i := strings.IndexFunc(host, func(r rune) bool { return r == '/' || r == '?' || r == '#' || unicode.IsSpace(r) }); i >= 0 {
 		host = host[:i]
 	}
-	return strings.ContainsAny(host, ".:") || strings.EqualFold(host, "localhost")
+	if !strings.ContainsAny(host, ".:") && !strings.EqualFold(host, "localhost") && net.ParseIP(host) == nil {
+		return "", false
+	}
+	if strings.HasPrefix(host, "[") {
+		if end := strings.IndexByte(host, ']'); end >= 0 {
+			return host[1:end], true
+		}
+	}
+	if i := strings.LastIndexByte(host, ':'); i >= 0 {
+		host = host[:i]
+	}
+	return host, true
 }
 
 func isRelativeRef(s string) bool {
