@@ -379,7 +379,12 @@ func refreshTargetParsed(res *Result) (string, bool) {
 
 // normalizeRefreshHost は比較用 URL のホスト名と既定ポートを正規化する。
 func normalizeRefreshHost(u *url.URL) {
-	host, port := strings.ToLower(u.Hostname()), u.Port()
+	host, port := u.Hostname(), u.Port()
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = strings.ToLower(host[:i]) + host[i:]
+	} else {
+		host = strings.ToLower(host)
+	}
 	portNumber, err := strconv.ParseUint(port, 10, 16)
 	if err == nil && ((u.Scheme == "http" && portNumber == 80) || (u.Scheme == "https" && portNumber == 443)) {
 		port = ""

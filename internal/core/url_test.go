@@ -30,6 +30,8 @@ func TestNormalizeInput(t *testing.T) {
 		{"スキーム省略パス付き", "example.com/a/b?x=1", nil, "https://example.com/a/b?x=1"},
 		{"https 前後空白と大文字ホスト", "  https://Example.COM/path?q=1  ", nil, "https://example.com/path?q=1"},
 		{"http はそのまま", "http://example.com", nil, "http://example.com"},
+		{"エスケープされたパス", "https://example.com/My%20File", nil, "https://example.com/My%20File"},
+		{"エスケープされたフラグメント", "https://example.com/#part%201", nil, "https://example.com/#part%201"},
 		{"localhost とポート", "localhost:8080/x", nil, "https://localhost:8080/x"},
 		{"ポート上限", "example.com:65535/x", nil, "https://example.com:65535/x"},
 		{"ポートとクエリ", "localhost:8080?q=1", nil, "https://localhost:8080?q=1"},
@@ -104,6 +106,13 @@ func TestIsNavigableScheme(t *testing.T) {
 		if got := IsNavigableScheme(tt.scheme); got != tt.want {
 			t.Errorf("IsNavigableScheme(%q) = %v, want %v", tt.scheme, got, tt.want)
 		}
+	}
+}
+
+func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
+	got, err := NormalizeInput("first.last:my secret/part @example.com", nil)
+	if err == nil || got != "" {
+		t.Fatalf("got %q, %v; want error and empty URL", got, err)
 	}
 }
 

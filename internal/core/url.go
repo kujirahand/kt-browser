@@ -149,10 +149,6 @@ func ValidateURL(u *url.URL) error {
 	if u == nil || !IsNavigableScheme(u.Scheme) || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || !validPort(u.Port()) || strings.ContainsFunc(u.String(), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return errors.New("無効なURLです")
 	}
-	// String はパスなどの空白や制御文字をエスケープするため、デコード済みの値も調べる。
-	if strings.ContainsFunc(u.Host+u.Path+u.RawQuery+u.Fragment, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return errors.New("無効なURLです")
-	}
 	return nil
 }
 
@@ -183,12 +179,10 @@ func looksLikeCredentials(s string) bool {
 			continue
 		}
 		prev := []rune(s[:i])
-		if unicode.IsSpace(prev[len(prev)-1]) {
-			continue
-		}
 		before := s[:i]
 		colon := strings.IndexByte(before, ':')
-		if colon > 0 && !strings.ContainsAny(before[:colon], "/") && !strings.ContainsFunc(before[:colon], unicode.IsSpace) {
+		if colon > 0 && !strings.ContainsAny(before[:colon], "/") && !strings.ContainsFunc(before[:colon], unicode.IsSpace) &&
+			(!unicode.IsSpace(prev[len(prev)-1]) || strings.Contains(before[colon+1:], "/")) {
 			return true
 		}
 	}

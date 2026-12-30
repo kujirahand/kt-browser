@@ -99,6 +99,43 @@ func TestFetchHTTPRedirect(t *testing.T) {
 	}
 }
 
+func TestFetchHTTPRedirectEscapedSpace(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(w, r, "/My%20File", http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, "reached")
+	}))
+	defer srv.Close()
+
+	res, err := NewFetcher().Fetch(srv.URL + "/old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.FinalURL != srv.URL+"/My%20File" || string(res.Body) != "reached" {
+		t.Fatalf("redirect result: URL = %q, body = %q", res.FinalURL, res.Body)
+	}
+}
+
+func TestRefreshTargetPreservesIPv6ZoneCase(t *testing.T) {
+	for _, tc := range []struct {
+		name, target string
+		wantOK       bool
+	}{
+		{"異なるゾーン", "http://[fe80::1%25eth0]/", true},
+		{"同じゾーン", "http://[fe80::1%25Eth0]/", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := &Result{FinalURL: "http://[fe80::1%25Eth0]/", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=` + tc.target + `">`)}
+			got, ok, err := NewFetcher().refreshTarget(context.Background(), res)
+			if err != nil || ok != tc.wantOK || (ok && got != tc.target) || (!ok && got != "") {
+				t.Fatalf("refreshTarget = %q, %v, %v; want target %q, followed %v", got, ok, err, tc.target, tc.wantOK)
+			}
+		})
+	}
+}
+
 func TestFetchFollowsMetaRefresh(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/a", func(w http.ResponseWriter, r *http.Request) {

@@ -223,6 +223,13 @@ func TestRenderLinks(t *testing.T) {
 		wantLinks []Link
 	}{
 		{
+			name:      "エスケープされた空白を含むリンク",
+			src:       `<a href="https://example.com/My%20File">File</a>`,
+			width:     80,
+			wantLines: []Line{{Text: "[01]File", Links: []LinkSpan{{Start: 0, End: 8, Index: 1}}}},
+			wantLinks: []Link{{Index: 1, URL: "https://example.com/My%20File", Text: "File"}},
+		},
+		{
 			name:  "相対リンクの解決と番号",
 			src:   `<p>Go <a href="/a">Alpha</a> and <a href="b.html"> Beta</a>.</p>`,
 			width: 80,
