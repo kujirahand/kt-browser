@@ -61,6 +61,7 @@ func TestNormalizeInput(t *testing.T) {
 		{"パス中の @", "user:my@secret/part@example.com", nil, "https://user:my@secret/part@example.com"},
 		{"スキーム名に見えるユーザー名", "mailto:alice@example.com", nil, "https://mailto:alice@example.com"},
 		{"パスワード付き URL", "user:pass@example.com", nil, "https://user:pass@example.com"},
+		{"空のユーザー名", ":secret@example.com", nil, "https://:secret@example.com"},
 		{"空白とドメイン風の語", "golang tutorial.com", nil, SearchURLPrefix + "golang+tutorial.com"},
 		{"数値は検索", "3.14", nil, SearchURLPrefix + "3.14"},
 		{"末尾ドットは検索", "foo.", nil, SearchURLPrefix + "foo."},
@@ -117,7 +118,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
-	for _, input := range []string{"123:4 my secret @intranet", "user: my secret@example.com", "123:my secret @intranet", "123:4my secret @intranet", "user: my secret@intranet", "user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
+	for _, input := range []string{":my secret@example.com", "user: contact secret@example.com", "123:4 my secret @intranet", "user: my secret@example.com", "123:my secret @intranet", "123:4my secret @intranet", "user: my secret@intranet", "user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {

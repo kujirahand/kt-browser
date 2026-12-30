@@ -191,6 +191,9 @@ func looksLikeCredentials(s string) bool {
 	if strings.ContainsFunc(s, unicode.IsSpace) {
 		start := 0
 		previous := ""
+		attachedColon := false
+		colonBeforeEmail := false
+		colonHasUpperLabel := false
 		for start < len(s) {
 			end := start
 			for end < len(s) {
@@ -201,8 +204,31 @@ func looksLikeCredentials(s string) bool {
 				end += size
 			}
 			token := s[start:end]
-			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && isContactWord(previous) && !hasAttachedColon(s[:start]) {
+			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && isContactWord(previous) && !attachedColon && (!colonBeforeEmail || colonHasUpperLabel) {
 				emailAt[start+at] = true
+			}
+			hasSlashOrAt := false
+			for i, r := range token {
+				if r == '/' || r == '@' {
+					hasSlashOrAt = true
+				}
+				if r != ':' {
+					continue
+				}
+				if start+i+1 < len(s) {
+					next, _ := utf8.DecodeRuneInString(s[start+i+1:])
+					if !unicode.IsSpace(next) {
+						attachedColon = true
+					}
+				}
+				if !hasSlashOrAt {
+					first, _ := utf8.DecodeRuneInString(token)
+					if !colonBeforeEmail {
+						colonHasUpperLabel = true
+					}
+					colonBeforeEmail = true
+					colonHasUpperLabel = colonHasUpperLabel && i > 0 && unicode.IsUpper(first)
+				}
 			}
 			if token != "" {
 				previous = token
@@ -256,7 +282,7 @@ func looksLikeCredentials(s string) bool {
 	hasSlashAt, allDigits, hasDot := false, true, false
 	slashAfterColon := false
 	for i, r := range s {
-		candidate := r == ':' && i > tokenStart && !hasSlashAt && !(allDigits && numericTokenEnd(s[i+1:nextAt[i]]))
+		candidate := r == ':' && !hasSlashAt && !(i > tokenStart && allDigits && numericTokenEnd(s[i+1:nextAt[i]]))
 
 		if i == colon {
 			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:nextAt[i]])
@@ -309,18 +335,6 @@ func isContactWord(token string) bool {
 	switch token {
 	case "contact", "email", "e-mail", "mail", "to", "cc", "bcc", "from", "send", "sent", "write", "wrote", "address", "宛先", "メール", "連絡先":
 		return true
-	}
-	return false
-}
-
-func hasAttachedColon(s string) bool {
-	for i, r := range s {
-		if r == ':' && i+1 < len(s) {
-			next, _ := utf8.DecodeRuneInString(s[i+1:])
-			if !unicode.IsSpace(next) {
-				return true
-			}
-		}
 	}
 	return false
 }
