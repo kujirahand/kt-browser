@@ -41,15 +41,12 @@ func TestNormalizeInput(t *testing.T) {
 		{"記号はエスケープ", "c++", nil, SearchURLPrefix + "c%2B%2B"},
 		{"日本語は検索", "日本語", nil, SearchURLPrefix + "%E6%97%A5%E6%9C%AC%E8%AA%9E"},
 		{"不正なポートは検索", "a:b", nil, SearchURLPrefix + "a%3Ab"},
-		{"ホストなし http は検索", "http://", nil, SearchURLPrefix + "http%3A%2F%2F"},
 		{"ポート上限", "example.com:65535/x", nil, "https://example.com:65535/x"},
 		{"ポート下限", "localhost:1", nil, "https://localhost:1"},
 		{"ポート0は検索", "example.com:0", nil, SearchURLPrefix + "example.com%3A0"},
 		{"ポート範囲外は検索", "localhost:65536", nil, SearchURLPrefix + "localhost%3A65536"},
 		{"桁あふれのポートは検索", "example.com:99999999999999999999", nil, SearchURLPrefix + "example.com%3A99999999999999999999"},
 		{"IPv6 のポート範囲外は検索", "[::1]:70000", nil, SearchURLPrefix + "%5B%3A%3A1%5D%3A70000"},
-		{"スキーム付きでポート範囲外は検索", "http://example.com:70000/", nil, SearchURLPrefix + "http%3A%2F%2Fexample.com%3A70000%2F"},
-		{"プロトコル相対でポート範囲外は検索", "//example.com:0/", nil, SearchURLPrefix + "%2F%2Fexample.com%3A0%2F"},
 		{"末尾ドット付きホスト", "example.com./path", nil, "https://example.com./path"},
 		{"末尾ドット付きホストのみ", "Example.COM.", nil, "https://example.com."},
 		{"末尾ドット付きホストとポート", "example.com.:8080", nil, "https://example.com.:8080"},
@@ -65,7 +62,7 @@ func TestNormalizeInput(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := NormalizeInput(tt.input, tt.base); got != tt.want {
+			if got, err := NormalizeInput(tt.input, tt.base); err != nil || got != tt.want {
 				t.Errorf("NormalizeInput(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
@@ -91,5 +88,16 @@ func TestIsNavigableScheme(t *testing.T) {
 		if got := IsNavigableScheme(tt.scheme); got != tt.want {
 			t.Errorf("IsNavigableScheme(%q) = %v, want %v", tt.scheme, got, tt.want)
 		}
+	}
+}
+
+func TestNormalizeInputInvalidExplicitURL(t *testing.T) {
+	for _, input := range []string{"http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/"} {
+		t.Run(input, func(t *testing.T) {
+			got, err := NormalizeInput(input, nil)
+			if err == nil || got != "" {
+				t.Fatalf("got %q, %v; want error and empty URL", got, err)
+			}
+		})
 	}
 }

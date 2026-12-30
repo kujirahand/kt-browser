@@ -187,7 +187,7 @@ func TestFetchMetaRefreshNotFollowed(t *testing.T) {
 
 func TestRefreshTargetSamePageWithCurrentFragment(t *testing.T) {
 	res := &Result{FinalURL: "https://example.com/self#top", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=/self">`)}
-	if target, ok := refreshTarget(res); ok {
+	if target, ok, _ := refreshTarget(context.Background(), res); ok {
 		t.Errorf("refreshTarget = %q, want suppressed", target)
 	}
 }
@@ -199,6 +199,7 @@ func TestFindMetaRefresh(t *testing.T) {
 		want   string
 		wantOK bool
 	}{
+		{"SVG の自己終了 template の後", `<svg><template/></svg><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
 		{"通常", `<meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
 		{"template内は無視", `<template><meta http-equiv="refresh" content="0;url=/t"></template>`, "", false},
 		{"template の後は有効", `<template><meta http-equiv="refresh" content="0;url=/t"></template><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
@@ -686,7 +687,7 @@ func TestFetchMetaRefreshEmptyPathSamePage(t *testing.T) {
 		t.Fatalf("requests=%d final URL=%q", count.Load(), res.FinalURL)
 	}
 	example := &Result{FinalURL: "https://example.com", ContentType: "text/html", Body: res.Body}
-	if target, ok := refreshTarget(example); ok {
+	if target, ok, _ := refreshTarget(context.Background(), example); ok {
 		t.Fatalf("unexpected refresh: %q", target)
 	}
 }
@@ -695,7 +696,7 @@ func TestRefreshTargetNormalizesHost(t *testing.T) {
 	for _, target := range []string{"https://EXAMPLE.COM:443/#top", "https://EXAMPLE.COM/#top"} {
 		t.Run(target, func(t *testing.T) {
 			res := &Result{FinalURL: "https://example.com/", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=` + target + `">`)}
-			if got, ok := refreshTarget(res); ok {
+			if got, ok, _ := refreshTarget(context.Background(), res); ok {
 				t.Errorf("refreshTarget = %q, want suppressed", got)
 			}
 		})
@@ -709,7 +710,7 @@ func TestRefreshTargetNormalizesZeroPaddedDefaultPorts(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			res := &Result{FinalURL: tc.base, ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=` + tc.target + `">`)}
-			if got, ok := refreshTarget(res); ok {
+			if got, ok, _ := refreshTarget(context.Background(), res); ok {
 				t.Errorf("refreshTarget = %q, want suppressed", got)
 			}
 		})
@@ -783,5 +784,18 @@ func TestFetchMetaRefreshDocumentBase(t *testing.T) {
 				t.Fatalf("FinalURL = %q, paths = %v", res.FinalURL, got)
 			}
 		})
+	}
+}
+
+func TestRefreshTargetContextAndAbsolute(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res := &Result{FinalURL: "https://example.com/", ContentType: "text/html", Body: []byte(`<base href="/other/"><meta http-equiv="refresh" content="0;url=next">`)}
+	if got, ok, err := refreshTarget(ctx, res); got != "" || ok || !errors.Is(err, context.Canceled) {
+		t.Fatalf("relative: %q %v %v", got, ok, err)
+	}
+	res.Body = []byte(`<base href="/other/"><meta http-equiv="refresh" content="0;url=https://other.example/next">`)
+	if got, ok, err := refreshTarget(ctx, res); got != "https://other.example/next" || !ok || err != nil {
+		t.Fatalf("absolute: %q %v %v", got, ok, err)
 	}
 }

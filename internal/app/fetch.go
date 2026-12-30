@@ -105,7 +105,10 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		next, ok := refreshTarget(res)
+		next, ok, err := refreshTarget(ctx, res)
+		if err != nil {
+			return nil, err
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -245,35 +248,38 @@ func isSupportedType(ct string) bool {
 
 // refreshTarget は HTML の meta refresh の移動先を返す。
 // 移動先がない・自分自身・http/https 以外の場合は ok が false。
-func refreshTarget(res *Result) (string, bool) {
+func refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
 	if !res.IsHTML() {
-		return "", false
+		return "", false, nil
 	}
 	content, ok := findMetaRefresh(res.Body)
 	if !ok {
-		return "", false
+		return "", false, nil
 	}
 	_, target, ok := core.ParseMetaRefresh(content)
 	if !ok || target == "" {
-		return "", false
+		return "", false, nil
 	}
 	base, err := url.Parse(res.FinalURL)
 	if err != nil {
-		return "", false
+		return "", false, nil
 	}
 	ref, err := url.Parse(target)
 	if err != nil {
-		return "", false
+		return "", false, nil
 	}
 	resolveBase := base
-	if bytes.Contains(bytes.ToLower(res.Body), []byte("<base")) {
+	if !ref.IsAbs() && bytes.Contains(bytes.ToLower(res.Body), []byte("<base")) {
+		if err := ctx.Err(); err != nil {
+			return "", false, err
+		}
 		if documentURL, ok := core.DocumentBase(res.Body, res.FinalURL); ok {
 			resolveBase, _ = url.Parse(documentURL)
 		}
 	}
 	next := resolveBase.ResolveReference(ref)
 	if !core.IsNavigableScheme(next.Scheme) || next.Host == "" {
-		return "", false
+		return "", false, nil
 	}
 	next.Fragment, next.RawFragment = "", ""
 	base.Fragment, base.RawFragment = "", ""
@@ -287,9 +293,9 @@ func refreshTarget(res *Result) (string, bool) {
 		nextCompare.Path = "/"
 	}
 	if nextCompare.String() == baseCompare.String() {
-		return "", false
+		return "", false, nil
 	}
-	return next.String(), true
+	return next.String(), true, nil
 }
 
 // normalizeRefreshHost は比較用 URL のホスト名と既定ポートを正規化する。
@@ -314,16 +320,29 @@ func normalizeRefreshHost(u *url.URL) {
 func findMetaRefresh(body []byte) (string, bool) {
 	z := html.NewTokenizer(bytes.NewReader(body))
 	template := 0 // 開いている <template> の深さ
+	svg := 0
 	for {
-		switch z.Next() {
+		switch token := z.Next(); token {
 		case html.ErrorToken:
 			return "", false
 		case html.EndTagToken:
-			if name, _ := z.TagName(); string(name) == "template" && template > 0 {
+			name, _ := z.TagName()
+			if string(name) == "svg" && svg > 0 {
+				svg--
+			} else if string(name) == "template" && svg == 0 && template > 0 {
 				template--
 			}
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, hasAttr := z.TagName()
+			if string(name) == "svg" {
+				if token == html.StartTagToken {
+					svg++
+				}
+				continue
+			}
+			if svg > 0 {
+				continue
+			}
 			if string(name) == "template" {
 				// template は空要素ではないので、<template/> も開始タグとして扱われる
 				template++

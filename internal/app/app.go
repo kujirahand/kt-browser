@@ -415,7 +415,12 @@ func (a *App) execCommand(text string) {
 	case core.CmdToggle:
 		a.toggle()
 	case core.CmdOpen:
-		if target := core.NormalizeInput(cmd.URL, a.currentURL()); target != "" {
+		target, err := core.NormalizeInput(cmd.URL, a.currentURL())
+		if err != nil {
+			a.setError(err.Error())
+			return
+		}
+		if target != "" {
 			a.open(target)
 		}
 	case core.CmdFollow:
@@ -483,7 +488,11 @@ func (a *App) submitInput() {
 	text := string(a.input)
 	switch a.mode {
 	case modeURL:
-		target := core.NormalizeInput(text, a.currentURL())
+		target, err := core.NormalizeInput(text, a.currentURL())
+		if err != nil {
+			a.setError(err.Error())
+			return
+		}
 		if target == "" {
 			a.leaveInput()
 			return
@@ -972,8 +981,8 @@ func (a *App) drawBottomBar(y, w int) {
 	a.fillRow(y, w, styleBar)
 	if a.status != "" && w < tinyBarWidth {
 		x := a.drawStatus(0, y, w)
+		a.addHit(y, 0, x, func() { a.setStatus("") })
 		x = a.drawText(x, y, w, " ", styleBar)
-		a.addHit(y, 0, w, func() { a.setStatus("") })
 		a.drawModeLabel(x, y, w)
 		return
 	}

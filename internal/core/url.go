@@ -2,6 +2,7 @@
 package core
 
 import (
+	"errors"
 	"net"
 	"net/url"
 	"regexp"
@@ -23,42 +24,43 @@ func SearchURL(query string) string {
 // NormalizeInput はアドレス欄への入力を開くべきURLに変換する。
 // URLらしい入力は正規化し（スキーム省略時は https:// を補完、相対URLは base で解決）、
 // それ以外（空白を含む、ホストにドットがない等）は検索URLにする。空入力は空文字列を返す。
-func NormalizeInput(input string, base *url.URL) string {
+func NormalizeInput(input string, base *url.URL) (string, error) {
 	s := strings.TrimSpace(input)
 	if s == "" {
-		return ""
+		return "", nil
+	}
+	explicit := schemeSepRe.MatchString(s) || strings.HasPrefix(s, "//") || strings.Contains(strings.SplitN(s, "/", 2)[0], "@")
+	if explicit {
+		raw := s
+		if strings.HasPrefix(s, "//") {
+			scheme := "https"
+			if base != nil && base.Scheme != "" {
+				scheme = base.Scheme
+			}
+			raw = scheme + ":" + s
+		} else if !schemeSepRe.MatchString(s) {
+			raw = "https://" + s
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || !validPort(u.Port()) || strings.ContainsFunc(s, unicode.IsSpace) {
+			return "", errors.New("無効なURLです")
+		}
+		return normalizeURL(u), nil
 	}
 	if strings.ContainsFunc(s, unicode.IsSpace) {
-		return SearchURL(s)
-	}
-	if schemeSepRe.MatchString(s) {
-		u, err := url.Parse(s)
-		if err != nil || (IsNavigableScheme(u.Scheme) && (u.Host == "" || !validPort(u.Port()))) {
-			return SearchURL(s)
-		}
-		return normalizeURL(u)
-	}
-	if strings.HasPrefix(s, "//") {
-		scheme := "https"
-		if base != nil && base.Scheme != "" {
-			scheme = base.Scheme
-		}
-		if u, err := url.Parse(scheme + ":" + s); err == nil && u.Host != "" && validPort(u.Port()) {
-			return normalizeURL(u)
-		}
-		return SearchURL(s)
+		return SearchURL(s), nil
 	}
 	if base != nil && isRelativeRef(s) {
 		if ref, err := url.Parse(s); err == nil {
-			return normalizeURL(base.ResolveReference(ref))
+			return normalizeURL(base.ResolveReference(ref)), nil
 		}
 	}
 	if looksLikeHost(hostPart(s)) {
 		if u, err := url.Parse("https://" + s); err == nil && u.Host != "" {
-			return normalizeURL(u)
+			return normalizeURL(u), nil
 		}
 	}
-	return SearchURL(s)
+	return SearchURL(s), nil
 }
 
 // IsNavigableScheme はブラウザで辿れるスキーム（http/https）なら true を返す。

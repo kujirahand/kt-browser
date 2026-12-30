@@ -550,3 +550,32 @@ func TestClickModeCancelsLinkNumber(t *testing.T) {
 		t.Fatalf("unexpected navigation: %d requests", count.Load())
 	}
 }
+
+func TestTinyBarStatusAndModeClicks(t *testing.T) {
+	a, _ := newTestApp(t, 32, 10)
+	a.setError("error")
+	a.draw()
+	before := a.contentOnly
+	a.click(len("error ")+1, 9)
+	if a.contentOnly == before || a.status == "" {
+		t.Fatalf("mode=%v status=%q", a.contentOnly, a.status)
+	}
+	a.draw()
+	a.click(1, 9)
+	if a.status != "" {
+		t.Fatalf("status=%q", a.status)
+	}
+}
+
+func TestInvalidURLShowsError(t *testing.T) {
+	a, _ := newTestApp(t, 80, 24)
+	a.enterURLMode()
+	a.input = []rune("https://user:secret@example.com:70000/")
+	a.submitInput()
+	if !a.statusErr || a.status == "" || strings.Contains(a.status, "secret") {
+		t.Fatalf("error status: %q", a.status)
+	}
+	if a.history.Len() != 0 {
+		t.Fatalf("unexpected navigation")
+	}
+}

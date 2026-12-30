@@ -43,7 +43,12 @@ func run(args []string) int {
 
 	opts := app.Options{NoImages: *noImages}
 	if fs.NArg() == 1 {
-		opts.StartURL = core.NormalizeInput(fs.Arg(0), nil)
+		var err error
+		opts.StartURL, err = core.NormalizeInput(fs.Arg(0), nil)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
+			return 2
+		}
 	}
 	if err := app.Run(opts); err != nil {
 		fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
