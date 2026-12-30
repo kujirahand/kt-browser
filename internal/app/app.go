@@ -332,12 +332,12 @@ loop:
 // ---- 操作 ----
 
 func (a *App) back() {
-	a.leaveInput()
-	u, ok := a.history.Back()
-	if !ok {
+	if !a.history.CanBack() {
 		a.setStatus("戻れるページがありません")
 		return
 	}
+	a.leaveInput()
+	u, _ := a.history.Back()
 	if !a.load(u) {
 		a.history.Forward()
 		return
@@ -346,12 +346,12 @@ func (a *App) back() {
 }
 
 func (a *App) forward() {
-	a.leaveInput()
-	u, ok := a.history.Forward()
-	if !ok {
+	if !a.history.CanForward() {
 		a.setStatus("進めるページがありません")
 		return
 	}
+	a.leaveInput()
+	u, _ := a.history.Forward()
 	if !a.load(u) {
 		a.history.Back()
 		return
@@ -360,12 +360,12 @@ func (a *App) forward() {
 }
 
 func (a *App) reload() {
-	a.leaveInput()
 	u, ok := a.history.Current()
 	if !ok {
 		a.setStatus("再読込するページがありません")
 		return
 	}
+	a.leaveInput()
 	if a.load(u) {
 		a.syncHistory()
 	}

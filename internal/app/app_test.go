@@ -827,6 +827,23 @@ func TestNarrowWideTextIsVisible(t *testing.T) {
 	}
 }
 
+func TestUnavailableHistoryShortcutsPreserveURLInput(t *testing.T) {
+	for _, key := range []tcell.Key{tcell.KeyCtrlP, tcell.KeyCtrlN, tcell.KeyCtrlR} {
+		t.Run(fmt.Sprint(key), func(t *testing.T) {
+			a, _ := newTestApp(t, 80, 24)
+			a.enterURLMode()
+			for _, r := range "example" {
+				a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+			}
+			a.handleKey(tcell.NewEventKey(tcell.KeyLeft, 0, 0))
+			a.handleKey(tcell.NewEventKey(key, 0, 0))
+			if a.mode != modeURL || string(a.input) != "example" || a.cursor != 6 {
+				t.Fatalf("mode = %v, input = %q, cursor = %d", a.mode, string(a.input), a.cursor)
+			}
+		})
+	}
+}
+
 func TestDisabledBottomButtonsPreserveURLInput(t *testing.T) {
 	a, screen := newTestApp(t, 110, 24)
 	a.enterURLMode()

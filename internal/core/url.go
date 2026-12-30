@@ -175,6 +175,12 @@ func looksLikeCredentials(s string) bool {
 	colon := strings.IndexByte(s, ':')
 	prefixOK := colon > 0 && !strings.ContainsAny(s[:colon], "/") && !strings.ContainsFunc(s[:colon], unicode.IsSpace)
 	lastAt := strings.LastIndexByte(s, '@')
+	lastContent := -1
+	for i, r := range s {
+		if r != '/' && r != '?' && r != '#' && !unicode.IsSpace(r) {
+			lastContent = i
+		}
+	}
 	// Track the end and punctuation of each host candidate in one reverse pass.
 	nextEnd, nextSpecial := len(s), len(s)
 	hostMatch := make([]bool, len(s))
@@ -189,7 +195,7 @@ func looksLikeCredentials(s string) bool {
 			nextSpecial = i
 		}
 		if s[i] == '@' {
-			if i+1 < nextEnd && lastHostAt < 0 {
+			if i < lastContent && lastHostAt < 0 {
 				lastHostAt = i
 			}
 			hostMatch[i] = nextSpecial < nextEnd || strings.EqualFold(s[i+1:nextEnd], "localhost")
