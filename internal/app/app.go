@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -1065,8 +1064,28 @@ func displayURL(raw string) string {
 	return u.String()
 }
 
-var urlPasswordPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^\s/@:]+:)[^\s/@]*(@)`)
-
 func redactURLPasswords(s string) string {
-	return urlPasswordPattern.ReplaceAllString(s, "${1}****${2}")
+	var out strings.Builder
+	for {
+		i := strings.Index(s, "://")
+		if i < 0 {
+			out.WriteString(s)
+			return out.String()
+		}
+		i += len("://")
+		out.WriteString(s[:i])
+		s = s[i:]
+		end := strings.IndexAny(s, "/?# \t\r\n\"'<>")
+		if end < 0 {
+			end = len(s)
+		}
+		authority := s[:end]
+		if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+			out.WriteString("****")
+			out.WriteString(authority[at:])
+		} else {
+			out.WriteString(authority)
+		}
+		s = s[end:]
+	}
 }

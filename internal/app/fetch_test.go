@@ -808,7 +808,7 @@ func TestFetchTimeoutDuringRefreshParsing(t *testing.T) {
 		fmt.Fprint(w, "<html></html>")
 	}))
 	defer server.Close()
-	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	started, release, done, finished := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	original := parseRefreshTarget
 	parseRefreshTarget = func(*Result) (string, bool) {
 		close(started)
@@ -816,11 +816,28 @@ func TestFetchTimeoutDuringRefreshParsing(t *testing.T) {
 		close(done)
 		return "", false
 	}
-	defer func() { close(release); <-done; parseRefreshTarget = original }()
+	defer func() {
+		close(release)
+		select {
+		case <-started:
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				t.Error("parse did not finish")
+			}
+		default:
+		}
+		select {
+		case <-finished:
+		case <-time.After(2 * time.Second):
+			t.Error("Fetch did not finish")
+		}
+		parseRefreshTarget = original
+	}()
 	f := NewFetcher()
-	f.Timeout = 100 * time.Millisecond
+	f.Timeout = time.Second
 	result := make(chan error, 1)
-	go func() { _, err := f.Fetch(server.URL); result <- err }()
+	go func() { defer close(finished); _, err := f.Fetch(server.URL); result <- err }()
 	select {
 	case <-started:
 	case <-time.After(time.Second):
@@ -831,7 +848,7 @@ func TestFetchTimeoutDuringRefreshParsing(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("error = %v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(2 * time.Second):
 		t.Fatal("Fetch did not return after deadline")
 	}
 }

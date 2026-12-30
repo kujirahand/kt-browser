@@ -607,3 +607,30 @@ func TestCredentialsHiddenInDisplay(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestInvalidRedirectDoesNotExposePassword(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "http://:secret@example.test/%zz")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+	a, screen := newTestApp(t, 120, 24)
+	if a.load(server.URL) || !a.statusErr {
+		t.Fatalf("expected failure, status: %q", a.status)
+	}
+	if strings.Contains(a.status, "secret") {
+		t.Fatalf("password exposed in status: %q", a.status)
+	}
+	a.draw()
+	var row strings.Builder
+	for x := 0; x < 120; x++ {
+		ch, _, _, _ := screen.GetContent(x, 23)
+		row.WriteRune(ch)
+	}
+	if strings.Contains(row.String(), "secret") {
+		t.Fatalf("password exposed on screen: %q", row.String())
+	}
+	if got := redactURLPasswords("http://:secret@example.test/%zz"); strings.Contains(got, "secret") {
+		t.Fatalf("password exposed after redaction: %q", got)
+	}
+}

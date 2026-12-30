@@ -132,18 +132,18 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
-		return nil, fmt.Errorf("URLが不正です: %w", err)
+		return nil, errors.New("URLが不正です")
 	}
 	if !core.IsNavigableScheme(u.Scheme) {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
 	}
 	if u.Host == "" {
-		return nil, fmt.Errorf("URLにホストがありません: %s", rawurl)
+		return nil, errors.New("URLにホストがありません")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("URLが不正です: %w", err)
+		return nil, errors.New("URLが不正です")
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1")
@@ -154,7 +154,18 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			safe := *urlErr
+			safe.URL = redactURLPasswords(safe.URL)
+			if strings.HasPrefix(safe.Err.Error(), "failed to parse Location header ") {
+				safe.Err = errors.New("リダイレクト先のURLが不正です")
+			} else {
+				safe.Err = redactedError{safe.Err}
+			}
+			return nil, &safe
+		}
+		return nil, redactedError{err}
 	}
 	defer resp.Body.Close()
 
@@ -246,8 +257,16 @@ func isSupportedType(ct string) bool {
 	return false
 }
 
+// redactedError はエラーの原因を保持しつつ表示文字列から認証情報を除く。
+type redactedError struct{ error }
+
+func (e redactedError) Error() string { return redactURLPasswords(e.error.Error()) }
+func (e redactedError) Unwrap() error { return e.error }
+
 // refreshTarget は HTML の meta refresh の移動先を返す。
 // 移動先がない・自分自身・http/https 以外の場合は ok が false。
+// Fetch は期限内に返り、解析自体は協調的にキャンセルしない。本文はサイズ上限があり、
+// 解析は短時間で終了し、期限後の結果は破棄される。
 func refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
 	if !res.IsHTML() {
 		return "", false, nil
