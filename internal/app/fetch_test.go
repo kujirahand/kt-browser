@@ -672,3 +672,26 @@ func TestRefreshTargetNormalizesZeroPaddedDefaultPorts(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchMetaRefreshUsesBase(t *testing.T) {
+	for _, tt := range []struct{ base, want string }{{"/other/", "/other/next"}, {"../relative/", "/relative/next"}} {
+		t.Run(tt.base, func(t *testing.T) {
+			var paths []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.Path)
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				if r.URL.Path == "/dir/page" {
+					fmt.Fprintf(w, `<base href="%s"><meta http-equiv="refresh" content="0;url=next">`, tt.base)
+				}
+			}))
+			defer srv.Close()
+			res, err := NewFetcher().Fetch(srv.URL + "/dir/page")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.FinalURL != srv.URL+tt.want || len(paths) != 2 || paths[1] != tt.want {
+				t.Fatalf("FinalURL = %q, paths = %v; want %s", res.FinalURL, paths, tt.want)
+			}
+		})
+	}
+}

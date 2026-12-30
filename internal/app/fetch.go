@@ -259,7 +259,16 @@ func refreshTarget(res *Result) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	next := base.ResolveReference(ref)
+	resolveBase := base
+	if href, ok := findBaseHref(res.Body); ok {
+		if u, err := url.Parse(strings.TrimSpace(href)); err == nil {
+			u = base.ResolveReference(u)
+			if core.IsNavigableScheme(u.Scheme) && u.Host != "" {
+				resolveBase = u
+			}
+		}
+	}
+	next := resolveBase.ResolveReference(ref)
 	if !core.IsNavigableScheme(next.Scheme) || next.Host == "" {
 		return "", false
 	}
@@ -339,6 +348,42 @@ func findMetaRefresh(body []byte) (string, bool) {
 			}
 			if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {
 				return content, true
+			}
+		}
+	}
+}
+
+// findBaseHref は描画対象外の要素を除き、最初の base の href を返す。
+func findBaseHref(body []byte) (string, bool) {
+	z := html.NewTokenizer(bytes.NewReader(body))
+	var skipped []string
+	for {
+		typ := z.Next()
+		switch typ {
+		case html.ErrorToken:
+			return "", false
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, hasAttr := z.TagName()
+			n := string(name)
+			switch n {
+			case "nav", "header", "footer", "aside", "script", "style", "form", "template", "noscript":
+				skipped = append(skipped, n)
+				continue
+			}
+			if len(skipped) != 0 || n != "base" || !hasAttr {
+				continue
+			}
+			for more := true; more; {
+				var k, v []byte
+				k, v, more = z.TagAttr()
+				if string(k) == "href" {
+					return string(v), true
+				}
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			if len(skipped) > 0 && string(name) == skipped[len(skipped)-1] {
+				skipped = skipped[:len(skipped)-1]
 			}
 		}
 	}

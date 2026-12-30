@@ -72,6 +72,7 @@ type App struct {
 	status    string
 	statusErr bool
 
+	drawnLinks  map[int][]core.LinkSpan
 	hits        []hitArea
 	prevButtons tcell.ButtonMask
 	quit        bool
@@ -111,7 +112,7 @@ func (a *App) run(start string) {
 			return
 		case *tcell.EventResize:
 			a.screen.Sync()
-			a.rerender()
+			a.resize()
 		case *tcell.EventKey:
 			a.handleKey(ev)
 		case *tcell.EventMouse:
@@ -206,6 +207,14 @@ func (a *App) load(target string) bool {
 		a.setError(fmt.Sprintf("HTTP %d %s", res.StatusCode, http.StatusText(res.StatusCode)))
 	}
 	return true
+}
+
+func (a *App) resize() {
+	if a.digit != 0 {
+		a.digit = 0
+		a.setStatus("リンク番号の入力を取り消しました")
+	}
+	a.rerender()
 }
 
 // rerender は取得済みの本文を現在の幅・表示モードで描画し直す。
@@ -668,7 +677,11 @@ func (a *App) click(x, y int) {
 	if i >= len(a.page.Lines) {
 		return
 	}
-	for _, sp := range a.page.Lines[i].Links {
+	spans, ok := a.drawnLinks[y]
+	if !ok {
+		spans = a.page.Lines[i].Links
+	}
+	for _, sp := range spans {
 		if x >= sp.Start && x < sp.End {
 			a.follow(sp.Index)
 			return
@@ -683,6 +696,7 @@ func (a *App) draw() {
 	s.Clear()
 	s.HideCursor()
 	a.hits = a.hits[:0]
+	a.drawnLinks = make(map[int][]core.LinkSpan)
 	a.clampScroll()
 
 	w, top, bottom := a.layout()
@@ -882,6 +896,16 @@ func (a *App) drawLine(y, w int, line core.Line) {
 		}
 	}
 	rw.finish()
+	if a.drawnLinks == nil {
+		a.drawnLinks = make(map[int][]core.LinkSpan)
+	}
+	a.drawnLinks[y] = nil
+	for _, sp := range line.Links {
+		sp.End = min(sp.End, rw.x)
+		if sp.Start < sp.End {
+			a.drawnLinks[y] = append(a.drawnLinks[y], sp)
+		}
+	}
 }
 
 func (a *App) drawInput(y, w int, prompt string) {

@@ -441,3 +441,60 @@ func TestHistoryFollowsFinalURL(t *testing.T) {
 		t.Errorf("進む履歴が消えた")
 	}
 }
+
+func TestResizeCancelsLinkNumber(t *testing.T) {
+	var requests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<pre>xx<a href="/hidden">long link</a></pre>`)
+		for i := 0; i < 12; i++ {
+			fmt.Fprintf(w, `<p><a href="/link%d">link</a></p>`, i)
+		}
+	}))
+	defer srv.Close()
+	a, screen := newTestApp(t, 80, 24)
+	a.open(srv.URL + "/page")
+	if len(a.page.Links) < 2 || !strings.HasSuffix(a.page.Links[0].URL, "/hidden") {
+		t.Fatalf("initial links = %v", a.page.Links)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+	screen.SetSize(5, 24)
+	a.resize()
+	if len(a.page.Links) == 0 || !strings.HasSuffix(a.page.Links[0].URL, "/link0") {
+		t.Fatalf("resized links = %v", a.page.Links)
+	}
+	if a.digit != 0 || !strings.Contains(a.status, "取り消し") {
+		t.Fatalf("digit = %q, status = %q", a.digit, a.status)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', 0))
+	if len(requests) != 1 {
+		t.Fatalf("unexpected navigation: %v", requests)
+	}
+}
+
+func TestClickOnlyDrawnLinkCells(t *testing.T) {
+	var requests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<pre><a href="/next">あ</a></pre>`)
+	}))
+	defer srv.Close()
+	a, screen := newTestApp(t, 5, 10)
+	a.open(srv.URL + "/page")
+	a.draw()
+	_, top, _ := a.layout()
+	main, _, _, _ := screen.GetContent(4, top)
+	if main != ' ' && main != 0 {
+		t.Fatalf("rightmost cell = %q", main)
+	}
+	a.click(4, top)
+	if len(requests) != 1 {
+		t.Fatalf("blank cell navigated: %v", requests)
+	}
+	a.click(0, top)
+	if len(requests) != 2 || requests[1] != "/next" {
+		t.Fatalf("label did not navigate: %v", requests)
+	}
+}
