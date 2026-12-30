@@ -190,6 +190,7 @@ func looksLikeCredentials(s string) bool {
 	emailAt := make(map[int]bool)
 	if strings.ContainsFunc(s, unicode.IsSpace) {
 		start := 0
+		previous := ""
 		for start < len(s) {
 			end := start
 			for end < len(s) {
@@ -200,8 +201,11 @@ func looksLikeCredentials(s string) bool {
 				end += size
 			}
 			token := s[start:end]
-			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && !hasAttachedColon(s[:start]) {
+			if at := strings.IndexByte(token, '@'); at > 0 && !strings.ContainsAny(token[:at], ":/") && strings.Contains(token[at+1:], ".") && isContactWord(previous) && !hasAttachedColon(s[:start]) {
 				emailAt[start+at] = true
+			}
+			if token != "" {
+				previous = token
 			}
 			if end == len(s) {
 				break
@@ -252,7 +256,7 @@ func looksLikeCredentials(s string) bool {
 	hasSlashAt, allDigits, hasDot := false, true, false
 	slashAfterColon := false
 	for i, r := range s {
-		candidate := r == ':' && i > tokenStart && !hasSlashAt && !(allDigits && numericTokenEnd(s[i+1:]))
+		candidate := r == ':' && i > tokenStart && !hasSlashAt && !(allDigits && numericTokenEnd(s[i+1:nextAt[i]]))
 
 		if i == colon {
 			prefixOK = candidate && tokenStart == 0 && !startsWithTime(s[i+1:nextAt[i]])
@@ -298,6 +302,17 @@ func looksLikeCredentials(s string) bool {
 	return false
 }
 
+func isContactWord(token string) bool {
+	token = strings.ToLower(strings.TrimFunc(token, func(r rune) bool {
+		return unicode.IsPunct(r) || unicode.IsSymbol(r)
+	}))
+	switch token {
+	case "contact", "email", "e-mail", "mail", "to", "cc", "bcc", "from", "send", "sent", "write", "wrote", "address", "宛先", "メール", "連絡先":
+		return true
+	}
+	return false
+}
+
 func hasAttachedColon(s string) bool {
 	for i, r := range s {
 		if r == ':' && i+1 < len(s) {
@@ -318,11 +333,7 @@ func numericTokenEnd(s string) bool {
 	if i == 0 {
 		return false
 	}
-	if i == len(s) || s[i] == '@' {
-		return true
-	}
-	r, _ := utf8.DecodeRuneInString(s[i:])
-	return unicode.IsSpace(r)
+	return strings.TrimFunc(s[i:], unicode.IsSpace) == ""
 }
 
 // startsWithTime reports a whitespace-prefixed time followed only by whitespace.

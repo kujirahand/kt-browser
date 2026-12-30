@@ -117,7 +117,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidCredentialsWithSpaceBeforeAt(t *testing.T) {
-	for _, input := range []string{"123:my secret @intranet", "123:4my secret @intranet", "user: my secret@intranet", "user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
+	for _, input := range []string{"123:4 my secret @intranet", "user: my secret@example.com", "123:my secret @intranet", "123:4my secret @intranet", "user: my secret@intranet", "user: 10:30 secret @ intranet", "user: 10:30secret @ intranet", "user: my secret @ intranet", "user: my secret: phrase @ intranet", "first.last: my secret @intranet", "first.last: my secret @ intranet", "first.last: my secret @/intranet", "first.last: my secret @?# intranet", "first.last: my:secret @intranet", "first.last:my secret/part @example.com", "first.last:my secret @example.com", "first.last:my secret @intranet", "first.last:my:secret @intranet", "first.last:my:secret @intranet @", "user:secret @localhost/path", "user:secret @[::1]/"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {
