@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -233,49 +234,79 @@ func renderResult(res *Result, contentOnly bool, width int) (*core.Page, error) 
 	return core.Render(bytes.NewReader(res.Body), base, contentOnly, width)
 }
 
-// textPage はプレーンテキストを HTML として解釈せず、そのまま表示行にする。
-// 行数は core.MaxLines までで打ち切る。
+// textPage はプレーンテキストを逐次処理し、表示資源の上限で打ち切る。
 func textPage(body []byte, width int) *core.Page {
-	s := strings.ToValidUTF8(string(body), "�")
-	s = strings.TrimPrefix(s, "\ufeff")
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\r", "\n")
-
+	body = bytes.TrimPrefix(body, []byte("\ufeff"))
 	var lines []core.Line
-	for _, raw := range strings.Split(s, "\n") {
-		if len(lines) >= core.MaxLines {
-			break
-		}
-		var b strings.Builder
-		col := 0
-		put := func(r rune) {
-			w := core.RuneWidth(r)
-			if width > 0 && col > 0 && col+w > width {
-				lines = append(lines, core.Line{Text: b.String()})
-				b.Reset()
-				col = 0
-			}
-			b.WriteRune(r)
-			col += w
-		}
-		for _, r := range raw {
-			if len(lines) >= core.MaxLines {
-				break
-			}
-			switch {
-			case r == '\t':
-				for n := 8 - col%8; n > 0; n-- {
-					put(' ')
-				}
-			case unicode.IsControl(r):
-			default:
-				put(r)
-			}
-		}
+	var b strings.Builder
+	col, cells, zeroRun := 0, 0, 0
+	flush := func() {
 		lines = append(lines, core.Line{Text: b.String()})
+		b.Reset()
+		col = 0
 	}
-	if len(lines) > core.MaxLines {
-		lines = lines[:core.MaxLines]
+	put := func(r rune) bool {
+		w := core.RuneWidth(r)
+		if w == 0 {
+			if zeroRun >= core.MaxCombining {
+				return false
+			}
+			zeroRun++
+		} else {
+			zeroRun = 0
+		}
+		if cells+w > core.MaxCells || cells >= core.MaxCells {
+			return false
+		}
+		if width > 0 && col > 0 && col+w > width {
+			flush()
+			if len(lines) >= core.MaxLines {
+				return false
+			}
+		}
+		b.WriteRune(r)
+		col += w
+		cells += w
+		return true
+	}
+	invalid := false
+loop:
+	for len(body) > 0 {
+		r, size := utf8.DecodeRune(body)
+		body = body[size:]
+		if r == utf8.RuneError && size == 1 {
+			if invalid {
+				continue
+			}
+			invalid = true
+		} else {
+			invalid = false
+		}
+		switch {
+		case r == '\r' || r == '\n':
+			if r == '\r' && len(body) > 0 && body[0] == '\n' {
+				body = body[1:]
+			}
+			flush()
+			zeroRun = 0
+			if len(lines) >= core.MaxLines || cells >= core.MaxCells {
+				break loop
+			}
+		case r == '\t':
+			for n := 8 - col%8; n > 0; n-- {
+				if !put(' ') {
+					break loop
+				}
+			}
+		case unicode.IsControl(r):
+		default:
+			if !put(r) {
+				break loop
+			}
+		}
+	}
+	if len(lines) < core.MaxLines {
+		flush()
 	}
 	for len(lines) > 0 && lines[len(lines)-1].Text == "" {
 		lines = lines[:len(lines)-1]

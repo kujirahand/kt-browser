@@ -76,6 +76,58 @@ func TestTextPageLineLimit(t *testing.T) {
 	}
 }
 
+func prefixByWidth(s string, width int) string {
+	var b strings.Builder
+	for _, r := range s {
+		w := core.RuneWidth(r)
+		if w > width {
+			break
+		}
+		b.WriteRune(r)
+		width -= w
+	}
+	return b.String()
+}
+
+func TestTextPageResourceLimits(t *testing.T) {
+	if n := len(textPage([]byte(strings.Repeat("\n", core.MaxLines*2)), 80).Lines); n > core.MaxLines {
+		t.Fatalf("lines = %d, limit = %d", n, core.MaxLines)
+	}
+	comb := strings.Repeat("\u0301", core.MaxCombining)
+	if got := pageTexts(textPage([]byte(comb+comb+"x"), 80)); !reflect.DeepEqual(got, []string{comb}) {
+		t.Errorf("combining line = %q", got)
+	}
+	page := textPage([]byte(strings.Repeat("x", core.MaxCells+10)), 0)
+	if got := core.DisplayWidth(page.Lines[0].Text); got != core.MaxCells {
+		t.Errorf("cells = %d, want %d", got, core.MaxCells)
+	}
+}
+
+func TestDrawTextWidthMatchesScreen(t *testing.T) {
+	for _, sample := range []string{"[●] [←] [→]", "aか\u3099🚀z", "\u0301ab"} {
+		t.Run(sample, func(t *testing.T) {
+			want := 0
+			for _, r := range sample {
+				want += core.RuneWidth(r)
+			}
+			a, screen := newTestApp(t, want+2, 1)
+			if got := a.drawText(0, 0, want+2, sample, styleText); got != want {
+				t.Errorf("drawText = %d, want %d", got, want)
+			}
+			for x := 0; x < want; {
+				main, _, _, width := screen.GetContent(x, 0)
+				if main == 0 || width < 1 {
+					t.Fatalf("empty cell at %d", x)
+				}
+				x += width
+			}
+			if main, _, _, _ := screen.GetContent(want, 0); main != 0 && main != ' ' {
+				t.Errorf("unexpected cell after text: %q", main)
+			}
+		})
+	}
+}
+
 func TestDrawTextCombining(t *testing.T) {
 	a, s := newTestApp(t, 20, 5)
 
@@ -236,8 +288,8 @@ func TestDrawBottomBarNarrow(t *testing.T) {
 		t.Errorf("状態メッセージのスタイルが違う")
 	}
 
-	// ボタンのクリック範囲も短縮形に合わせる（[q] は 20〜22 桁目）
-	a.click(21, 23)
+	// ボタンのクリック範囲も短縮形に合わせる
+	a.click(core.DisplayWidth("[●] [←] [→] [i] [:] ")+1, 23)
 	if !a.quit {
 		t.Errorf("[q] のクリックで終了しない")
 	}
@@ -246,7 +298,7 @@ func TestDrawBottomBarNarrow(t *testing.T) {
 	a, s = newTestApp(t, 56, 24)
 	a.setError(msg)
 	a.draw()
-	if bar := rowText(s, 23, 56); !strings.HasPrefix(bar, "[●] [←] [→] [i] [:] [q] [本文のみ] 読み込み失敗") {
+	if bar := rowText(s, 23, 56); !strings.HasPrefix(bar, "[●] [←] [→] [i] [:] [q] [本文のみ] "+prefixByWidth(msg, 56-core.DisplayWidth("[●] [←] [→] [i] [:] [q] [本文のみ] "))) {
 		t.Errorf("幅56: %q", bar)
 	}
 

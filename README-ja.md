@@ -102,7 +102,7 @@ URL / コマンド入力中は、`Enter` で確定、`Esc` で取り消し、`�
 - 対応する URL は `http` と `https` のみです。
 - 対応する形式は HTML（`text/html`、`application/xhtml+xml`）とプレーンテキスト
   （`text/plain`）のみです。それ以外の Content-Type はエラーになります。
-- 5MB を超えるページはエラーになります。
+- ページ本文（gzip等の展開後・文字コード変換前、および変換後）が 5MB を超えるとエラーになります。
 - 本文は `Content-Type` の `charset`（なければ BOM や HTML 内の `<meta charset>`）に従って
   UTF-8 に変換します（Shift_JIS・EUC-JP などに対応）。
 - JavaScript は実行しません。`<meta http-equiv="refresh">` は最大5回まで追従します

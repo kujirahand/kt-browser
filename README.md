@@ -105,7 +105,7 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 - Only `http` and `https` URLs.
 - Only HTML (`text/html`, `application/xhtml+xml`) and plain text (`text/plain`).
   Other content types are rejected.
-- Pages larger than 5 MB are rejected.
+- Page bodies larger than 5 MB are rejected (measured after transport decompression, both before and after charset decoding).
 - The body is converted to UTF-8 using the `charset` in `Content-Type`, or,
   if absent, the BOM or `<meta charset>` in the HTML (Shift_JIS, EUC-JP, etc.
   are supported).

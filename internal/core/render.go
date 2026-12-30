@@ -30,6 +30,8 @@ const (
 	maxTotalURLBytes    = 4 << 20 // 保持するリンクURLの総バイト数の上限（超えたリンクは通常テキスト）
 	maxResolveBytes     = 4 << 20 // 相対リンクの解決に使う base と href のバイト数の累計の上限（超えたら通常テキスト）
 	maxResolveBaseBytes = 8192    // base の URL がこれより長ければ相対リンクの解決を一切試みない
+
+	maxRenderPasses = 10 // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
 )
 
 // Page は描画済みのページ。
@@ -70,12 +72,15 @@ type renderer struct {
 	baseLen     int // base の URL 文字列のバイト数
 	width       int
 	contentOnly bool
+	disabled    map[int]bool // リンクとして登録しないアンカー候補の通し番号
 
 	lines        []Line
 	cells        int // lines の表示幅の合計（MaxCells に達したら以降は出力しない）
 	links        []Link
-	urlBytes     int // links に保持している URL の総バイト数
-	resolveBytes int // 相対リンクの解決に使った base と href のバイト数の累計
+	urlBytes     int   // links に保持している URL の総バイト数
+	resolveBytes int   // 相対リンクの解決に使った base と href のバイト数の累計
+	anchorSeq    int   // 次のアンカー候補（href のある <a>）に振る文書順の通し番号（0始まり）
+	linkSeqs     []int // links[i] のアンカー候補の通し番号
 
 	runs    []cell // 組み立て中の段落
 	zeroRun int    // runs の末尾に連続する幅0の文字の数
@@ -100,14 +105,18 @@ type renderer struct {
 // contentOnly が false のときはページ全体を表示し、これらの要素も表示する
 // （script・style・template と head 内の要素はどちらの場合も表示しない）。
 // width が 0 以下なら折り返さない。
+//
+// 行数・表示幅などの上限で番号ラベルが画面に出なかったリンクは、番号入力で開けてしまわないよう
+// 通常テキストとして描き直す（番号は表示されるリンクだけで振り直す）。
 func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, error) {
 	doc, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(false))
 	if err != nil {
 		return nil, err
 	}
-	rd := &renderer{base: documentBase(doc, base), width: width, contentOnly: contentOnly}
-	if rd.base != nil {
-		rd.baseLen = len(rd.base.String())
+	base = documentBase(doc, base)
+	baseLen := 0
+	if base != nil {
+		baseLen = len(base.String())
 	}
 	root := doc
 	if contentOnly {
@@ -116,10 +125,30 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 			root = n
 		}
 	}
-	rd.walkChildren(root)
-	rd.flush()
 
-	lines := rd.lines
+	// 無効化するアンカーは単調に増えるので、不整合がなくなるまで描き直せば収束する。
+	// 上限回数に達したら最後の結果をそのまま返す。
+	disabled := map[int]bool{}
+	var rd *renderer
+	var lines []Line
+	for pass := 0; pass < maxRenderPasses; pass++ {
+		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, disabled: disabled}
+		rd.walkChildren(root)
+		rd.flush()
+		lines = trimLines(rd.lines)
+		missing := rd.hiddenLinks(lines)
+		if len(missing) == 0 {
+			break
+		}
+		for _, seq := range missing {
+			disabled[seq] = true
+		}
+	}
+	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links}, nil
+}
+
+// trimLines は行数を MaxLines までにし、先頭と末尾の空行を除く。
+func trimLines(lines []Line) []Line {
 	if len(lines) > MaxLines {
 		lines = lines[:MaxLines]
 	}
@@ -129,7 +158,50 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 	for len(lines) > 0 && lines[len(lines)-1].Text == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links}, nil
+	return lines
+}
+
+// hiddenLinks は、登録したリンクのうち、そのリンクの範囲（LinkSpan）内に番号ラベルが
+// 完全な形で表示されていないもののアンカー候補の通し番号を返す。
+func (rd *renderer) hiddenLinks(lines []Line) []int {
+	shown := make([]bool, len(rd.links))
+	for _, l := range lines {
+		for _, s := range l.Links {
+			i := s.Index - 1
+			if i < 0 || i >= len(shown) || shown[i] {
+				continue
+			}
+			if strings.Contains(spanText(l.Text, s.Start, s.End), fmt.Sprintf("[%02d]", s.Index)) {
+				shown[i] = true
+			}
+		}
+	}
+	var missing []int
+	for i, ok := range shown {
+		if !ok {
+			missing = append(missing, rd.linkSeqs[i])
+		}
+	}
+	return missing
+}
+
+// spanText は text のうち表示桁 [start, end) にある部分を返す。
+func spanText(text string, start, end int) string {
+	col, from, to := 0, -1, len(text)
+	for i, r := range text {
+		if col >= end {
+			to = i
+			break
+		}
+		if from < 0 && col >= start {
+			from = i
+		}
+		col += RuneWidth(r)
+	}
+	if from < 0 {
+		return ""
+	}
+	return text[from:to]
 }
 
 func extractTitle(doc *html.Node) string {
@@ -439,7 +511,14 @@ func (rd *renderer) cellSeparator() {
 
 func (rd *renderer) anchor(n *html.Node) {
 	href, ok := attr(n, "href")
-	if !ok || rd.linkCur != 0 || len(rd.links) >= maxLinks {
+	if !ok {
+		rd.walkChildren(n)
+		return
+	}
+	// 描き直しても同じアンカーに同じ番号が振られるよう、href のある <a> には文書順の通し番号を振る
+	seq := rd.anchorSeq
+	rd.anchorSeq++
+	if rd.disabled[seq] || rd.linkCur != 0 || len(rd.links) >= maxLinks {
 		rd.walkChildren(n)
 		return
 	}
@@ -457,6 +536,7 @@ func (rd *renderer) anchor(n *html.Node) {
 		return
 	}
 	rd.links = append(rd.links, Link{Index: idx, URL: target})
+	rd.linkSeqs = append(rd.linkSeqs, seq)
 	rd.urlBytes += len(target)
 	for _, r := range label {
 		rd.push(cell{r: r, link: idx})

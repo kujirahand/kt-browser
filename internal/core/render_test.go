@@ -870,6 +870,128 @@ func TestRenderLinkLabelAtParagraphLimit(t *testing.T) {
 	}
 }
 
+// checkShownLinks は Page.Links の各リンクの番号が1から順に振られ、その番号ラベルがリンク範囲内に
+// 完全な形で表示されていることと、行内のリンク範囲がすべて Page.Links のリンクを指すことを確かめる。
+func checkShownLinks(t *testing.T, page *Page) {
+	t.Helper()
+	shown := make([]bool, len(page.Links))
+	for _, l := range page.Lines {
+		for _, s := range l.Links {
+			if s.Index < 1 || s.Index > len(page.Links) {
+				t.Errorf("LinkSpan.Index = %d が Page.Links にない", s.Index)
+				continue
+			}
+			if strings.Contains(spanText(l.Text, s.Start, s.End), fmt.Sprintf("[%02d]", s.Index)) {
+				shown[s.Index-1] = true
+			}
+		}
+	}
+	for i, l := range page.Links {
+		if l.Index != i+1 {
+			t.Errorf("Links[%d].Index = %d, want %d", i, l.Index, i+1)
+		}
+		if !shown[i] {
+			t.Errorf("Links[%d]（%s）の番号ラベルが表示されていない", i, l.URL)
+		}
+	}
+}
+
+func linkURLs(page *Page) []string {
+	var urls []string
+	for _, l := range page.Links {
+		urls = append(urls, l.URL)
+	}
+	return urls
+}
+
+func TestSpanText(t *testing.T) {
+	tests := []struct {
+		text       string
+		start, end int
+		want       string
+	}{
+		{"ab[01]cd", 2, 8, "[01]cd"},
+		{"日本[01]x", 4, 9, "[01]x"},
+		{"🚀[01]Go", 2, 8, "[01]Go"},
+		{"が[01]x", 2, 7, "[01]x"},
+		{"abc", 1, 2, "b"},
+		{"abc", 3, 5, ""},
+		{"abc", 2, 2, ""},
+	}
+	for _, tt := range tests {
+		if got := spanText(tt.text, tt.start, tt.end); got != tt.want {
+			t.Errorf("spanText(%q, %d, %d) = %q, want %q", tt.text, tt.start, tt.end, got, tt.want)
+		}
+	}
+}
+
+func TestRenderLinkHiddenInPre(t *testing.T) {
+	// pre の1行が maxPreCells 桁に達した後のリンクは番号ラベルが表示されないので登録せず、
+	// 後続のリンクの番号を詰めて振り直す
+	for _, n := range []int{maxPreCells + 10, maxPreCells - 2} { // ラベル全体が切れる場合と途中で切れる場合
+		src := "<pre>" + strings.Repeat("a", n) + `<a href="https://e.x/hidden">H</a>` + "\n" +
+			`<a href="https://e.x/shown">S</a></pre>`
+		page := renderString(t, src, nil, false, 80)
+		checkShownLinks(t, page)
+		want := []Link{{Index: 1, URL: "https://e.x/shown", Text: "S"}}
+		if !reflect.DeepEqual(page.Links, want) {
+			t.Errorf("n=%d: Links = %#v, want %#v", n, page.Links, want)
+		}
+		lines := lineTexts(page)
+		if len(lines) != 2 || lines[1] != "[01]S" {
+			t.Errorf("n=%d: 2行目 = %q, want %q", n, lines[1:], "[01]S")
+		}
+		if strings.Contains(lines[0], "[") {
+			t.Errorf("n=%d: 切れた番号ラベルが残った", n)
+		}
+	}
+}
+
+func TestRenderLinkBeyondLineLimit(t *testing.T) {
+	// MaxLines を超える位置のリンクは登録しない
+	src := `<p><a href="https://e.x/first">F</a> ` + strings.Repeat("aaaaaaaa ", MaxLines+10) +
+		`<a href="https://e.x/last">L</a></p>`
+	page := renderString(t, src, nil, false, 10)
+	if n := len(page.Lines); n != MaxLines {
+		t.Fatalf("len(Lines) = %d, want %d", n, MaxLines)
+	}
+	checkShownLinks(t, page)
+	if got, want := linkURLs(page), []string{"https://e.x/first"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Links = %v, want %v", got, want)
+	}
+}
+
+func TestRenderLinkAtCellLimit(t *testing.T) {
+	// MaxCells の境界で番号ラベルが切れるリンクは登録せず、残ったリンクの表示番号と Page.Links の順序を一致させる。
+	// 1行目は maxPreCells 桁で切れるリンク、2行目は表示されるリンク、続いて maxPreCells 桁の行で
+	// 予算を使い、最後の行のリンクの番号ラベルが途中で切れるようにする
+	rest := MaxCells - maxPreCells - len("[02]F")
+	rows := rest / maxPreCells
+	rest -= rows * maxPreCells
+	if rest < 3 {
+		t.Fatalf("残りの予算 %d ではラベルの途中で切れない", rest)
+	}
+	src := "<pre>" + strings.Repeat("x", maxPreCells) + `<a href="https://e.x/hidden">H</a>` + "\n" +
+		`<a href="https://e.x/first">F</a>` + "\n" +
+		strings.Repeat(strings.Repeat("\t", maxPreCells/8)+"\n", rows) +
+		strings.Repeat("b", rest-2) + `<a href="https://e.x/cut">C</a></pre>`
+	page := renderString(t, src, nil, false, 80)
+	if total := totalWidth(page); total > MaxCells {
+		t.Errorf("total width = %d, want <= %d", total, MaxCells)
+	}
+	checkShownLinks(t, page)
+	if got, want := linkURLs(page), []string{"https://e.x/first"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Links = %v, want %v", got, want)
+	}
+	lines := lineTexts(page)
+	if lines[1] != "[01]F" {
+		t.Errorf("Lines[1] = %q, want %q", lines[1], "[01]F")
+	}
+	if last := lines[len(lines)-1]; last != strings.Repeat("b", rest-2)+"C" {
+		t.Errorf("最後の行の末尾 = %q", last[max(len(last)-10, 0):])
+	}
+}
+
 func TestRenderLinkLimit(t *testing.T) {
 	var b strings.Builder
 	for i := 1; i <= maxLinks+5; i++ {
