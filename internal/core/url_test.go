@@ -35,6 +35,9 @@ func TestNormalizeInput(t *testing.T) {
 		{"IPv6", "[::1]:8080", nil, "https://[::1]:8080"},
 		{"ドットなしは検索", "hello", nil, SearchURLPrefix + "hello"},
 		{"空白を含むと検索", "hello world", nil, SearchURLPrefix + "hello+world"},
+		{"メールアドレスは検索", "alice@example.com", nil, SearchURL("alice@example.com")},
+		{"メールアドレスを含む検索", "contact alice@example.com", nil, SearchURL("contact alice@example.com")},
+		{"パスワード付き URL", "user:pass@example.com", nil, "https://user:pass@example.com"},
 		{"空白とドメイン風の語", "golang tutorial.com", nil, SearchURLPrefix + "golang+tutorial.com"},
 		{"数値は検索", "3.14", nil, SearchURLPrefix + "3.14"},
 		{"末尾ドットは検索", "foo.", nil, SearchURLPrefix + "foo."},
@@ -94,7 +97,7 @@ func TestIsNavigableScheme(t *testing.T) {
 }
 
 func TestNormalizeInputInvalidExplicitURL(t *testing.T) {
-	for _, input := range []string{"http://", "http://example.com:70000/", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/"} {
+	for _, input := range []string{"http://", "http://example.com:70000/", "bad scheme://example.com", "//example.com:0/", "https://user:secret@example.com:70000/", "user:secret@example.com:70000/"} {
 		t.Run(input, func(t *testing.T) {
 			got, err := NormalizeInput(input, nil)
 			if err == nil || got != "" {

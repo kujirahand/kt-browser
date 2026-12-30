@@ -150,10 +150,16 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1")
 
-	client := f.Client
-	if client == nil {
-		client = &http.Client{}
+	client := http.Client{}
+	if f.Client != nil {
+		client = *f.Client
 	}
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	tracker := &requestTrackingTransport{transport: transport, lastURL: req.URL.String()}
+	client.Transport = tracker
 	resp, err := client.Do(req)
 	if err != nil {
 		var urlErr *url.Error
@@ -207,7 +213,7 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 
-	finalURL := req.URL.String()
+	finalURL := tracker.lastURL
 	if resp.Request != nil && resp.Request.URL != nil {
 		finalURL = resp.Request.URL.String()
 	}
@@ -217,6 +223,16 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 		StatusCode:  resp.StatusCode,
 		Body:        body,
 	}, nil
+}
+
+type requestTrackingTransport struct {
+	transport http.RoundTripper
+	lastURL   string
+}
+
+func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.lastURL = req.URL.String()
+	return t.transport.RoundTrip(req)
 }
 
 // decodeBody は本文を UTF-8 にデコードする Reader を返す。

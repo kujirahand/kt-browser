@@ -490,6 +490,12 @@ func (a *App) submitInput() {
 	case modeURL:
 		target, err := core.NormalizeInput(text, a.currentURL())
 		if err != nil {
+			safe := redactURLPasswords(text)
+			if safe == text && !strings.Contains(text, "://") && !strings.HasPrefix(text, "//") {
+				safe = strings.TrimPrefix(redactURLPasswords("//"+text), "//")
+			}
+			a.input = []rune(safe)
+			a.cursor = len(a.input)
 			a.setError(err.Error())
 			return
 		}

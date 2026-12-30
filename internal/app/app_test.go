@@ -568,7 +568,7 @@ func TestTinyBarStatusAndModeClicks(t *testing.T) {
 }
 
 func TestInvalidURLShowsError(t *testing.T) {
-	a, _ := newTestApp(t, 80, 24)
+	a, screen := newTestApp(t, 80, 24)
 	a.enterURLMode()
 	a.input = []rune("https://user:secret@example.com:70000/")
 	a.submitInput()
@@ -577,6 +577,15 @@ func TestInvalidURLShowsError(t *testing.T) {
 	}
 	if a.history.Len() != 0 {
 		t.Fatalf("unexpected navigation")
+	}
+	a.draw()
+	for y := 0; y < 24; y++ {
+		if row := rowText(screen, y, 80); strings.Contains(row, "secret") {
+			t.Fatalf("password exposed on screen: %q", row)
+		}
+	}
+	if !strings.Contains(string(a.input), "example.com:70000/") || a.cursor != len(a.input) {
+		t.Fatalf("input is not editable: %q, cursor %d", string(a.input), a.cursor)
 	}
 }
 

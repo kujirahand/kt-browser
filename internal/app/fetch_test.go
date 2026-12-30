@@ -905,3 +905,29 @@ func TestFetchResponseWithoutRequestURL(t *testing.T) {
 		})
 	}
 }
+
+type redirectWithoutRequestTransport struct{}
+
+func (redirectWithoutRequestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path == "/old" {
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"/dir/new"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: io.NopCloser(strings.NewReader("hello"))}, nil
+}
+
+func TestFetchRedirectWithoutResponseRequest(t *testing.T) {
+	transport := redirectWithoutRequestTransport{}
+	client := &http.Client{Transport: transport}
+	fetcher := NewFetcher()
+	fetcher.Client = client
+	res, err := fetcher.Fetch("https://example.test/old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://example.test/dir/new"; res.FinalURL != want {
+		t.Fatalf("FinalURL = %q, want %q", res.FinalURL, want)
+	}
+	if client.Transport != transport {
+		t.Fatal("original client transport changed")
+	}
+}

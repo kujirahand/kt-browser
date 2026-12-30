@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -13,8 +12,6 @@ import (
 
 // SearchURLPrefix は URL でない入力を検索するときの DuckDuckGo Lite の URL。
 const SearchURLPrefix = "https://lite.duckduckgo.com/lite/?q="
-
-var schemeSepRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.\-]*://`)
 
 // SearchURL はクエリを DuckDuckGo Lite の検索URLに変換する。
 func SearchURL(query string) string {
@@ -33,7 +30,16 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
 		authority = authority[:i]
 	}
-	explicit := schemeSepRe.MatchString(s) || strings.HasPrefix(s, "//") || strings.Contains(authority, "@")
+	hasSchemeSeparator := strings.Contains(s, "://")
+	if !hasSchemeSeparator && strings.ContainsFunc(s, unicode.IsSpace) {
+		return SearchURL(s), nil
+	}
+	at := strings.LastIndexByte(authority, '@')
+	hasPassword := at >= 0 && strings.Contains(authority[:at], ":")
+	if !hasSchemeSeparator && !strings.HasPrefix(s, "//") && at >= 0 && !hasPassword {
+		return SearchURL(s), nil
+	}
+	explicit := hasSchemeSeparator || strings.HasPrefix(s, "//") || hasPassword
 	if explicit {
 		raw := s
 		if strings.HasPrefix(s, "//") {
@@ -42,7 +48,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 				scheme = base.Scheme
 			}
 			raw = scheme + ":" + s
-		} else if !schemeSepRe.MatchString(s) {
+		} else if !hasSchemeSeparator {
 			raw = "https://" + s
 		}
 		u, err := url.Parse(raw)
@@ -50,9 +56,6 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 			return "", errors.New("無効なURLです")
 		}
 		return normalizeURL(u), nil
-	}
-	if strings.ContainsFunc(s, unicode.IsSpace) {
-		return SearchURL(s), nil
 	}
 	if base != nil && isRelativeRef(s) {
 		if ref, err := url.Parse(s); err == nil {
