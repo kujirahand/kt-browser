@@ -252,34 +252,57 @@ func refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
 	if !res.IsHTML() {
 		return "", false, nil
 	}
-	content, ok := findMetaRefresh(res.Body)
-	if !ok {
-		return "", false, nil
+	if err := ctx.Err(); err != nil {
+		return "", false, err
 	}
-	_, target, ok := core.ParseMetaRefresh(content)
-	if !ok || target == "" {
-		return "", false, nil
+	type result struct {
+		target string
+		ok     bool
 	}
-	base, err := url.Parse(res.FinalURL)
-	if err != nil {
-		return "", false, nil
-	}
-	ref, err := url.Parse(target)
-	if err != nil {
-		return "", false, nil
-	}
-	resolveBase := base
-	if !ref.IsAbs() && bytes.Contains(bytes.ToLower(res.Body), []byte("<base")) {
+	ch := make(chan result, 1)
+	go func() {
+		target, ok := parseRefreshTarget(res)
+		ch <- result{target, ok}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", false, ctx.Err()
+	case r := <-ch:
 		if err := ctx.Err(); err != nil {
 			return "", false, err
 		}
+		return r.target, r.ok, nil
+	}
+}
+
+var parseRefreshTarget = refreshTargetParsed
+
+func refreshTargetParsed(res *Result) (string, bool) {
+	content, ok := findMetaRefresh(res.Body)
+	if !ok {
+		return "", false
+	}
+	_, target, ok := core.ParseMetaRefresh(content)
+	if !ok || target == "" {
+		return "", false
+	}
+	base, err := url.Parse(res.FinalURL)
+	if err != nil {
+		return "", false
+	}
+	ref, err := url.Parse(target)
+	if err != nil {
+		return "", false
+	}
+	resolveBase := base
+	if !ref.IsAbs() && bytes.Contains(bytes.ToLower(res.Body), []byte("<base")) {
 		if documentURL, ok := core.DocumentBase(res.Body, res.FinalURL); ok {
 			resolveBase, _ = url.Parse(documentURL)
 		}
 	}
 	next := resolveBase.ResolveReference(ref)
 	if !core.IsNavigableScheme(next.Scheme) || next.Host == "" {
-		return "", false, nil
+		return "", false
 	}
 	next.Fragment, next.RawFragment = "", ""
 	base.Fragment, base.RawFragment = "", ""
@@ -293,9 +316,9 @@ func refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
 		nextCompare.Path = "/"
 	}
 	if nextCompare.String() == baseCompare.String() {
-		return "", false, nil
+		return "", false
 	}
-	return next.String(), true, nil
+	return next.String(), true
 }
 
 // normalizeRefreshHost は比較用 URL のホスト名と既定ポートを正規化する。
@@ -314,63 +337,47 @@ func normalizeRefreshHost(u *url.URL) {
 	}
 }
 
-// findMetaRefresh は最初の <meta http-equiv="refresh"> の content 属性を返す。
-// トークナイザを使うので script/style 内の文字列には反応しない。
-// <template> の中身は描画されない（ブラウザも適用しない）ので、その中の meta は無視する。
+// findMetaRefresh は HTML 名前空間の template 外にある最初の refresh を返す。
 func findMetaRefresh(body []byte) (string, bool) {
-	z := html.NewTokenizer(bytes.NewReader(body))
-	template := 0 // 開いている <template> の深さ
-	svg := 0
-	for {
-		switch token := z.Next(); token {
-		case html.ErrorToken:
-			return "", false
-		case html.EndTagToken:
-			name, _ := z.TagName()
-			if string(name) == "svg" && svg > 0 {
-				svg--
-			} else if string(name) == "template" && svg == 0 && template > 0 {
-				template--
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		return "", false
+	}
+	var visit func(*html.Node) (string, bool)
+	visit = func(n *html.Node) (string, bool) {
+		if n.Type == html.ElementNode && n.Namespace == "" {
+			if n.Data == "template" {
+				return "", false
 			}
-		case html.StartTagToken, html.SelfClosingTagToken:
-			name, hasAttr := z.TagName()
-			if string(name) == "svg" {
-				if token == html.StartTagToken {
-					svg++
-				}
-				continue
-			}
-			if svg > 0 {
-				continue
-			}
-			if string(name) == "template" {
-				// template は空要素ではないので、<template/> も開始タグとして扱われる
-				template++
-				continue
-			}
-			if string(name) != "meta" || !hasAttr || template > 0 {
-				continue
-			}
-			// 同じ属性が重複していたら、ブラウザと同じく最初の値を使う
-			var equiv, content string
-			hasEquiv, hasContent := false, false
-			for more := true; more; {
-				var k, v []byte
-				k, v, more = z.TagAttr()
-				switch string(k) {
-				case "http-equiv":
-					if !hasEquiv {
-						equiv, hasEquiv = string(v), true
+			if n.Data == "meta" {
+				var equiv, content string
+				var hasEquiv, hasContent bool
+				for _, a := range n.Attr {
+					if a.Namespace != "" {
+						continue
 					}
-				case "content":
-					if !hasContent {
-						content, hasContent = string(v), true
+					switch a.Key {
+					case "http-equiv":
+						if !hasEquiv {
+							equiv, hasEquiv = a.Val, true
+						}
+					case "content":
+						if !hasContent {
+							content, hasContent = a.Val, true
+						}
 					}
 				}
+				if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {
+					return content, true
+				}
 			}
-			if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if content, ok := visit(c); ok {
 				return content, true
 			}
 		}
+		return "", false
 	}
+	return visit(doc)
 }

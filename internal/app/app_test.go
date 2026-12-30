@@ -579,3 +579,31 @@ func TestInvalidURLShowsError(t *testing.T) {
 		t.Fatalf("unexpected navigation")
 	}
 }
+
+func TestCredentialsHiddenInDisplay(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "hello")
+	}))
+	defer server.Close()
+	a, _ := newTestApp(t, 120, 24)
+	target := strings.Replace(server.URL, "http://", "http://user:secret@", 1)
+	if !a.load(target) {
+		t.Fatal(a.status)
+	}
+	if strings.Contains(a.topBarText(), "secret") || strings.Contains(a.status, "secret") {
+		t.Fatal("password exposed")
+	}
+	if a.res.FinalURL != target {
+		t.Fatalf("URL changed: %q", a.res.FinalURL)
+	}
+	server.Close()
+	if a.load(target) {
+		t.Fatal("expected failure")
+	}
+	if strings.Contains(a.status, "secret") {
+		t.Fatalf("password exposed in error: %s", a.status)
+	}
+	if got := redactURLPasswords(`Get "http://user:secret@example.com/": failed`); strings.Contains(got, "secret") {
+		t.Fatal(got)
+	}
+}

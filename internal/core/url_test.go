@@ -54,6 +54,8 @@ func TestNormalizeInput(t *testing.T) {
 		{"絶対パス", "/about", base, "https://example.com/about"},
 		{"親ディレクトリ", "../up.html", base, "https://example.com/up.html"},
 		{"カレントディレクトリ", "./next.html", base, "https://example.com/dir/next.html"},
+		{"@ を含むクエリ", "?q=a@b", base, "https://example.com/dir/page.html?q=a@b"},
+		{"@ を含むフラグメント", "#a@b", base, "https://example.com/dir/page.html#a@b"},
 		{"クエリのみ", "?q=2", base, "https://example.com/dir/page.html?q=2"},
 		{"フラグメントのみ", "#top", base, "https://example.com/dir/page.html#top"},
 		{"プロトコル相対 base あり", "//cdn.example.org/x", base, "https://cdn.example.org/x"},

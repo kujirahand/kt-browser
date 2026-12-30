@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -187,12 +188,12 @@ func (a *App) anchorOnly(target string) (string, bool) {
 
 // load は target を取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
 func (a *App) load(target string) bool {
-	a.setStatus("読み込み中: " + target)
+	a.setStatus("読み込み中: " + displayURL(target))
 	a.draw() // 取得はブロッキングなので、先に状態を描画しておく
 
 	res, err := a.fetcher.Fetch(target)
 	if err != nil {
-		a.setError("読み込み失敗: " + err.Error())
+		a.setError("読み込み失敗: " + redactURLPasswords(err.Error()))
 		return false
 	}
 	w, _ := a.screen.Size()
@@ -736,7 +737,7 @@ func (a *App) topBarText() string {
 	if a.page != nil && a.page.Title != "" {
 		title = a.page.Title
 	}
-	return title + " | " + a.res.FinalURL
+	return title + " | " + displayURL(a.res.FinalURL)
 }
 
 // rowWriter は1行に左から文字を描く。幅0の文字（結合濁点 U+3099 など）は捨てずに、
@@ -1048,4 +1049,24 @@ func (a *App) drawStatus(x, y, w int) int {
 		style = styleBarError
 	}
 	return a.drawText(x, y, w, a.status, style)
+}
+
+// displayURL は通信に使う URL を変えずにパスワードを隠す。
+func displayURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return redactURLPasswords(raw)
+	}
+	if u.User != nil {
+		if _, ok := u.User.Password(); ok {
+			u.User = url.UserPassword(u.User.Username(), "****")
+		}
+	}
+	return u.String()
+}
+
+var urlPasswordPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^\s/@:]+:)[^\s/@]*(@)`)
+
+func redactURLPasswords(s string) string {
+	return urlPasswordPattern.ReplaceAllString(s, "${1}****${2}")
 }

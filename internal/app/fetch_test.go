@@ -200,6 +200,8 @@ func TestFindMetaRefresh(t *testing.T) {
 		wantOK bool
 	}{
 		{"SVG の自己終了 template の後", `<svg><template/></svg><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
+		{"foreignObject 内の HTML", `<svg><foreignObject><meta http-equiv="refresh" content="0;url=/a"></foreignObject></svg>`, "0;url=/a", true},
+		{"foreignObject 内の template", `<svg><foreignObject><template><meta http-equiv="refresh" content="0;url=/a"></template></foreignObject></svg>`, "", false},
 		{"通常", `<meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
 		{"template内は無視", `<template><meta http-equiv="refresh" content="0;url=/t"></template>`, "", false},
 		{"template の後は有効", `<template><meta http-equiv="refresh" content="0;url=/t"></template><meta http-equiv="refresh" content="0;url=/a">`, "0;url=/a", true},
@@ -795,7 +797,41 @@ func TestRefreshTargetContextAndAbsolute(t *testing.T) {
 		t.Fatalf("relative: %q %v %v", got, ok, err)
 	}
 	res.Body = []byte(`<base href="/other/"><meta http-equiv="refresh" content="0;url=https://other.example/next">`)
-	if got, ok, err := refreshTarget(ctx, res); got != "https://other.example/next" || !ok || err != nil {
+	if got, ok, err := refreshTarget(context.Background(), res); got != "https://other.example/next" || !ok || err != nil {
 		t.Fatalf("absolute: %q %v %v", got, ok, err)
+	}
+}
+
+func TestFetchTimeoutDuringRefreshParsing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<html></html>")
+	}))
+	defer server.Close()
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	original := parseRefreshTarget
+	parseRefreshTarget = func(*Result) (string, bool) {
+		close(started)
+		<-release
+		close(done)
+		return "", false
+	}
+	defer func() { close(release); <-done; parseRefreshTarget = original }()
+	f := NewFetcher()
+	f.Timeout = 100 * time.Millisecond
+	result := make(chan error, 1)
+	go func() { _, err := f.Fetch(server.URL); result <- err }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("parse did not start")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Fetch did not return after deadline")
 	}
 }

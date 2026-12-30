@@ -29,7 +29,11 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	explicit := schemeSepRe.MatchString(s) || strings.HasPrefix(s, "//") || strings.Contains(strings.SplitN(s, "/", 2)[0], "@")
+	authority := s
+	if i := strings.IndexAny(authority, "/?#"); i >= 0 {
+		authority = authority[:i]
+	}
+	explicit := schemeSepRe.MatchString(s) || strings.HasPrefix(s, "//") || strings.Contains(authority, "@")
 	if explicit {
 		raw := s
 		if strings.HasPrefix(s, "//") {
