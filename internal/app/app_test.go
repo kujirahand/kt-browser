@@ -844,6 +844,26 @@ func TestUnavailableHistoryShortcutsPreserveURLInput(t *testing.T) {
 	}
 }
 
+func TestUnavailableBackCancelsLinkNumber(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		fmt.Fprint(w, `<a href="/next">next</a>`)
+	}))
+	defer srv.Close()
+	a, _ := newTestApp(t, 80, 24)
+	a.open(srv.URL)
+	if len(a.page.Links) != 1 {
+		t.Fatalf("links = %v", a.page.Links)
+	}
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '0', 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlP, 0, 0))
+	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '1', 0))
+	if requests.Load() != 1 || a.status != "戻れるページがありません" {
+		t.Fatalf("requests = %d, status = %q", requests.Load(), a.status)
+	}
+}
+
 func TestDisabledBottomButtonsPreserveURLInput(t *testing.T) {
 	a, screen := newTestApp(t, 110, 24)
 	a.enterURLMode()

@@ -173,8 +173,13 @@ func equalRawHost(a, b string) bool {
 
 func looksLikeCredentials(s string) bool {
 	colon := strings.IndexByte(s, ':')
-	prefixOK := colon > 0 && !strings.ContainsAny(s[:colon], "/@") && !strings.ContainsFunc(s[:colon], unicode.IsSpace)
-	lastAt := strings.LastIndexByte(s, '@')
+	secondColon := -1
+	if colon >= 0 {
+		if offset := strings.IndexByte(s[colon+1:], ':'); offset >= 0 {
+			secondColon = colon + 1 + offset
+		}
+	}
+	prefixOK := colon > 0 && !strings.ContainsAny(s[:colon], "/@") && !strings.ContainsFunc(s[:colon], unicode.IsSpace) && !startsWithTime(s[colon+1:])
 	lastContent := -1
 	for i, r := range s {
 		if r != '/' && r != '?' && r != '#' && !unicode.IsSpace(r) {
@@ -206,7 +211,7 @@ func looksLikeCredentials(s string) bool {
 	slashAfterColon := false
 	for i, r := range s {
 		if r == '@' && prefixOK && i > colon {
-			if i < lastContent && !strings.Contains(s[colon+1:i], ":") {
+			if i < lastContent && (secondColon < 0 || secondColon >= i) {
 				return true
 			}
 			prev, _ := utf8.DecodeLastRuneInString(s[:i])
@@ -218,9 +223,8 @@ func looksLikeCredentials(s string) bool {
 		if r == ':' && hasDot && i < lastHostAt {
 			return true
 		}
-		if r == ':' && !strings.HasPrefix(s[i+1:], "//") && i < lastAt && i > tokenStart && !hasSlashAt && !allDigits {
-			next, _ := utf8.DecodeRuneInString(s[i+1:])
-			if !unicode.IsSpace(next) {
+		if r == ':' && !strings.HasPrefix(s[i+1:], "//") && i < lastHostAt && i > tokenStart && !hasSlashAt && !allDigits {
+			if !startsWithTime(s[i+1:]) {
 				return true
 			}
 		}
@@ -245,6 +249,19 @@ func looksLikeCredentials(s string) bool {
 		}
 	}
 	return false
+}
+
+// startsWithTime reports a whitespace-prefixed time such as " 10:30".
+func startsWithTime(s string) bool {
+	trimmed := strings.TrimLeftFunc(s, unicode.IsSpace)
+	if len(trimmed) == len(s) {
+		return false
+	}
+	i := 0
+	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {
+		i++
+	}
+	return i > 0 && i+1 < len(trimmed) && trimmed[i] == ':' && trimmed[i+1] >= '0' && trimmed[i+1] <= '9'
 }
 
 func knownUnsupportedScheme(s string) bool {

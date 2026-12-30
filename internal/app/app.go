@@ -333,6 +333,7 @@ loop:
 
 func (a *App) back() {
 	if !a.history.CanBack() {
+		a.digit = 0
 		a.setStatus("戻れるページがありません")
 		return
 	}
@@ -347,6 +348,7 @@ func (a *App) back() {
 
 func (a *App) forward() {
 	if !a.history.CanForward() {
+		a.digit = 0
 		a.setStatus("進めるページがありません")
 		return
 	}
@@ -362,6 +364,7 @@ func (a *App) forward() {
 func (a *App) reload() {
 	u, ok := a.history.Current()
 	if !ok {
+		a.digit = 0
 		a.setStatus("再読込するページがありません")
 		return
 	}
@@ -599,7 +602,9 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 	case tcell.KeyRune:
 		if d, ok := digitOf(ev); ok {
 			a.digit = d
-			a.setStatus(fmt.Sprintf("リンク番号: %c_", d))
+			if a.status != "戻れるページがありません" && a.status != "進めるページがありません" && a.status != "再読込するページがありません" {
+				a.setStatus(fmt.Sprintf("リンク番号: %c_", d))
+			}
 			return
 		}
 		switch ev.Rune() {
