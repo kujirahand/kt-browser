@@ -327,14 +327,24 @@ func (rd *renderer) consumeWork() bool {
 	return true
 }
 
+func (rd *renderer) canWalk() bool {
+	if rd.work != nil && *rd.work <= 0 {
+		rd.stopped = true
+	}
+	return !rd.stopped && rd.depth < maxDepth && len(rd.lines) < MaxLines && rd.cells < MaxCells
+}
+
 func (rd *renderer) walkChildren(n *html.Node) {
-	for c := n.FirstChild; c != nil && !rd.stopped; c = c.NextSibling {
+	if !rd.canWalk() {
+		return
+	}
+	for c := n.FirstChild; c != nil && rd.canWalk(); c = c.NextSibling {
 		rd.walk(c)
 	}
 }
 
 func (rd *renderer) walk(n *html.Node) {
-	if rd.stopped || rd.depth >= maxDepth || len(rd.lines) >= MaxLines || rd.cells >= MaxCells {
+	if !rd.canWalk() {
 		return
 	}
 	rd.depth++
@@ -504,7 +514,7 @@ func (rd *renderer) tableRow(n *html.Node) {
 	}
 	rd.inline++
 	count := 0
-	for c := n.FirstChild; c != nil && !rd.stopped; c = c.NextSibling {
+	for c := n.FirstChild; c != nil && rd.canWalk(); c = c.NextSibling {
 		if c.Type == html.ElementNode && (c.DataAtom == atom.Td || c.DataAtom == atom.Th) {
 			if !rd.consumeWork() {
 				break
@@ -585,6 +595,15 @@ func (rd *renderer) anchor(n *html.Node) {
 func (rd *renderer) resolve(href string) (string, bool) {
 	if !rd.consumeWork() {
 		return "", false
+	}
+	if rd.work != nil {
+		// 引数の走査やパースより先に、入力全体を共有予算へ計上する。
+		if len(href) > *rd.work || rd.baseLen > *rd.work-len(href) {
+			*rd.work = 0
+			rd.stopped = true
+			return "", false
+		}
+		*rd.work -= len(href) + rd.baseLen
 	}
 	href = strings.TrimSpace(href)
 	u, err := url.Parse(href)

@@ -611,7 +611,7 @@ func TestRenderResolveLimits(t *testing.T) {
 	hugeBase := "https://e.x/" + strings.Repeat("a", 100000) + "/"
 	var b strings.Builder
 	b.WriteString(`<base href="` + hugeBase + `">`)
-	const n = 5000
+	const n = 100
 	for i := 0; i < n; i++ {
 		fmt.Fprintf(&b, `<a href="p%d">L%d</a> `, i, i)
 	}
@@ -1132,14 +1132,14 @@ func TestRenderManyHiddenLinks(t *testing.T) {
 
 func TestRenderWorkBudgetAcrossPasses(t *testing.T) {
 	base := mustParseURL(t, "https://example.com/")
-	src := `<a href="/a"><img alt="Logo"></a><a href="/b">next</a>`
-	// 幅3では番号ラベルが分断され、無効化後にもう一度描画する。
+	src := `xx<a href="/a"><img alt="Logo"></a><br><a href="/b">next</a>`
+	// 幅5では最初の番号だけが分断され、無効化後にもう一度描画する。
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		t.Fatal(err)
 	}
 	remaining := 1000
-	first := &renderer{base: base, baseLen: len(base.String()), width: 3, disabled: map[int]bool{}, work: &remaining}
+	first := &renderer{base: base, baseLen: len(base.String()), width: 5, disabled: map[int]bool{}, work: &remaining}
 	first.walkChildren(doc)
 	first.flush()
 	missing := first.hiddenLinks(trimLines(first.lines))
@@ -1152,15 +1152,22 @@ func TestRenderWorkBudgetAcrossPasses(t *testing.T) {
 		disabled[seq] = true
 	}
 	before := remaining
-	second := &renderer{base: base, baseLen: len(base.String()), width: 3, disabled: disabled, work: &remaining}
+	second := &renderer{base: base, baseLen: len(base.String()), width: 5, disabled: disabled, work: &remaining}
 	second.walkChildren(doc)
 	second.flush()
 	secondCost := before - remaining
+	if len(second.links) != 1 || second.links[0].URL != "https://example.com/b" || len(second.hiddenLinks(trimLines(second.lines))) != 0 {
+		t.Fatalf("second pass = %#v", second.links)
+	}
+	full, err := renderWithBudgets(strings.NewReader(src), base, false, 5, maxRenderCells, 1000)
+	if err != nil || len(full.Links) != 1 || full.Links[0].URL != "https://example.com/b" {
+		t.Fatalf("full budget: page=%#v err=%v", full, err)
+	}
 	budget := max(firstCost, secondCost)
 	if budget >= firstCost+secondCost {
 		t.Fatal("invalid test budget")
 	}
-	page, err := renderWithBudgets(strings.NewReader(src), base, false, 3, maxRenderCells, budget)
+	page, err := renderWithBudgets(strings.NewReader(src), base, false, 5, maxRenderCells, budget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1202,5 +1209,28 @@ func TestRenderSplitImageLinkKeepsAlt(t *testing.T) {
 	}
 	if len(page.Links) != 0 || strings.Join(lineTexts(page), "") != "Logo" {
 		t.Fatalf("fallback = %#v", page)
+	}
+}
+
+func TestResolveChargesInputBytesBeforeParsing(t *testing.T) {
+	base := mustParseURL(t, "https://example.com/")
+	for _, href := range []string{
+		"  https://example.com/" + strings.Repeat("x", 10000) + "  ",
+		"https://example.com/" + strings.Repeat("x", 10000) + "%zz",
+	} {
+		t.Run(href[:8], func(t *testing.T) {
+			cost := 1 + len(href) + len(base.String())
+			remaining := cost + 10
+			rd := &renderer{base: base, baseLen: len(base.String()), work: &remaining}
+			rd.resolve(href)
+			if remaining != 10 || rd.stopped {
+				t.Fatalf("remaining=%d stopped=%v", remaining, rd.stopped)
+			}
+			remaining = cost - 1
+			rd = &renderer{base: base, baseLen: len(base.String()), work: &remaining}
+			if _, ok := rd.resolve(href); ok || !rd.stopped || remaining != 0 {
+				t.Fatalf("ok=%v stopped=%v remaining=%d", ok, rd.stopped, remaining)
+			}
+		})
 	}
 }

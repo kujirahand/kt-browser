@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -264,6 +265,8 @@ func refreshTarget(res *Result) (string, bool) {
 	next.Fragment, next.RawFragment = "", ""
 	base.Fragment, base.RawFragment = "", ""
 	baseCompare, nextCompare := *base, *next
+	normalizeRefreshHost(&baseCompare)
+	normalizeRefreshHost(&nextCompare)
 	if baseCompare.Path == "" {
 		baseCompare.Path = "/"
 	}
@@ -274,6 +277,21 @@ func refreshTarget(res *Result) (string, bool) {
 		return "", false
 	}
 	return next.String(), true
+}
+
+// normalizeRefreshHost は比較用 URL のホスト名と既定ポートを正規化する。
+func normalizeRefreshHost(u *url.URL) {
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		port = ""
+	}
+	if port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		u.Host = "[" + host + "]"
+	} else {
+		u.Host = host
+	}
 }
 
 // findMetaRefresh は最初の <meta http-equiv="refresh"> の content 属性を返す。

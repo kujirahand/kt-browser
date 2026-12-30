@@ -647,3 +647,14 @@ func TestFetchMetaRefreshEmptyPathSamePage(t *testing.T) {
 		t.Fatalf("unexpected refresh: %q", target)
 	}
 }
+
+func TestRefreshTargetNormalizesHost(t *testing.T) {
+	for _, target := range []string{"https://EXAMPLE.COM:443/#top", "https://EXAMPLE.COM/#top"} {
+		t.Run(target, func(t *testing.T) {
+			res := &Result{FinalURL: "https://example.com/", ContentType: "text/html", Body: []byte(`<meta http-equiv="refresh" content="0;url=` + target + `">`)}
+			if got, ok := refreshTarget(res); ok {
+				t.Errorf("refreshTarget = %q, want suppressed", got)
+			}
+		})
+	}
+}
