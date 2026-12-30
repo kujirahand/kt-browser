@@ -157,7 +157,7 @@ func (a *App) open(target string) {
 	a.leaveInput()
 	if frag, ok := a.anchorOnly(target); ok {
 		// TODO: ページ内アンカーへのスクロールに対応する
-		a.setStatus(fmt.Sprintf("ページ内リンク（#%s）への移動は未対応です", frag))
+		a.setStatus(fmt.Sprintf("ページ内リンク（#%s）への移動は未対応です", redactURLPasswords(frag)))
 		return
 	}
 	if a.load(target) {
@@ -1154,29 +1154,63 @@ func redactLeadingAuthority(s string) string {
 	return s[:i] + authority + redactAuthorities(s[end:])
 }
 
-// redactAuthorities は s に含まれる "//" に続くオーソリティのユーザー情報をすべて伏せる。
+// credentialDelims は redactAuthorities がパスワードの範囲を探すときの区切り文字で、狭い順に並ぶ。
+// 直前の区切り以降に ":" がなければ、パスワードに引用符などが含まれているとみなして次の段階で探し直す。
+// 空白と "/?#"（オーソリティを終わらせるのでパスワードには含まれない）は最後の段階でも区切りとする。
+var credentialDelims = [...]string{
+	"/?#\"'`<>\\=&;,()",
+	"/?#",
+}
+
+// redactAuthorities は s に含まれる認証情報をすべて伏せる。各 "@" について、直前の区切り以降で最初に現れる
+// ":" の次から "@" の手前までを "****" に置き換える。連続スラッシュや引用符などの区切り方に左右されない。
 func redactAuthorities(s string) string {
-	var out strings.Builder
-	for {
-		i := strings.Index(s, "//")
-		if i < 0 {
-			out.WriteString(s)
-			return out.String()
-		}
-		i += len("//")
-		out.WriteString(s[:i])
-		s = s[i:]
-		end := strings.IndexAny(s, "/?# \t\r\n\"<>\\")
-		if end < 0 {
-			end = len(s)
-		}
-		authority := s[:end]
-		if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-			out.WriteString("****")
-			out.WriteString(authority[at:])
-		} else {
-			out.WriteString(authority)
-		}
-		s = s[end:]
+	var start, colon [len(credentialDelims)]int
+	for k := range colon {
+		colon[k] = -1
 	}
+	diff := make([]int, len(s)+1) // 伏せる範囲を差分で記録し、"@" が多くても線形時間で済ませる
+	hidden := false
+	for i, r := range s {
+		switch r {
+		case ':':
+			for k := range colon {
+				if colon[k] < start[k] {
+					colon[k] = i
+				}
+			}
+		case '@':
+			for k := range colon {
+				if colon[k] >= start[k] {
+					if colon[k]+1 < i {
+						diff[colon[k]+1]++
+						diff[i]--
+						hidden = true
+					}
+					break
+				}
+			}
+		default:
+			for k, delims := range credentialDelims {
+				if unicode.IsSpace(r) || strings.ContainsRune(delims, r) {
+					start[k] = i + utf8.RuneLen(r)
+				}
+			}
+		}
+	}
+	if !hidden {
+		return s
+	}
+	var out strings.Builder
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		prev := depth
+		depth += diff[i]
+		if depth == 0 {
+			out.WriteByte(s[i])
+		} else if prev == 0 {
+			out.WriteString("****")
+		}
+	}
+	return out.String()
 }

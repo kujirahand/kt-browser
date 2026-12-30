@@ -179,7 +179,10 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 		if errors.As(err, &urlErr) {
 			safe := *urlErr
 			safe.URL = redactURLPasswords(safe.URL)
-			if strings.HasPrefix(safe.Err.Error(), "failed to parse Location header ") {
+			if hasNilURLError(&safe) {
+				// カスタム RoundTripper が Err のない url.Error を返すと Error() が panic するので置き換える
+				safe.Err = errors.New("通信に失敗しました")
+			} else if strings.HasPrefix(safe.Err.Error(), "failed to parse Location header ") {
 				safe.Err = errors.New("リダイレクト先のURLが不正です")
 			} else {
 				safe.Err = redactedError{safe.Err}
@@ -301,6 +304,18 @@ type redactedError struct{ error }
 
 func (e redactedError) Error() string { return redactURLPasswords(e.error.Error()) }
 func (e redactedError) Unwrap() error { return e.error }
+
+// hasNilURLError は err の連鎖に Err が nil の url.Error があるか調べる。http.Client は RoundTripper の
+// エラーを url.Error で包むので、外側だけでなく内側の url.Error も確かめる。
+func hasNilURLError(err error) bool {
+	for err != nil {
+		if urlErr, ok := err.(*url.Error); ok && (urlErr == nil || urlErr.Err == nil) {
+			return true
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
+}
 
 // refreshTarget は HTML の meta refresh の移動先を返す。
 // 移動先がない・自分自身・http/https 以外の場合は ok が false。

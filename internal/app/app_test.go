@@ -866,6 +866,60 @@ func TestDisplayURLRedactsEmbeddedCredentials(t *testing.T) {
 	}
 }
 
+func TestRedactCredentialsRegardlessOfDelimiters(t *testing.T) {
+	for _, raw := range []string{
+		"https://a.example///user:secret@b.example/",
+		"https://a.example/go?next=///user:secret@b.example/",
+		`https://a.example/go?next=https://user:sec\ret@b.example/`,
+		`https://a.example/go?next=https://user:sec"ret@b.example/`,
+		"https://a.example/go?next=https://user:sec<ret>@b.example/",
+		"https://a.example/go?next=https://user:sec@ret@b.example/",
+		"https://a.example/go?next=user:secret@b.example/",
+		"https://a.example/go?next=https://user:secret@b.example/&x=" + string(rune(0x3000)) + "user:secret@c.example/",
+		`Get "https://a.example///user:secret@b.example/": dial tcp: no such host`,
+		"//user:secret@b.example/",
+	} {
+		for name, got := range map[string]string{
+			"displayURL":         displayURL(raw),
+			"redactURLPasswords": redactURLPasswords(raw),
+		} {
+			if strings.Contains(got, "sec") || strings.Contains(got, "ret") {
+				t.Errorf("%s(%q) = %q, password exposed", name, raw, got)
+			}
+			if !strings.Contains(got, "b.example/") {
+				t.Errorf("%s(%q) = %q, host lost", name, raw, got)
+			}
+		}
+	}
+	for _, tc := range []struct{ raw, want string }{
+		{"https://a.example///user:secret@b.example/", "https://a.example///user:****@b.example/"},
+		{`Get "//user:sec"ret@b.example/": no such host`, `Get "//user:****@b.example/": no such host`},
+		{"dial tcp: lookup admin@example.test", "dial tcp: lookup admin@example.test"},
+		{"https://a.example/go?next=https://u2@b.example/", "https://a.example/go?next=https://u2@b.example/"},
+	} {
+		if got := redactURLPasswords(tc.raw); got != tc.want {
+			t.Errorf("redactURLPasswords(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestAnchorNoticeRedactsPassword(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "hello")
+	}))
+	defer srv.Close()
+	a, screen := newTestApp(t, 120, 24)
+	a.open(srv.URL + "/page")
+	a.open(srv.URL + "/page#https://user:secret@b.example/")
+	if !strings.Contains(a.status, "未対応") || strings.Contains(a.status, "secret") {
+		t.Fatalf("status = %q", a.status)
+	}
+	a.draw()
+	if row := rowText(screen, 23, 120); strings.Contains(row, "secret") {
+		t.Fatalf("password exposed on screen: %q", row)
+	}
+}
+
 func TestCredentialsHiddenInDisplay(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "hello")

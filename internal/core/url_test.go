@@ -299,6 +299,93 @@ func TestNormalizeInputCredentialRegions(t *testing.T) {
 	}
 }
 
+// TestNormalizeInputCredentialRegionsReview45 はレビュー45回目の指摘の回帰テスト。
+func TestNormalizeInputCredentialRegionsReview45(t *testing.T) {
+	base, err := url.Parse("https://example.com/dir/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		input string
+		base  *url.URL
+	}{
+		// 1. "@" のホスト部にドットがあればポート番号らしいコロンの免除を取り消す
+		{"first.last:123456 @example.com", nil},
+		{"alice@corp.com:123456 @example.com", nil},
+		// 2. バージョン・番号表記の免除は連絡語が続く場合だけ
+		{"123: my secret @intranet", nil},
+		{"123456: secret@example.com", nil},
+		{"user.1: secret@example.com", nil},
+		// 3. パスワード中の "/"
+		{"user:my secret/part@example.com", nil},
+		{"open https://user:sec/ret@example.com", nil},
+		{"/user:sec/ret@example.com", nil},
+		{"/user:sec/ret@example.com", base},
+		// 4. 相対参照は "?" "#" より後ろの "@" も含めて判定する
+		{"/user:sec?ret@example.com", base},
+		// 5. 2つ目のスキームの権限部、パス内の認証情報
+		{"open https://a.example/go?next=https://user:secret@b.example/", nil},
+		{"see https://a.example/user:secret@b.example", nil},
+		// 6. メンション語のコロン
+		{"@user:my secret@example.com", nil},
+		{"login @user:secret@example.com", nil},
+		// 7. 大文字始まりなだけの語はラベルではない
+		{"User: pass@example.com", nil},
+		{"Admin: my secret@example.com", nil},
+	} {
+		if got, err := NormalizeInput(tt.input, tt.base); err == nil || got != "" {
+			t.Errorf("NormalizeInput(%q, base=%v) = %q, %v; want error and empty URL", tt.input, tt.base != nil, got, err)
+		}
+	}
+	// "会議室" は「会議室」、"渋谷" は「渋谷」。
+	for _, input := range []string{
+		// 1. ドットのないメンションならポート番号の免除のまま
+		"see example.com:8080/api @team",
+		"connect to localhost:8080 @team",
+		// 2. 連絡語が続くバージョン・番号表記
+		"version 1.2: contact alice@example.com",
+		"step 1: email alice@example.com",
+		// 5. URL のパス内部のコロン
+		"see https://en.wikipedia.org/wiki/Help:Contents @team",
+		// 7. 既知のラベル語・日本語ラベル（「宛先」）
+		"Note: contact alice@example.com",
+		"Error: foo@bar.com not found",
+		"宛先: alice@example.com",
+		// 8. 日本語に接する時刻（「会議」「集合」「頃」、全角チルダ）
+		"会議10:30 @会議室",
+		"10:30集合 @会議室",
+		"10:30頃 @渋谷",
+		"10:30～ @会議室",
+		"10:30(JST) @会議室",
+		// 9. ラベルの後のドットのないメンション
+		"Note: ping @alice",
+		"宛先: @alice",
+		"Note: meeting at 10:30 @station",
+		// 10. ポート番号の後の区切り、IPv6 リテラル、数字を含む日本語ラベル（「第1章」と全角コロン）、単独の時刻
+		"see http://localhost:8080, @team",
+		"connect to localhost:8080?q=1 @team",
+		"connect to (localhost:8080) @team",
+		"connect to [::1]:8080 @team",
+		"第1章：alice@example.com",
+		"10:30",
+	} {
+		if got, err := NormalizeInput(input, nil); err != nil || got != SearchURL(input) {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want %q", input, got, err, SearchURL(input))
+		}
+	}
+	// 4. 通常の相対パス・クエリ（時刻を含むものも）は従来どおり解決する。
+	for _, tt := range []struct{ input, want string }{
+		{"/about", "https://example.com/about"},
+		{"?q=10:30", "https://example.com/dir/page.html?q=10:30"},
+		{"/search?q=10:30#top", "https://example.com/search?q=10:30#top"},
+		{"?q=foo:bar@example.com", "https://example.com/dir/page.html?q=foo:bar@example.com"},
+	} {
+		if got, err := NormalizeInput(tt.input, base); err != nil || got != tt.want {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want %q", tt.input, got, err, tt.want)
+		}
+	}
+}
+
 func TestNumericTokenEnd(t *testing.T) {
 	long := "8080" + strings.Repeat(" ", 1<<16) + "x"
 	for _, tt := range []struct {
@@ -308,6 +395,9 @@ func TestNumericTokenEnd(t *testing.T) {
 		{"8080", true},
 		{"8080 @team", true},
 		{"8080/api", true},
+		{"8080, @team", true},
+		{"8080?q=1", true},
+		{"8080) @team", true},
 		{long, true},
 		{"8080@example.com", false},
 		{"80x", false},

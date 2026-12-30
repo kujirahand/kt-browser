@@ -962,6 +962,24 @@ func TestFetchResponseWithoutRequestURL(t *testing.T) {
 	}
 }
 
+type nilURLErrorTransport struct{}
+
+func (nilURLErrorTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return nil, &url.Error{Op: "Get", URL: req.URL.String()}
+}
+
+func TestFetchURLErrorWithoutCause(t *testing.T) {
+	fetcher := NewFetcher()
+	fetcher.Client = &http.Client{Transport: nilURLErrorTransport{}}
+	res, err := fetcher.Fetch("https://user:secret@example.test/page")
+	if err == nil || res != nil {
+		t.Fatalf("res = %v, err = %v", res, err)
+	}
+	if msg := err.Error(); strings.Contains(msg, "secret") || !strings.Contains(msg, "通信に失敗しました") {
+		t.Fatalf("err = %q", msg)
+	}
+}
+
 type redirectWithoutRequestTransport struct{}
 
 func (redirectWithoutRequestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
