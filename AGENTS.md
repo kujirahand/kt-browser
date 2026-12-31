@@ -53,6 +53,7 @@ go test -race ./... -count=1
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
 | `internal/core/bookmark.go` | 設定ファイル（TOML）の `[bookmark]` の読み取りと書き換え |
 | `internal/core/find.go` | ページ内検索。折り返した行をつなげて探す |
+| `internal/core/selection.go` | 選択範囲の文字の取り出し |
 | `internal/core/anchor.go` | ページ内リンク（`#...`）の移動先の行 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
@@ -61,6 +62,8 @@ go test -race ./... -count=1
 | `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
+| `internal/app/selection.go` | キーとマウスでの選択 |
+| `internal/app/clipboard.go` | クリップボードへのコピー（OS のコマンドと OSC 52） |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（検索ボックス・使い方）と、埋め込んだ README の表示 |
 | `internal/core/markdown.go` | README の Markdown から HTML への変換 |
@@ -211,6 +214,12 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 折り返した行は `Line.Wrapped` で続きと分かるようにし、省いた空白は `WrapSpace`、行頭の字下げは `Indent` に入れます。
 行を折り返す処理を加えたら、これらも設定してください（語の途中で折り返す日本語が見つからなくなるため）。
+
+### 選択とコピー
+
+- コピーする文字は `core.SelectedText` で作る。ページ由来の制御文字を除くので、貼り付けた先で命令が動かない
+- 本文のリンクと欄は、ボタンを押したときではなく、動かさずに離したときに操作する。リンクの文字からもドラッグを始められるようにするため
+- `newApp` は端末のコピー機能だけを使い、OS のコマンドを使うのは `Run` だけ。テストから利用者のクリップボードを変えない
 
 ### 貼り付け
 

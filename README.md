@@ -144,8 +144,10 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
 | `/` | [Find in page](#find-in-page) |
+| `v` / `V` | Start [selecting](#select-and-copy) characters / lines |
 | `:` or `：` | Command mode |
 | mouse wheel | Scroll |
+| drag | [Select](#select-and-copy) |
 
 In URL / command input: `Enter` submits, `Esc` cancels, `←` `→` `Home` `End`
 (`Ctrl+A` / `Ctrl+E`) move the cursor, `Backspace` / `Delete` delete, `Ctrl+U`
@@ -177,6 +179,31 @@ the first match below the top of the screen. The bottom bar shows the count, suc
   with `Ctrl+T`.
 - Opening another page ends the search. Only the first 10,000 matches are used.
 - Matches in the part of a `<pre>` line cut off at the right edge are counted, even though they are not visible.
+
+## Select and copy
+
+Drag over the page with the mouse, or press `v` (characters) or `V` (lines), to start selecting. Press `y` to copy to the
+clipboard.
+
+With the keyboard, the selection starts at the first character on the screen, or at the current match if [find in
+page](#find-in-page) shows one. Move the cursor to where you want to start and press the same key again to restart from there.
+
+| Key | Action |
+| --- | --- |
+| `h` `j` `k` `l`, arrow keys | Move the cursor |
+| `0` / `$`, `Home` / `End` | Start / end of the line |
+| `g` / `G` | Top / bottom of the page |
+| `Space`, `PageDown` / `PageUp` | Move one screen |
+| `v` / `V` | Switch to characters / lines. If already in that mode, restart from the cursor |
+| `o` | Move the other end |
+| `y`, `Enter` | Copy |
+| `Esc`, `q` | End the selection |
+
+- Lines wrapped to the screen width are joined without a line break. Link and field numbers and control characters are left out.
+- Dragging to the edge of the screen scrolls while selecting. Links and fields open when you release the button without dragging.
+- KTB copies with `pbcopy` on macOS, PowerShell on Windows, and `wl-copy`, `xclip` or `xsel` on Linux. If none is available, or over
+  SSH, it uses the copy feature of the terminal (OSC 52), which works only in terminals that support it, up to about 74 KB.
+- To use the selection of the terminal itself, hold `Shift` or `Option` while dragging in most terminals.
 
 ## Bookmarks
 

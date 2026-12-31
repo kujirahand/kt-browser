@@ -951,6 +951,46 @@ var messages = map[string][3]string{
 		"取消输入 / 结束查找",
 		"입력 취소 / 찾기 종료",
 	},
+	"選択中（y コピー / v 文字 / V 行 / Esc 終了）": {
+		"Selecting (y copy / v characters / V lines / Esc end)",
+		"选择中（y 复制 / v 字符 / V 行 / Esc 结束）",
+		"선택 중 (y 복사 / v 문자 / V 줄 / Esc 종료)",
+	},
+	"選択をやめました": {
+		"Selection ended",
+		"已取消选择",
+		"선택을 종료했습니다",
+	},
+	"コピーする文字がありません": {
+		"There is no text to copy",
+		"没有可复制的文字",
+		"복사할 문자가 없습니다",
+	},
+	"長すぎるためコピーできません": {
+		"Too long to copy",
+		"内容过长，无法复制",
+		"너무 길어서 복사할 수 없습니다",
+	},
+	"コピーできません: %v": {
+		"Cannot copy: %v",
+		"无法复制：%v",
+		"복사할 수 없습니다: %v",
+	},
+	"%d 文字をコピーしました": {
+		"Copied %d characters",
+		"已复制 %d 个字符",
+		"%d자를 복사했습니다",
+	},
+	"%d 文字のコピーを端末に頼みました（対応していない端末ではコピーされません）": {
+		"Asked the terminal to copy %d characters (does not work in terminals without support)",
+		"已请求终端复制 %d 个字符（不支持的终端无法复制）",
+		"터미널에 %d자 복사를 요청했습니다 (지원하지 않는 터미널에서는 복사되지 않습니다)",
+	},
+	"文字 / 行の選択を始める（y でコピー）": {
+		"Start selecting characters / lines (y to copy)",
+		"开始选择字符 / 行（按 y 复制）",
+		"문자 / 줄 선택 시작 (y로 복사)",
+	},
 	"ページ内検索": {
 		"Find in page",
 		"页内查找",

@@ -95,6 +95,7 @@ func TestFormPasswordHidden(t *testing.T) {
 	a.draw()
 	x := strings.Index(rowText(s, 1, 80), "F2")
 	a.handleMouse(tcell.NewEventMouse(x+1, 1, tcell.Button1, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(x+1, 1, tcell.ButtonNone, tcell.ModNone)) // 離したときに操作する
 	if a.mode != modeField {
 		t.Fatalf("mode = %v", a.mode)
 	}

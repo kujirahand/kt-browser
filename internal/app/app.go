@@ -96,6 +96,9 @@ type App struct {
 	snapBytes  int64
 	pageImages
 	bookmarks bookmarkStore
+	sel       *selection
+	drag      mouseDrag
+	clipboard copyFunc
 	find      findState
 
 	res         *Result
@@ -146,6 +149,7 @@ func Run(opts Options) error {
 	a := newApp(s, opts)
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.bookmarks.path = i18n.ConfigPath()
+	a.clipboard = systemClipboard(s)
 	if !opts.NoCache {
 		a.fetcher.cache = newHTTPCache(cacheDirPath())
 	}
@@ -172,6 +176,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		contentOnly: true,
 	}
 	a.gfx = opts.graphics.setup(s)
+	a.clipboard = terminalClipboard(s) // OS のクリップボードを使うのは実際の起動だけで、テストでは使わない
 	return a
 }
 
@@ -457,6 +462,7 @@ func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 	a.resetImages()
 	res.FinalURL = inheritFragment(res.FinalURL, target)
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
+	a.drag = mouseDrag{}
 	a.endFind()
 	a.formValues = nil
 	a.requestImagesWith(opts.reloadImages)
@@ -1030,6 +1036,7 @@ func (a *App) enterInput(m mode) {
 		return
 	}
 	a.mode = m
+	a.sel = nil
 	a.pending, a.pendingPost = core.Target{}, nil
 	a.input, a.cursor = nil, 0
 	a.inputTruncated = false
@@ -1119,6 +1126,8 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.setStatus(i18n.T("検索の入力を取り消しました"))
 		case a.digits != "":
 			a.cancelDigits()
+		case a.selecting() != nil:
+			a.cancelSelection()
 		case a.find.query != "":
 			a.endFind()
 			a.setStatus(i18n.T("検索を終えました"))
@@ -1143,6 +1152,11 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		} else {
 			a.cancelDigits()
 		}
+		return
+	}
+
+	if a.selecting() != nil {
+		a.handleSelectKey(ev)
 		return
 	}
 
@@ -1204,6 +1218,8 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.editURL()
 		case 'f', 'F':
 			a.startFieldNumber()
+		case 'v', 'V':
+			a.startSelection(ev.Rune() == 'V')
 		case 'q':
 			a.requestQuit()
 		}
@@ -1287,6 +1303,9 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 func (a *App) handleMouse(ev *tcell.EventMouse) {
 	btn := ev.Buttons()
 	pressed := btn&tcell.Button1 != 0 && a.prevButtons&tcell.Button1 == 0
+	if btn&(tcell.WheelUp|tcell.WheelDown) != 0 {
+		btn |= a.prevButtons & tcell.Button1 // ホイールの知らせには、押したままのボタンが含まれない
+	}
 	a.prevButtons = btn
 	if a.paste.active {
 		return // 貼り付けた文字を入れる先が、途中で変わらないようにする
@@ -1297,7 +1316,17 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	case btn&tcell.WheelDown != 0:
 		a.scrollBy(3)
 	case pressed:
-		a.click(ev.Position())
+		x, y := ev.Position()
+		if _, top, bottom := a.layout(); a.page != nil && len(a.page.Lines) > 0 && y >= top && y < bottom {
+			a.pressBody(x, y)
+		} else {
+			a.drag = mouseDrag{}
+			a.click(x, y)
+		}
+	case a.drag.down && btn&tcell.Button1 != 0:
+		a.dragBody(ev.Position())
+	case a.drag.down:
+		a.releaseBody()
 	}
 }
 
@@ -1363,6 +1392,7 @@ func (a *App) draw() {
 		a.drawText(0, 1, w, a.confirmText(w), stylePrompt)
 	}
 	a.drawBody(top, bottom, w)
+	a.showSelectionCursor(top, bottom, w)
 	if a.mode == modeCommand && a.inputFits(modeCommand) {
 		a.drawCandidates(h-3, w)
 		a.drawInput(h-2, w, ":")
@@ -1529,7 +1559,11 @@ func (a *App) drawBody(top, bottom, w int) {
 		if i >= len(a.page.Lines) {
 			break
 		}
-		a.drawLine(y, w, a.page.Lines[i], a.findMarks(i)...)
+		marks := a.findMarks(i)
+		if mark, ok := a.selectionMark(i); ok {
+			marks = append([]findMark{mark}, marks...)
+		}
+		a.drawLine(y, w, a.page.Lines[i], marks...)
 	}
 }
 
@@ -1548,7 +1582,12 @@ func headingStyle(level int) tcell.Style {
 
 // drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "01" は強調表示にする。
 // 見出しの行は太字にし、レベルごとの背景色を右端まで付ける。
+// drawLine は line を描く。marks は検索で見つかった範囲で、選択範囲があれば先頭に入れる。
 func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
+	var sel findMark
+	if len(marks) > 0 && marks[0].selected {
+		sel, marks = marks[0], marks[1:]
+	}
 	text, link, inputField, inputLabel := styleText, styleLink, styleField, styleFieldLabel
 	if line.Heading > 0 {
 		text = headingStyle(line.Heading)
@@ -1607,6 +1646,10 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 			if marks[0].current {
 				style = styleCurrentMatch
 			}
+		}
+		// 番号はコピーしないので、選択しているようには見せない
+		if label := inField && col < fieldLabelEnd || active && col < labelEnd; !label && col >= sel.start && col < sel.end {
+			style = styleSelection
 		}
 		if !rw.put(r, style) {
 			break
