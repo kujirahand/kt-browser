@@ -220,11 +220,20 @@ func TestCookiePendingSecure(t *testing.T) {
 	j := newCookieJar(path)
 	receive(t, j, "https://a.test/", "sid=login; Secure; Path=/")
 	receive(t, j, "http://a.test/", "sid=plain; Path=/")
+	receive(t, j, "https://b.test/", "sid=old; Secure; Path=/")
+	for i := range maxCookiesPerDomain { // b.test の sid が件数の制限で消える
+		receive(t, j, "https://b.test/", fmt.Sprintf("c%d=1; Path=/", i))
+	}
+	receive(t, j, "http://b.test/", "sid=new; Path=/")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	j.flush()
-	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "sid=login" {
+	saved := newCookieJar(path)
+	if got := saved.header(cookieURL(t, "https://a.test/")); got != "sid=login" {
+		t.Errorf("got %q", got)
+	}
+	if got := saved.header(cookieURL(t, "https://b.test/")); !strings.Contains(got, "sid=new") {
 		t.Errorf("got %q", got)
 	}
 }
