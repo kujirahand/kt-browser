@@ -1,6 +1,8 @@
 package core
 
 import (
+	"math/rand/v2"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +76,17 @@ func TestFallbackMatchesNormal(t *testing.T) {
 		{"表の中の閉じ忘れ", `<table><div>x<tr><td>a<div>b<td>c<tr><td>d</table><p>after</p>`},
 		{"セルの外の表", `<table><tr><td>a</td><table><tr><td>b</table><p>after</p>`},
 		{"SVG内のtr", `<svg><tr>x</svg><p>after</p>`},
+		{"template内の崩れたform", `<template><form><form><p><span></form></span></form></template><p>after</p>`},
+		{"SVGのdesc内のscript", `<svg><desc><script>const s = "<p>SECRET</p>";</script></desc></svg><p>after</p>`},
+		{"SVGのdesc内のHTML", `<svg><desc><p>a</p><div>b</div></desc><g><p>after</p>`},
+		{"foreignObject内のstyle", `<svg><foreignObject><style>.a>b{}</style><p>a</p></foreignObject></svg><p>after</p>`},
+		{"MathMLのmtext内のscript", `<math><mtext><script>const s = "<p>SECRET</p>";</script>x</mtext></math><p>after</p>`},
+		{"SVG内のCDATA", `<svg><text><![CDATA[Revenue & <b>costs]]></text></svg><p>after</p>`},
+		{"SVGの外のCDATA", `<div>a<![CDATA[x]]>b</div><svg><desc><p><![CDATA[y]]>z</p></desc></svg><p>after</p>`},
+		{"SVG内の終了タグp", `<svg><g></p>a<![CDATA[x]]><p>after</p>`},
+		{"入れ子のSVG内のp", `<svg><svg><p>a</p><![CDATA[x]]></svg><p>after</p>`},
+		{"SVG内のmain", `<p>before</p><svg><main>x</main></svg><p>after</p>`},
+		{"template内の閉じ忘れのa", `<template><a href=/x>hidden</template><img alt=DECORATIVE><p>after</p>`},
 		{"相手のない終了タグ", `<div>a</p>b</br>c</h2>d</div>`},
 		{"閉じ忘れのp", strings.Repeat("<p><span>item", 600) + "<p>end</p>"},
 		{"閉じ忘れの書式要素", strings.Repeat("<font>w ", 400) + "<p>end</p>"},
@@ -168,5 +181,85 @@ func TestFallbackLimitsInTable(t *testing.T) {
 	}
 	if got := strings.Join(lineTexts(page), "\n"); got != "top\n\nout\n\ncell" {
 		t.Errorf("処理量の上限で打ち切った表示 = %q", got)
+	}
+}
+
+// セルの中で閉じ忘れた <a> は、次のセルの画像をリンク内の画像にしないこと。
+func TestFallbackAnchorDoesNotLeakFromCell(t *testing.T) {
+	src := `<table><tr><td><a href=/x>a<td><img alt=PLAIN src=i>b</table>` + tooDeep
+	if text := strings.Join(lineTexts(renderFallback(t, src, false)), "\n"); text != "a | b" {
+		t.Errorf("text = %q", text)
+	}
+}
+
+// <main> より前の行だけで行数の上限に達しても、通常描画と同じく <main> の中身を表示すること。
+func TestFallbackMainAfterManyLines(t *testing.T) {
+	src := tooDeep + strings.Repeat("<p>intro</p>", MaxLines/2+1)
+	if got := strings.Join(lineTexts(renderFallback(t, src+"<main>target</main><p>x</p>", true)), "\n"); got != "target" {
+		t.Errorf("text = %.80q, want target", got)
+	}
+	// <main> がなければ、上限までの行をそのまま表示する
+	if n := len(renderFallback(t, src, true).Lines); n < MaxLines-2 || n > MaxLines {
+		t.Errorf("行数 = %d", n)
+	}
+}
+
+// 入れ子の表を閉じるたびに行の配列を残すと、約400KBの入力で1GB近く使う。
+func TestFallbackNestedTableMemory(t *testing.T) {
+	const depth = 240
+	src := tooDeep + strings.Repeat("<table><caption>x<br>", depth) + "a" + strings.Repeat("<br>", 98000) + "z" + strings.Repeat("</caption></table>", depth)
+	peak := make(chan uint64)
+	stop := make(chan struct{})
+	go func() {
+		var top uint64
+		tick := time.NewTicker(2 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				peak <- top
+				return
+			case <-tick.C:
+				var m runtime.MemStats
+				runtime.ReadMemStats(&m)
+				top = max(top, m.HeapAlloc)
+			}
+		}
+	}()
+	runtime.GC()
+	renderFallback(t, src, false)
+	close(stop)
+	if got := <-peak; got > 200<<20 {
+		t.Errorf("使用メモリの最大 = %d MB", got>>20)
+	}
+}
+
+// 崩れた HTML をどう並べても panic しないこと。
+func TestFallbackRandomMarkup(t *testing.T) {
+	names := strings.Fields("form p span div li ul table tr td caption template a svg desc title math mtext foreignObject script main h1 select option object pre head")
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 20000 {
+		var b strings.Builder
+		for range 4 + rng.IntN(20) {
+			b.WriteByte('<')
+			if rng.IntN(2) == 0 {
+				b.WriteByte('/')
+			}
+			b.WriteString(names[rng.IntN(len(names))])
+			b.WriteString(">")
+			if rng.IntN(3) == 0 {
+				b.WriteString("x")
+			}
+		}
+		func() {
+			defer func() {
+				if e := recover(); e != nil {
+					t.Fatalf("%q: panic: %v", b.String(), e)
+				}
+			}()
+			if _, err := renderTokensFallback(strings.NewReader(b.String()), rng.IntN(2) == 0, 80, maxRenderWork); err != nil {
+				t.Fatal(err)
+			}
+		}()
 	}
 }
