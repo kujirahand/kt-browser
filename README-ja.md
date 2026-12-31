@@ -1,4 +1,4 @@
-# kt-browser (KTB)
+# kt-browser
 
 [English](README.md)
 
