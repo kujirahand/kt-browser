@@ -45,6 +45,7 @@ func TestIssue5RequestGate(t *testing.T) {
 		"https://web.archive.org/web/2020/https://medium.com/@user/post",
 		"https://www.google.com/maps/place/Cafe:Bar/@35.6,139.7,15z",
 		"https://en.wikipedia.org/wiki/Special:Search?search=alice@example.com",
+		"https://en.wikipedia.org/wiki/Help:Contents?action&from=alice@example.com",
 	} {
 		before := reached
 		if _, err := f.Fetch(raw); err != nil || reached != before+1 {
@@ -57,6 +58,14 @@ func TestIssue5RequestGate(t *testing.T) {
 		"https://web.archive.org/web/2020/https://user:secret@medium.com/post",
 		"https://example.test/user:sec/@intranet",
 		"https://www.google.com/maps/place/Cafe:Bar/secret@example.com",
+		// 認証文脈の語でない普通のユーザー名でも、"?" や "/" を含むパスワードを送らない
+		"https://example.test/bob:sec?ret@example.com",
+		"https://example.test/x?q=bob:sec&ret@intranet",
+		"https://example.test/bob:secret/@example.com",
+		"https://bob：secret/@example.com",
+		"https://example.test/docs/bob:sec/ret/@example.com",
+		core.SearchURL("bob: @secret@intranet"),
+		core.SearchURL("site:secret @intranet"),
 		core.SearchURL("user::secret @ intranet"),
 		core.SearchURL("site:secret@example.com"),
 		core.SearchURL("user: @intranet"),

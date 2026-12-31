@@ -133,3 +133,107 @@ func TestIssue5LinearTime(t *testing.T) {
 		}
 	}
 }
+
+// TestIssue5SplitAndSlashedSecrets は、認証文脈の語でない普通のユーザー名でも、パスワード内の "?" "#" "&" "/" "@" で
+// 判定をすり抜けないことと、似た形の通常の入力を拒否しないことを確かめる。
+func TestIssue5SplitAndSlashedSecrets(t *testing.T) {
+	base, _ := url.Parse("https://site.test/dir/page")
+	links := func(href string) int {
+		page, err := Render(strings.NewReader(`<a href="`+href+`">link</a>`), base, false, 80)
+		if err != nil {
+			t.Fatalf("Render(%q) error: %v", href, err)
+		}
+		return len(page.Links)
+	}
+	for _, input := range []string{
+		"/bob:sec?ret@example.com",
+		"/docs/bob:sec?ret@intranet",
+		"./bob:sec?ret@example.com",
+		"/bob:sec?ret%40example.com",
+		"/bob%3Asec?ret@example.com",
+		"/bob：sec?ret＠example.com",
+		"/bob:sec?=ret@example.com",
+		"/bob:sec?r&et@example.com",
+		"/bob:sec?ret@example.com?a=b",
+		"/bob:sec#ret@example.com",
+		"/bob:sec?r#et@example.com",
+		"?q=bob:sec#ret@intranet",
+		"?q=bob:sec&ret@intranet",
+		"/bob:secret/@example.com",
+		"/docs/bob:secret/@intranet",
+		"/docs/bob:sec/ret/@example.com",
+		"/bob:secret/@35.example.com",
+		"/bob:secret/@35.6,139.7@example.com",
+		"/user: @intranet",
+		"/docs/password: ＠intranet",
+		"?q=user: @intranet",
+	} {
+		if got, err := NormalizeInput(input, base); err == nil || got != "" {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want error", input, got, err)
+		}
+		if links(input) != 0 {
+			t.Errorf("Render(%q) registered a link; want blocked", input)
+		}
+	}
+	for _, input := range []string{
+		"/wiki/Special:Search?search=alice@example.com",
+		"/wiki/Help:Contents?from=alice@example.com&lang=ja",
+		"/wiki/Help:Contents?action&from=alice@example.com",
+		"/wiki/Help:Contents?printable#section",
+		"/wiki/Help:Contents#to=alice@example.com",
+		"?t=a:b&email=alice@example.com",
+		"/docs/page?alice@example.com",
+		"/maps/place/Cafe:Bar/@-35.6,139.7,15z/data=x",
+	} {
+		if _, err := NormalizeInput(input, base); err != nil {
+			t.Errorf("NormalizeInput(%q) error: %v; want allowed", input, err)
+		}
+		if links(input) != 1 {
+			t.Errorf("Render(%q) links != 1; want allowed", input)
+		}
+	}
+	// 全角の記号を含む権限部はホスト名として扱われるので、リンクにも送信関門にも通さない。
+	for _, href := range []string{"//bob：secret/@intranet", "//bob:secret＠example.com/", "//bob：secret＠example.com/"} {
+		if links(href) != 0 {
+			t.Errorf("Render(%q) registered a link; want blocked", href)
+		}
+	}
+	if links("//example.com/docs") != 1 {
+		t.Error("通常の // リンクが登録されない")
+	}
+	for _, input := range []string{
+		"docs/bob:secret/@example.com",
+		"https://h.test/password: @localhost:8080",
+		"bob: @secret@intranet",
+		"bob: @secret @example.com",
+		"bob: @secret @intranet",
+		"site:secret @intranet",
+		"site:x.com @secret@intranet",
+	} {
+		if got, err := NormalizeInput(input, nil); err == nil || got != "" {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want error", input, got, err)
+		}
+	}
+	for _, input := range []string{"site:x.com/blog @alice", "SITE:example.co.jp @alice"} {
+		if got, err := NormalizeInput(input, nil); err != nil || got != SearchURL(input) {
+			t.Errorf("NormalizeInput(%q) = %q, %v; want search", input, got, err)
+		}
+	}
+}
+
+// TestIssue5SplitLinearTime は部品やコロンが多い URL でも線形時間で判定が終わることを確かめる。
+func TestIssue5SplitLinearTime(t *testing.T) {
+	const n = 40000
+	for _, u := range []*url.URL{
+		{Path: "/a:b", RawQuery: strings.Repeat("a&", n) + "b"},
+		{Path: "/a:b", RawQuery: strings.Repeat("k=a:b&c&", n)},
+		{Path: "/" + strings.Repeat("a:b/", n) + "@35." + strings.Repeat("6", n) + ",139.7"},
+		{Path: "/x", RawQuery: "q=" + strings.Repeat("site:x.com ", n) + "@alice"},
+	} {
+		start := time.Now()
+		_ = CheckURLCredentials(u, true)
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%.20q?%.20q took %v", u.Path, u.RawQuery, d)
+		}
+	}
+}

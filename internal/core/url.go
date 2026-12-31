@@ -160,6 +160,11 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 	if u == nil {
 		return nil
 	}
+	// "//bob：secret/@intranet" "//bob:secret＠intranet" は、全角の記号のために権限部全体がホスト名として扱われる。
+	// 名前解決で送らないよう遮断する。正しいホスト名にこれらの文字は現れない。
+	if strings.ContainsAny(u.Host, "\uff1a\uff20") {
+		return errors.New("認証情報を含むホスト名は使用できません")
+	}
 	queryWithSpaces := ""
 	if u.RawQuery != "" {
 		queryWithSpaces = strings.ReplaceAll(u.RawQuery, "+", " ")
@@ -212,7 +217,72 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 			return errors.New("認証情報を含むフラグメントは使用できません")
 		}
 	}
+	fragment := ""
+	if includeFragment {
+		fragment = u.EscapedFragment()
+	}
+	if credentialsAcrossParts(escapedPath, u.RawQuery, fragment) {
+		return errors.New("認証情報を含むURLは使用できません")
+	}
 	return nil
+}
+
+// credentialsAcrossParts は "/bob:sec?ret@example.com" "?q=bob:sec#ret@intranet" "?q=bob:s&t@intranet" のように、
+// パスワード内の "?" "#" "&" で URL の部品が分かれた認証情報があれば true を返す。
+// "bob" のような普通のユーザー名は語のリストでは見分けられないので、後ろの部品の形で判断する。
+// "search=alice@example.com" のように "@" より前に "キー=" がある部品は独立した項目とみなし、
+// 前の部品（"/wiki/Special:Search"）とつなげない。それ以外の部品は前の続きとしてつなげて調べる。
+// 各部品はちょうど1つのまとまりに入るので、部品が多くても線形時間で済む。
+func credentialsAcrossParts(escapedPath, rawQuery, escapedFragment string) bool {
+	var b strings.Builder
+	parts := 1
+	// 部品が1つだけのまとまりは、CheckURLCredentials が個別に調べている。
+	check := func() bool { return parts > 1 && containsDecodedCredentials(b.String()) }
+	b.WriteString(escapedPath)
+	add := func(sep byte, part string) bool {
+		key, value, ok := strings.Cut(part, "=")
+		if ok && key != "" && !containsDecodedAt(key) {
+			if check() {
+				return true
+			}
+			b.Reset()
+			b.WriteString(value)
+			parts = 1
+			return false
+		}
+		b.WriteByte(sep)
+		b.WriteString(part)
+		parts++
+		return false
+	}
+	if rawQuery != "" {
+		sep := byte('?')
+		for field := range strings.SplitSeq(strings.ReplaceAll(rawQuery, "+", " "), "&") {
+			if add(sep, field) {
+				return true
+			}
+			sep = '&'
+		}
+	}
+	if escapedFragment != "" && add('#', escapedFragment) {
+		return true
+	}
+	return check()
+}
+
+// containsDecodedAt は s に "@"（全角・パーセントエンコードを含む）があれば true を返す。
+// デコードの回数は containsDecodedCredentials に合わせる。
+func containsDecodedAt(s string) bool {
+	for round := 0; ; round++ {
+		if strings.ContainsAny(s, "@\uff20") {
+			return true
+		}
+		next := decodePercentOnce(s)
+		if round == 3 || next == s {
+			return false
+		}
+		s = next
+	}
 }
 
 // containsDecodedCredentials checks both the original and percent-decoded input (up to 3 rounds until stable).
@@ -598,13 +668,19 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 	}
 	// emptyColonBeforeMention は "css: @media query" "python: @property decorator" "npm install: @types/node" のように
 	// コロンと "@" の間に空白しかなく（パスワード文字列が存在しない）、"@" が語頭のドットなし語（@media 等）で、
-	// コロン前の語が認証文脈語でも "@" を含む語でもないとき true を返す。
+	// コロン前の語が認証文脈語でも "@" を含む語でもないとき true を返す。後ろに別の "@" があれば、最初の "@" は
+	// パスワードの一部かもしれないので（"bob: @secret@intranet" "bob: @secret @example.com"）対象外とする。
 	emptyColonBeforeMention := func(i, wordStart int, hasAt bool) bool {
-		if attached(i) || hasAt || i <= wordStart || isAuthContextWord(s[wordStart:i]) {
+		if attached(i) || hasAt || i <= wordStart {
+			return false
+		}
+		// "/user: @intranet" "?q=user: @intranet" のように、語の途中から始まる認証文脈の語も見る。
+		word := s[wordStart:i]
+		if isAuthContextWord(word[strings.LastIndexAny(word, "/?#&=")+1:]) {
 			return false
 		}
 		at := next[i].at
-		if at >= n || next[i].nonSpace != at {
+		if at >= n || next[i].nonSpace != at || next[at].at < n {
 			return false
 		}
 		if at+1 >= n || next[at].space == at+1 {
@@ -614,12 +690,17 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 	}
 	// searchOperatorBeforeMention は "site:x.com @alice" のように検索演算子の後ろに別の語のメンション（ドットなし）が
 	// 続くとき true を返す。"site:secret@example.com" や "site:secret @example.com" は対象外。
+	// "site" は普通のユーザー名でもありうるので、値がホストらしいときだけ認める（"site:secret @intranet" は対象外）。
+	// 後ろに別の "@" があるもの（"site:x.com @secret@intranet"）も対象外とする。
 	searchOperatorBeforeMention := func(i, wordStart int, hasAt bool) bool {
 		if !attached(i) || hasAt || i <= wordStart || !isSearchOperator(s[wordStart:i]) {
 			return false
 		}
 		at := next[i].at
-		if at >= n || at <= next[i].space || !atWordStart(at) {
+		if at >= n || at <= next[i].space || !atWordStart(at) || next[at].at < n {
+			return false
+		}
+		if strings.EqualFold(s[wordStart:i], "site") && !looksLikeHost(hostPart(s[i+1:next[i].space])) {
 			return false
 		}
 		if at+1 >= n || next[at].space == at+1 {
@@ -677,7 +758,7 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 	// コロンから最初の "/" まで空白がなければ（"user:sec/ret@intranet" "user:my.sec/ret@example.com"
 	// "user://secret@example.com" "user:a://b@example.com"）、最後の "/" の後ろから "@" までが（"@" の直前の空白を除いて）
 	// 空白を含まなければ true とする（"user:sec/ret @example.com"）。ただし URL パス内の非認証セグメントの後ろに
-	// "/@" で始まる別セグメントが続く場合（"/maps/place/Cafe:Bar/@35.6,139.7,15z"）は除く。
+	// "/@緯度,経度" のセグメントが続く場合（"/maps/place/Cafe:Bar/@35.6,139.7,15z"）は除く。
 	// コロンと最初の "/" の間に空白があれば、区間に "://" がなく、最後の "/" の後ろから "@" までが同様に空白を含まないとき
 	// true とする（"user:my secret/part @example.com" "user: my.secret/part@example.com"）。ただしラベルのコロンでは、
 	// 最初の "/" の手前の語がホストらしければ（"Note: see example.com/a/b@c.com" "Note: see localhost:8080/users/alice@example.com"）
@@ -694,9 +775,10 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		}
 		if next[i].space > first {
 			// "/maps/place/Cafe:Bar/@35.6,139.7,15z" のように URL パス内の ":" の後ろに
-			// "/@" で始まる別セグメントがある場合は認証情報とみなさない（認証文脈語 "/user:sec/@host" や
-			// ":/@", "://@" は除く）。
-			if s[at-1] == '/' && at-1 > i+1 && s[at-2] != '/' {
+			// "/@緯度,経度" のセグメントがある場合は認証情報とみなさない（認証文脈語 "/user:sec/@host" や
+			// ":/@", "://@" は除く）。座標に限るのは、"/" で終わるパスワード（"/bob:secret/@example.com"
+			// "/bob:secret/@intranet"）と見分けるため。
+			if s[at-1] == '/' && at-1 > i+1 && s[at-2] != '/' && next[at].at >= n && coordinatesFollow(s[at+1:]) {
 				ensureSlashTables()
 				if ps := prevSlash[i]; ps >= wordStart && !isAuthContextWord(s[ps+1:i]) {
 					return false
@@ -842,6 +924,15 @@ func isSearchOperator(op string) bool {
 		return true
 	}
 	return false
+}
+
+// mapCoordinates は地図の URL の "35.6,139.7,15z" のような緯度・経度に一致する。
+var mapCoordinates = regexp.MustCompile(`^[+-]?[0-9]{1,3}(?:\.[0-9]+)?(?:,|%2[Cc])[+-]?[0-9]{1,3}(?:\.[0-9]+)?(?:,|%2[Cc]|[/?#]|$)`)
+
+// coordinatesFollow は s が緯度・経度で始まるなら true を返す。
+// 同じ "@" が多くのコロンから調べられても線形時間で済むよう、先頭だけを調べる。
+func coordinatesFollow(s string) bool {
+	return mapCoordinates.MatchString(s[:min(len(s), 64)])
 }
 
 func isASCIIIdentStart(c byte) bool {
