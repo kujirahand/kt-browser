@@ -238,6 +238,30 @@ func TestCookiePendingSecure(t *testing.T) {
 	}
 }
 
+// http の応答で拒否した Cookie は、後で https 用の Cookie が消えても保存しない。
+func TestCookiePendingRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "sid=login; Secure; Path=/")
+	receive(t, j, "http://a.test/account", "sid=shadow; Path=/account")
+	for i := range maxCookiesPerDomain {
+		receive(t, j, "https://a.test/", fmt.Sprintf("c%d=1; Path=/", i))
+	}
+	receive(t, j, "http://a.test/", "sid=plain; Path=/")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	want := j.header(cookieURL(t, "https://a.test/account"))
+	j.flush()
+	got := newCookieJar(path).header(cookieURL(t, "https://a.test/account"))
+	if got != want || strings.Contains(got, "shadow") || !strings.Contains(got, "sid=plain") {
+		t.Errorf("保存後 %q, 保存前 %q", got, want)
+	}
+}
+
 // 書き直すと上限を超えて次に読めなくなるなら、元のファイルを残す。
 func TestCookieFileSizeLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
