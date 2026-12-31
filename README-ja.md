@@ -346,7 +346,7 @@ Cookie の一覧表示や編集の機能はありません。
 
 設定ファイルは `~/.config/kt-browser/config.toml` です。環境変数 `XDG_CONFIG_HOME` があれば
 `$XDG_CONFIG_HOME/kt-browser/config.toml` を使います。別のファイルを使うには、環境変数 `KTB_CONFIG_FILE` にパスを指定します。
-ここに `language` がなければ、Python 版の KTB の設定ファイル `~/.config/ktb/config.toml` も読みます（書き込みはしません）。
+[ブックマーク](#ブックマーク)も同じファイルに保存します。以前の `~/.config/ktb/config.toml` は読みません。
 
 ```toml
 [ui]

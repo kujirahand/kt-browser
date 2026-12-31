@@ -354,8 +354,8 @@ the first of these that names a supported language, and English if none does:
 3. The display language of Windows (on Windows only)
 
 The configuration file is `~/.config/kt-browser/config.toml`, or `$XDG_CONFIG_HOME/kt-browser/config.toml` if
-`XDG_CONFIG_HOME` is set. To use another file, set its path in the environment variable `KTB_CONFIG_FILE`. If the file has no
-`language`, KTB also reads `~/.config/ktb/config.toml`, the file of the Python version of KTB (it never writes to it).
+`XDG_CONFIG_HOME` is set. To use another file, set its path in the environment variable `KTB_CONFIG_FILE`. [Bookmarks](#bookmarks)
+are saved in the same file. The former location, `~/.config/ktb/config.toml`, is no longer read.
 
 ```toml
 [ui]

@@ -173,24 +173,21 @@ func TestDetect(t *testing.T) {
 	t.Setenv("KTB_CONFIG_FILE", "")
 	t.Setenv("XDG_CONFIG_HOME", "/x")
 	if got, want := ConfigPath(), filepath.Join("/x", "kt-browser", "config.toml"); got != want {
-		t.Errorf("ConfigPath = %q, want %q", got, want)
-	}
-	if got, want := sharedConfigPath(), filepath.Join("/x", "ktb", "config.toml"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
-// 言語は KTB の設定ファイルから先に読み、なければ Python 版と共用のものを読む
-func TestDetectConfigOrder(t *testing.T) {
+// 設定ファイルは1つだけ。ブックマークと同じファイルから言語を読み、以前の ~/.config/ktb は見ない
+func TestDetectConfigFile(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"KTB_CONFIG_FILE", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"} {
+	for _, name := range []string{"KTB_CONFIG_FILE", "LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"} {
 		t.Setenv(name, "")
 	}
+	t.Setenv("LANGUAGE", "ko")
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	for _, c := range []struct{ folder, config, want string }{
-		{"ktb", "[ui]\nlanguage = \"ko\"\n", "ko"},
-		{"kt-browser", "[bookmark]\n\"https://h.test/#[ui]\" = \"language\"\n", "ko"},
-		{"kt-browser", "[bookmark]\n\"https://h.test/\" = \"x\"\n[ui]\nlanguage = \"zh\"\n", "zh"},
+		{"ktb", "[ui]\nlanguage = \"ja\"\n", "ko"},
+		{"kt-browser", "[bookmark]\n0 = {\"title\" = \"[ui]\", \"url\" = \"https://h.test/#\", \"memo\" = \"\"}\n[ui]\nlanguage = \"zh\"\n", "zh"},
 	} {
 		if err := os.MkdirAll(filepath.Join(dir, c.folder), 0o700); err != nil {
 			t.Fatal(err)
@@ -199,7 +196,7 @@ func TestDetectConfigOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := Detect(); got != c.want {
-			t.Errorf("%s に %q: got %q, want %q", c.folder, c.config, got, c.want)
+			t.Errorf("%s: got %q, want %q", c.folder, got, c.want)
 		}
 	}
 }
