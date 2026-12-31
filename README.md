@@ -162,9 +162,12 @@ Links in pages are never confirmed: those that look like they contain credential
 ## Commands
 
 Type `:` then a command and press `Enter`. The leading `:` is optional.
+Pressing `:` shows the available commands. Type `:help`, or click `[help]`, to list all keys and commands. Go back to
+return to the page you were reading.
 
 | Command | Action |
 | --- | --- |
+| `:help` | List keys and commands |
 | `:back` | Back |
 | `:forward` | Forward |
 | `:reload` | Reload |
@@ -187,10 +190,11 @@ KTB opens a page showing its main content only. Press `Ctrl+T` to switch to the 
 A link to a place within the page (`#...`) scrolls there without loading the page again, and going back returns to
 where you were. If the place is outside the main content, KTB switches to the full page.
 
-Tables are shown with aligned columns.
+Tables are shown with aligned columns, separated by box-drawing lines (`│` `─` `┼`). If these characters are set to be
+two columns wide (environment variable `RUNEWIDTH_EASTASIAN=1`), `|` `-` `+` are used instead.
 
 - A table wider than the screen is shown as `column: value`, one line per cell. A header row containing links or fields is also shown as it is.
-  If the table has no column names, its cells are joined with ` | ` and wrapped.
+  If the table has no column names, its cells are joined with ` │ ` and wrapped.
 - A cell that spans rows is shown only in its first row when the columns are aligned, and in every row in the `column: value` form.
 - A table that contains another table, or one without column names that arranges headings, lists and so on, is treated as
   page layout, and its content is shown as ordinary text.

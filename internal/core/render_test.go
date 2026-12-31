@@ -88,7 +88,7 @@ func TestRenderLines(t *testing.T) {
 		{
 			name: "表",
 			src:  "<table><tr><th>Name</th><th>Age</th></tr><tr><td> Alice </td><td>30</td></tr></table>",
-			want: []string{"Name  | Age", "------+----", "Alice | 30"},
+			want: []string{"Name  │ Age", "──────┼────", "Alice │ 30"},
 		},
 		{
 			name:  "英語の折り返し",
@@ -288,7 +288,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<table><tr><td><a href="https://a.example/">A</a></td><td>B</td></tr></table>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "01A | B", Links: []LinkSpan{{Start: 0, End: 3, Index: 1, Label: 2}}},
+				{Text: "01A │ B", Links: []LinkSpan{{Start: 0, End: 3, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://a.example/", Text: "A"}},
 		},

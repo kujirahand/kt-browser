@@ -33,7 +33,7 @@ func TestRenderWithImages(t *testing.T) {
 		{"認証情報はURLから除く", `<img src="https://u:p@e.y/i.png" alt="f">`, []string{"[画像: f]"}, []Image{{"https://e.y/i.png", 0}}},
 		{"認証情報らしい相対URLは記録しない", `<img src="/user:secret@host/i.png" alt="f">`, []string{"[画像: f]"}, nil},
 		{"表の画像は表の下", `<table><tr><td><img src="/1.png" alt="1"><td>x<tr><td>y</table><p>z</p>`,
-			[]string{"[画像: 1] | x", "y", "", "z"}, []Image{{"https://e.x/1.png", 1}}},
+			[]string{"[画像: 1] │ x", "y", "", "z"}, []Image{{"https://e.x/1.png", 1}}},
 		{"pre", "<pre>a\n<img src=/1.png alt=1>\nb</pre>", []string{"a", "[画像: 1]", "b"}, []Image{{"https://e.x/1.png", 2}}},
 		{"先頭の空行を除いた位置", `<br><br><p><img src="/1.png" alt="1"></p>`, []string{"[画像: 1]"}, []Image{{"https://e.x/1.png", 0}}},
 	}

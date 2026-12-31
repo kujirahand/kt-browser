@@ -28,6 +28,8 @@ const (
 	CmdSubmit
 	// CmdClearCache は保存したキャッシュを消去する。
 	CmdClearCache
+	// CmdHelp はキーとコマンドの一覧を表示する。
+	CmdHelp
 )
 
 // Command は解析済みのコマンド。
@@ -70,6 +72,8 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdToggle)
 	case "clear-cache":
 		return noArgs(CmdClearCache)
+	case "help":
+		return noArgs(CmdHelp)
 	case "open", "o":
 		if len(args) != 1 {
 			return Command{}, i18n.Errorf(":%s には URL を1つ指定してください", name)

@@ -1277,14 +1277,14 @@ func TestWrappedLinkLabelNavigates(t *testing.T) {
 func TestBackCommandPreservesInputWhenUnavailable(t *testing.T) {
 	for _, method := range []string{"enter", "candidate"} {
 		t.Run(method, func(t *testing.T) {
-			a, _ := newTestApp(t, 80, 24)
+			a, s := newTestApp(t, 80, 24)
 			a.enterCommandMode()
 			a.input, a.cursor = []rune(":back"), 3
 			if method == "enter" {
 				a.handleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
 			} else {
 				a.draw()
-				a.handleMouse(tcell.NewEventMouse(1, 21, tcell.Button1, 0))
+				a.handleMouse(tcell.NewEventMouse(strings.Index(rowText(s, 21, 80), "[back]")+1, 21, tcell.Button1, 0))
 			}
 			if a.mode != modeCommand || string(a.input) != ":back" || a.cursor != 3 {
 				t.Fatalf("mode = %v, input = %q, cursor = %d", a.mode, string(a.input), a.cursor)

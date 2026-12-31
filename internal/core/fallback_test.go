@@ -188,7 +188,7 @@ func TestFallbackLimitsInTable(t *testing.T) {
 // セルの中で閉じ忘れた <a> は、次のセルの画像をリンク内の画像にしないこと。
 func TestFallbackAnchorDoesNotLeakFromCell(t *testing.T) {
 	src := `<table><tr><td><a href=/x>a<td><img alt=PLAIN src=i>b</table>` + tooDeep
-	if text := strings.Join(lineTexts(renderFallback(t, src, false)), "\n"); text != "a | b" {
+	if text := strings.Join(lineTexts(renderFallback(t, src, false)), "\n"); text != "a │ b" {
 		t.Errorf("text = %q", text)
 	}
 }

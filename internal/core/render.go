@@ -930,7 +930,7 @@ func (rd *renderer) tableRow(n *html.Node) {
 
 func (rd *renderer) cellSeparator() {
 	rd.runs = trimRightSpace(rd.runs)
-	for _, r := range " | " {
+	for _, r := range columnSeparator() {
 		rd.push(cell{r: r})
 	}
 }

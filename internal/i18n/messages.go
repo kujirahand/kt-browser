@@ -189,6 +189,11 @@ var messages = map[string][3]string{
 		"已关闭图片",
 		"이미지를 껐습니다",
 	},
+	"保存したキャッシュをすべて消去": {
+		"Clear all saved cache entries",
+		"清除所有已保存的缓存",
+		"저장된 캐시를 모두 지우기",
+	},
 	"キャッシュを消去しました": {
 		"Cleared the cache",
 		"已清除缓存",
@@ -768,5 +773,107 @@ var messages = map[string][3]string{
 		"Field number canceled",
 		"已取消输入表单栏编号",
 		"항목 번호 입력을 취소했습니다",
+	},
+
+	// ヘルプ
+	"ヘルプ": {
+		"Help",
+		"帮助",
+		"도움말",
+	},
+	"キーとコマンドの一覧": {
+		"List of keys and commands",
+		"按键和命令一览",
+		"키와 명령 목록",
+	},
+	"← か Ctrl+P を押すと、元のページに戻ります。": {
+		"Press ← or Ctrl+P to go back to the previous page.",
+		"按 ← 或 Ctrl+P 返回原来的页面。",
+		"← 또는 Ctrl+P를 누르면 원래 페이지로 돌아갑니다.",
+	},
+	"ショートカットキー": {
+		"Shortcut keys",
+		"快捷键",
+		"단축키",
+	},
+	"リンク 01 を開く（番号が3桁なら 0 0 1）": {
+		"Open link 01 (0 0 1 when numbers have three digits)",
+		"打开链接 01（编号为三位时按 0 0 1）",
+		"링크 01 열기 (번호가 세 자리이면 0 0 1)",
+	},
+	"戻る": {
+		"Back",
+		"后退",
+		"뒤로",
+	},
+	"進む": {
+		"Forward",
+		"前进",
+		"앞으로",
+	},
+	"ページの先頭 / 末尾": {
+		"Top / bottom of the page",
+		"页面开头 / 末尾",
+		"페이지 처음 / 끝",
+	},
+	"入力の取り消し": {
+		"Cancel input",
+		"取消输入",
+		"입력 취소",
+	},
+	"コマンド": {
+		"Command",
+		"命令",
+		"명령",
+	},
+	"URL を開く（または検索する）": {
+		"Open a URL (or search)",
+		"打开网址（或搜索）",
+		"URL 열기 (또는 검색)",
+	},
+	"リンク 12 を開く": {
+		"Open link 12",
+		"打开链接 12",
+		"링크 12 열기",
+	},
+	"フォームの欄 F1 に値を入れる": {
+		"Set the value of form field F1",
+		"填写表单栏 F1",
+		"폼 항목 F1에 값 입력",
+	},
+	"最初の（2番目の）フォームを送信": {
+		"Submit the first (second) form",
+		"提交第一个（第二个）表单",
+		"첫 번째(두 번째) 폼 전송",
+	},
+	"入力中のキー": {
+		"Keys while typing",
+		"输入时的按键",
+		"입력 중의 키",
+	},
+	"確定 / 取り消し": {
+		"Accept / cancel",
+		"确定 / 取消",
+		"확정 / 취소",
+	},
+	"カーソルの移動": {
+		"Move the cursor",
+		"移动光标",
+		"커서 이동",
+	},
+	"行の先頭 / 末尾": {
+		"Start / end of the line",
+		"行首 / 行尾",
+		"줄 처음 / 끝",
+	},
+	"1文字削除": {
+		"Delete one character",
+		"删除一个字符",
+		"한 글자 삭제",
+	},
+	"行を消去": {
+		"Clear the line",
+		"清除整行",
+		"줄 지우기",
 	},
 }

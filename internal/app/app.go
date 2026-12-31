@@ -56,7 +56,8 @@ const maxInputRunes = 4096
 // MaxInputRunes は入力欄と同じ長さ上限で、起動引数の URL にも適用する。
 const MaxInputRunes = maxInputRunes
 
-var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "fill", "submit", "clear-cache", "q"}
+// clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "fill", "submit", "q", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -897,6 +898,8 @@ func (a *App) execCommand(text string) {
 		a.submitForm(cmd.Form)
 	case core.CmdClearCache:
 		a.clearCache()
+	case core.CmdHelp:
+		a.openApproved(helpURL)
 	}
 }
 
@@ -1307,6 +1310,9 @@ func (a *App) topBarText() string {
 		return "kt-browser | " + i18n.T("URLか検索語句を入力してください")
 	}
 	if name, ok := builtinName(a.res.FinalURL); ok {
+		if name == helpName {
+			name = i18n.T("ヘルプ")
+		}
 		return "kt-browser | " + name
 	}
 	title := "KTB"
