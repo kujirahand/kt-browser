@@ -239,7 +239,7 @@ There is no feature to list or edit cookies.
 In terminals that support images, each image is shown below its `[画像: description]`
 label. Support is detected at startup, using one of these methods:
 
-- the kitty graphics protocol with Unicode placeholders (kitty, Ghostty)
+- the kitty graphics protocol with Unicode placeholders (kitty, Ghostty, Rex)
 - Sixel (terminals that report Sixel support)
 
 In other terminals the page is shown as text only, and images are not fetched.

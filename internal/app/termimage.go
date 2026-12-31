@@ -74,7 +74,8 @@ func parseProbe(reply []byte) graphics {
 	// kitty の画像プロトコルに応答しても、WezTerm のように placeholder を画像に置き換えない端末がある。
 	// その場合は謎の文字が並ぶので、対応を確認できた端末だけで使う。
 	if bytes.Contains(reply, []byte("\x1b_Gi=31;OK")) &&
-		(strings.HasPrefix(name, "kitty") || strings.HasPrefix(name, "ghostty")) {
+		// Rex は Ghostty の部品（libghostty）で表示する。"rexterm" のような別の端末は含めない
+		(strings.HasPrefix(name, "kitty") || strings.HasPrefix(name, "ghostty") || strings.HasPrefix(name, "rex ")) {
 		g.protocol = protocolKitty
 		return g
 	}
