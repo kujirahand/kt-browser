@@ -2,7 +2,6 @@
 package core
 
 import (
-	"errors"
 	"net"
 	"net/url"
 	"regexp"
@@ -10,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // SearchURLPrefix は URL でない入力を検索するときの DuckDuckGo Lite の URL。
@@ -31,7 +32,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if s == "" {
 		return "", nil
 	}
-	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
+	invalid := func() (string, error) { return "", i18n.Error("無効なURLです") }
 	search := func() (string, error) {
 		if containsDecodedCredentials(s) {
 			return "", &credentialError{url: SearchURL(s), clear: clearCredentials(s)}
@@ -80,7 +81,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 		}
 		i := strings.IndexByte(s, ':')
 		if !IsNavigableScheme(s[:i]) {
-			return "", errors.New("対応していないスキームです")
+			return "", i18n.Error("対応していないスキームです")
 		}
 		return parseURL(s)
 	}
@@ -99,7 +100,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if i := strings.IndexByte(s, ':'); i >= 0 && !strings.Contains(s[:i], ".") && schemePrefix.MatchString(s[:i]) {
 		scheme := strings.ToLower(s[:i])
 		if knownUnsupportedScheme(scheme) {
-			return "", errors.New("対応していないスキームです")
+			return "", i18n.Error("対応していないスキームです")
 		}
 		if IsNavigableScheme(scheme) {
 			return invalid()
@@ -109,7 +110,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 			port = port[:end]
 		}
 		if port == "" || strings.Trim(port, "0123456789") != "" {
-			return "", errors.New("対応していないスキームです")
+			return "", i18n.Error("対応していないスキームです")
 		}
 	}
 	// "2026-12-31T10:30:00Z" "会議10:00" "(10:30)" のように時刻を含む入力は、URL として解釈できなければ検索語にする。
@@ -166,7 +167,7 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 	// "//bob：secret/@intranet" "//bob:secret＠intranet" は、全角の記号のために権限部全体がホスト名として扱われる。
 	// 名前解決で送らないよう遮断する。正しいホスト名にこれらの文字は現れない。
 	if hasFullwidthMarks(u.Host) {
-		return errors.New("認証情報を含むホスト名は使用できません")
+		return i18n.Error("認証情報を含むホスト名は使用できません")
 	}
 	queryWithSpaces := ""
 	if u.RawQuery != "" {
@@ -187,17 +188,17 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 	}
 	for _, path := range paths {
 		if containsDecodedCredentials(path) {
-			return errors.New("認証情報を含むパスは使用できません")
+			return i18n.Error("認証情報を含むパスは使用できません")
 		}
 		// "/wiki/Special:Search?search=alice@example.com" のような通常の URL を拒否しないよう、
 		// パスとクエリ（またはフラグメント）をまたぐ検査は "/user:sec?ret@host" のような認証文脈の語があるときだけ行う。
 		if queryWithSpaces != "" && HasAuthContextColon(path) && containsDecodedCredentials(path+"?"+queryWithSpaces) {
-			return errors.New("認証情報を含むパス・クエリは使用できません")
+			return i18n.Error("認証情報を含むパス・クエリは使用できません")
 		}
 		if len(fragCandidates) > 0 && HasAuthContextColon(path) {
 			for _, frag := range fragCandidates {
 				if containsDecodedCredentials(path + "#" + frag) {
-					return errors.New("認証情報を含むパス・フラグメントは使用できません")
+					return i18n.Error("認証情報を含むパス・フラグメントは使用できません")
 				}
 			}
 		}
@@ -210,14 +211,14 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 					decoded = part
 				}
 				if containsDecodedCredentials(decoded) {
-					return errors.New("認証情報を含むクエリは使用できません")
+					return i18n.Error("認証情報を含むクエリは使用できません")
 				}
 			}
 		}
 	}
 	for _, frag := range fragCandidates {
 		if containsDecodedCredentials(frag) {
-			return errors.New("認証情報を含むフラグメントは使用できません")
+			return i18n.Error("認証情報を含むフラグメントは使用できません")
 		}
 	}
 	fragment := ""
@@ -225,7 +226,7 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 		fragment = u.EscapedFragment()
 	}
 	if credentialsAcrossParts(escapedPath, u.RawQuery, fragment) {
-		return errors.New("認証情報を含むURLは使用できません")
+		return i18n.Error("認証情報を含むURLは使用できません")
 	}
 	return nil
 }
@@ -388,7 +389,7 @@ func normalizeURL(u *url.URL) string {
 // ValidateURL はページ遷移可能な URL かを検査する。
 func ValidateURL(u *url.URL) error {
 	if u == nil || !IsNavigableScheme(u.Scheme) || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || !validPort(u.Port()) || strings.ContainsFunc(u.String(), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return errors.New("無効なURLです")
+		return i18n.Error("無効なURLです")
 	}
 	return nil
 }

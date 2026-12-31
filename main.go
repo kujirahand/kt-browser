@@ -14,6 +14,7 @@ import (
 
 	"github.com/kujirahand/kt-browser/internal/app"
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // version は配布用のビルドで scripts/build-release.sh が -ldflags で埋め込む。
@@ -32,6 +33,7 @@ func versionString() string {
 }
 
 func main() {
+	i18n.Set(i18n.Detect())
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -40,18 +42,18 @@ func run(args []string) int {
 	fs.SetOutput(io.Discard)
 	// flag パッケージは -name と --name の両方を受け付けるので、1回の定義で
 	// -no-images / --no-images、-h / --help の両方に対応できる。
-	noImages := fs.Bool("no-images", false, "画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）")
-	showVersion := fs.Bool("version", false, "バージョンを表示する")
+	noImages := fs.Bool("no-images", false, i18n.T("画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）"))
+	showVersion := fs.Bool("version", false, i18n.T("バージョンを表示する"))
 	fs.Usage = func() {
 		out := fs.Output()
 		// インストーラーは kt-browser、手元のビルドは ktb という名前なので、起動された名前を示す
 		name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
-		fmt.Fprintf(out, "使い方: %s [オプション] [URL または検索語句]\n", name)
+		fmt.Fprintln(out, i18n.T("使い方: %s [オプション] [URL または検索語句]", name))
 		fmt.Fprintln(out)
-		fmt.Fprintln(out, "オプション:")
+		fmt.Fprintln(out, i18n.T("オプション:"))
 		fs.PrintDefaults()
 		fmt.Fprintln(out, "  -h, --help")
-		fmt.Fprintln(out, "    \tこのヘルプを表示する")
+		fmt.Fprintln(out, "    \t"+i18n.T("このヘルプを表示する"))
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -59,7 +61,7 @@ func run(args []string) int {
 			fs.Usage()
 			return 0
 		}
-		fmt.Fprintln(os.Stderr, "ktb: オプションが不正です")
+		fmt.Fprintln(os.Stderr, "ktb:", i18n.T("オプションが不正です"))
 		return 2
 	}
 	if *showVersion {
@@ -67,7 +69,7 @@ func run(args []string) int {
 		return 0
 	}
 	if fs.NArg() > 1 {
-		fmt.Fprintln(os.Stderr, "ktb: URL は1つだけ指定してください（検索語句に空白を含めるときは引用符で囲んでください）")
+		fmt.Fprintln(os.Stderr, "ktb:", i18n.T("URL は1つだけ指定してください（検索語句に空白を含めるときは引用符で囲んでください）"))
 		fs.SetOutput(os.Stderr)
 		fs.Usage()
 		return 2
@@ -76,7 +78,7 @@ func run(args []string) int {
 	opts := app.Options{NoImages: *noImages}
 	if fs.NArg() == 1 {
 		if utf8.RuneCountInString(fs.Arg(0)) > app.MaxInputRunes {
-			fmt.Fprintf(os.Stderr, "ktb: URL は %d 文字までです\n", app.MaxInputRunes)
+			fmt.Fprintln(os.Stderr, "ktb:", i18n.T("URL は %d 文字までです", app.MaxInputRunes))
 			return 2
 		}
 		var err error

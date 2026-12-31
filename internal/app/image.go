@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -18,6 +16,8 @@ import (
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 const (
@@ -43,7 +43,7 @@ func decodeImage(body []byte) (out *loadedImage, err error) {
 	// 壊れた画像で復号器が panic しても、ブラウザごと落ちないようにする
 	defer func() {
 		if r := recover(); r != nil {
-			out, err = nil, fmt.Errorf("画像を復号できません: %v", r)
+			out, err = nil, i18n.Errorf("画像を復号できません: %v", r)
 		}
 	}()
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
@@ -54,7 +54,7 @@ func decodeImage(body []byte) (out *loadedImage, err error) {
 		return nil, ErrTooLarge
 	}
 	if min(cfg.Width, cfg.Height) < minImageSide {
-		return nil, errors.New("画像が小さすぎます")
+		return nil, i18n.Error("画像が小さすぎます")
 	}
 	src, _, err := image.Decode(bytes.NewReader(body)) // GIF は最初の1コマだけを読む
 	if err != nil {

@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 const (
@@ -181,10 +183,10 @@ func (f *Field) Text(number int, v FormValues, ref FieldRef) string {
 	case "submit", "image", "reset", "button":
 		label := displayField(f.Label)
 		if label == "" {
-			label = map[string]string{"reset": "リセット", "button": "ボタン"}[f.Type]
+			label = map[string]string{"reset": i18n.T("リセット"), "button": i18n.T("ボタン")}[f.Type]
 		}
 		if label == "" {
-			label = "送信"
+			label = i18n.T("送信")
 		}
 		return tag + "[" + label + "]"
 	case "checkbox":
@@ -197,7 +199,7 @@ func (f *Field) Text(number int, v FormValues, ref FieldRef) string {
 		}
 		return s
 	case "file":
-		return tag + f.DisplayName() + ": （ファイルの選択は未対応）"
+		return tag + f.DisplayName() + ": " + i18n.T("（ファイルの選択は未対応）")
 	}
 	value := ""
 	if f.Type == "select" {
@@ -264,13 +266,13 @@ type FormRequest struct {
 func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldRef) (FormRequest, error) {
 	form := &forms[ref.Form]
 	if form.Incomplete {
-		return FormRequest{}, errors.New("欄を正しく読み取れなかったフォームのため送信できません")
+		return FormRequest{}, i18n.Error("欄を正しく読み取れなかったフォームのため送信できません")
 	}
 	if ref.Field < 0 {
 		ref.Field = slices.IndexFunc(form.Fields, func(f Field) bool { return f.IsSubmit() })
 		if ref.Field >= 0 && form.Fields[ref.Field].Disabled {
 			// 次の有効なボタンは「削除」かもしれないので、代わりに選ばない。ブラウザーも送信しない
-			return FormRequest{}, errors.New("最初の送信ボタンが無効のため送信しません。送信ボタンを選んでください")
+			return FormRequest{}, i18n.Error("最初の送信ボタンが無効のため送信しません。送信ボタンを選んでください")
 		}
 	}
 	action, method := form.Action, form.method
@@ -285,11 +287,11 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 		}
 	}
 	if method == methodDialog {
-		return FormRequest{}, errors.New("画面の部品を閉じるだけのフォームのため送信しません")
+		return FormRequest{}, i18n.Error("画面の部品を閉じるだけのフォームのため送信しません")
 	}
 	post := method == methodPost
 	if action == nil {
-		return FormRequest{}, errors.New("フォームの送信先が正しくないため送信できません")
+		return FormRequest{}, i18n.Error("フォームの送信先が正しくないため送信できません")
 	}
 	u := *action
 	insecure := false
@@ -300,10 +302,10 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 		}
 		if !post {
 			// "/login?user=bob&pass=secret" のように、履歴やサーバーの記録に残ってしまう
-			return FormRequest{}, errors.New("パスワードが URL に入るため、GET のフォームは送信できません")
+			return FormRequest{}, i18n.Error("パスワードが URL に入るため、GET のフォームは送信できません")
 		}
 		if page == nil || (page.Scheme == "https" && u.Scheme != "https") {
-			return FormRequest{}, errors.New("パスワードが暗号化されない送信先（http）のため送信できません")
+			return FormRequest{}, i18n.Error("パスワードが暗号化されない送信先（http）のため送信できません")
 		}
 		insecure = u.Scheme != "https" && !isLoopback(u.Hostname())
 	}

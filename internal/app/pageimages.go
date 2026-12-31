@@ -9,6 +9,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // pageImages は表示中のページの画像の状態。
@@ -55,16 +56,16 @@ func (a *App) imagesEnabled() bool {
 func (a *App) toggleImages() {
 	a.digit = 0
 	if a.gfx == nil {
-		a.setError("この端末は画像の表示に対応していません")
+		a.setError(i18n.T("この端末は画像の表示に対応していません"))
 		return
 	}
 	keep := a.keepPosition() // 画像の配置を捨てる前に、読んでいる位置を覚える
 	a.noImages = !a.noImages
 	if a.noImages {
 		a.resetImages()
-		a.setStatus("画像をOFFにしました")
+		a.setStatus(i18n.T("画像をOFFにしました"))
 	} else {
-		a.setStatus("画像をONにしました")
+		a.setStatus(i18n.T("画像をONにしました"))
 	}
 	a.rerender()
 	keep()

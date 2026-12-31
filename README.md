@@ -8,8 +8,8 @@ lets you browse with the keyboard or the mouse. Input that does not look like a
 URL is sent to DuckDuckGo Lite as a search.
 
 You can read pages, follow links and submit [forms](#forms). It also shows
-[images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. i18n is not
-implemented yet (see [Roadmap](#roadmap)).
+[images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. The screen is available in
+[four languages](#display-language).
 
 ## Install
 
@@ -69,6 +69,7 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 |
 
 This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,
 set the same value when uninstalling.
+Saved [cookies](#cookies) and the [configuration file](#display-language) are not removed.
 
 ## Build and run
 
@@ -106,13 +107,11 @@ terminal is available it prints an error and exits with status 1.
 ```text
 Title | https://example.com/               <- top bar
 ...page text, links shown as [01]link...   <- body
-[●] Reload  [←] Back  [→] Forward  [i] URL/Search  [:] Command  [q] Quit [Full page] status
+[●] Reload  [←] Back  [→] Forward  [i] URL/search  [:] Command  [q] Quit [Main only] status
 ```
 
-(The actual labels in the bottom bar are in Japanese.) Bottom bar buttons and
-links in the body can be clicked with the mouse. The bottom bar shows
-`[本文のみ]` (main content only) or `[ページ全体]` (full page); clicking it toggles
-the mode.
+Bottom bar buttons and links in the body can be clicked with the mouse. The
+bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 
 ## Keys
 
@@ -144,7 +143,7 @@ Before sending your input to the search service or a site, KTB checks whether it
 
 - Clear cases without spaces, such as `lookup user:secret@example.com`, are rejected with an error and not sent.
 - When KTB cannot tell, as with `bob: my secret @example.com` or `std::vector @ cppreference`, it asks
-  「認証情報を含む可能性があります。…へ送信しますか？ (y/N)」 ("This may contain credentials. Send it to …?").
+  `This may contain a password. Send it to …? (y/N)`.
   Press `y` to send. Any other key cancels (`Ctrl+Q` quits).
 - Once you approve a URL, reload, back and forward do not ask again until you quit. The approval does not apply to
   redirect targets or links in pages.
@@ -256,6 +255,26 @@ In other terminals the page is shown as text only, and images are not fetched.
 - Inside tmux, images are shown only when tmux supports Sixel, and the terminal
   running tmux must support it too.
 
+## Display language
+
+Messages, buttons and the help text are shown in English (`en`), Japanese (`ja`), Chinese (`zh`) or Korean (`ko`). KTB uses
+the first of these that names a supported language, and English if none does:
+
+1. `language` in the configuration file
+2. The environment variables `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`, in this order
+3. The display language of Windows (on Windows only)
+
+The configuration file is `~/.config/ktb/config.toml`, or `$XDG_CONFIG_HOME/ktb/config.toml` if `XDG_CONFIG_HOME` is set. To use
+another file, set its path in the environment variable `KTB_CONFIG_FILE`. The Python version of KTB reads the same file.
+
+```toml
+[ui]
+language = "en"
+```
+
+Error details from the operating system or the network are not translated. In every language, `y` is the key that answers yes
+to a confirmation.
+
 ## Roadmap
 
 | Stage | Content | Status |
@@ -264,7 +283,7 @@ In other terminals the page is shown as text only, and images are not fetched.
 | 2 | Forms | **implemented** |
 | 3 | Cookies | **implemented** |
 | 4 | Images, better content extraction, table layout | **implemented** |
-| 5 | i18n | not implemented |
+| 5 | i18n | **implemented** |
 
 ## Limitations
 

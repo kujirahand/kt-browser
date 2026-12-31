@@ -1,13 +1,14 @@
 package core
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 const (
@@ -527,7 +528,7 @@ func (rd *renderer) emitRecords(t *tableData) {
 					name = names[c.column]
 				}
 				if name == nil {
-					name = decoration(fmt.Sprintf("列%d", c.column+1))
+					name = decoration(i18n.T("列%d", c.column+1))
 				}
 				line = append(append(line, name...), decoration(": ")...)
 			}

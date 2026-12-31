@@ -23,6 +23,7 @@ import (
 	"golang.org/x/text/transform"
 
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 const (
@@ -41,13 +42,13 @@ const (
 
 var (
 	// ErrUnsupportedScheme は http/https 以外のURLを開こうとしたときのエラー。
-	ErrUnsupportedScheme = errors.New("未対応のスキームです（http/https のみ対応）")
+	ErrUnsupportedScheme = i18n.Error("未対応のスキームです（http/https のみ対応）")
 
 	// ErrUnsupportedType は HTML/テキスト以外の Content-Type のときのエラー。
-	ErrUnsupportedType = errors.New("未対応の Content-Type です（HTML/テキストのみ対応）")
+	ErrUnsupportedType = i18n.Error("未対応の Content-Type です（HTML/テキストのみ対応）")
 
 	// ErrTooLarge は本文が最大サイズを超えたときのエラー。
-	ErrTooLarge = errors.New("ページが大きすぎます")
+	ErrTooLarge = i18n.Error("ページが大きすぎます")
 )
 
 // Result は取得したページ。
@@ -157,7 +158,7 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm) (*Result, error
 			err = ctx.Err()
 		}
 		if err != nil {
-			return nil, fmt.Errorf("meta refresh の追従に失敗しました: %w", err)
+			return nil, i18n.Errorf("meta refresh の追従に失敗しました: %w", err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -177,13 +178,13 @@ const (
 func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, post *postForm, cookies cookieRule) (*http.Response, *requestTrackingTransport, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
-		return nil, nil, errors.New("URLが不正です")
+		return nil, nil, i18n.Error("URLが不正です")
 	}
 	if !core.IsNavigableScheme(u.Scheme) {
 		return nil, nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
 	}
 	if core.ValidateURL(u) != nil {
-		return nil, nil, errors.New("URLが不正です")
+		return nil, nil, i18n.Error("URLが不正です")
 	}
 
 	method, body := http.MethodGet, io.Reader(nil)
@@ -192,7 +193,7 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
-		return nil, nil, errors.New("URLが不正です")
+		return nil, nil, i18n.Error("URLが不正です")
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", accept)
@@ -213,7 +214,7 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 		if req.Response != nil {
 			ref, err := url.Parse(req.Response.Header.Get("Location"))
 			if err != nil || ref.User != nil {
-				return errors.New("認証情報を含むリダイレクト先は使用できません")
+				return i18n.Error("認証情報を含むリダイレクト先は使用できません")
 			}
 		}
 		req.URL.User = nil
@@ -227,7 +228,7 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 		if req.Method == http.MethodPost {
 			// 307 と 308 では、パスワードなどを含む内容がもう一度送られる。利用者が送信したサイトの外へは渡さない
 			if !sameOrigin(req.URL, via[len(via)-1].URL) {
-				return errors.New("フォームの内容を別のサイトへ転送する応答のため中止しました")
+				return i18n.Error("フォームの内容を別のサイトへ転送する応答のため中止しました")
 			}
 		} else {
 			req.Header.Del("Origin")
@@ -255,9 +256,9 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 			safe.URL = redactURLPasswords(safe.URL)
 			if hasNilURLError(&safe) {
 				// カスタム RoundTripper が Err のない url.Error を返すと Error() が panic するので置き換える
-				safe.Err = errors.New("通信に失敗しました")
+				safe.Err = i18n.Error("通信に失敗しました")
 			} else if strings.HasPrefix(safe.Err.Error(), "failed to parse Location header ") {
-				safe.Err = errors.New("リダイレクト先のURLが不正です")
+				safe.Err = i18n.Error("リダイレクト先のURLが不正です")
 			} else {
 				safe.Err = redactedError{safe.Err}
 			}
@@ -308,7 +309,7 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 		limit = DefaultMaxBodySize
 	}
 	if resp.ContentLength > limit {
-		return nil, fmt.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
+		return nil, i18n.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
 	}
 	// デコード後がほとんど空になる本文（状態切り替えのエスケープ列だけなど）でも受信量が際限なく
 	// 増えないよう、受信した生のバイト数にも上限をかける。上限を1バイト超えて読めたら大きすぎる
@@ -324,15 +325,15 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 	}
 	decoded, err := decodeBody(raw, ct)
 	if err != nil {
-		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
+		return nil, i18n.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 	body, err := io.ReadAll(io.LimitReader(decoded, limit+1))
 	// 生の本文を上限で打ち切ったことによるデコードの失敗より、大きすぎることを優先して報告する
 	if rawBody.N <= 0 || int64(len(body)) > limit {
-		return nil, fmt.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
+		return nil, i18n.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
+		return nil, i18n.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 
 	finalURL := tracker.lastURL
@@ -341,7 +342,7 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 	}
 	final, err := url.Parse(finalURL)
 	if err != nil || core.ValidateURL(final) != nil {
-		return nil, errors.New("最終URLが不正です")
+		return nil, i18n.Error("最終URLが不正です")
 	}
 	return &Result{
 		FinalURL:    finalURL,
@@ -364,7 +365,7 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string, page *url.URL) 
 
 	u, err := url.Parse(rawurl)
 	if err != nil {
-		return nil, errors.New("URLが不正です")
+		return nil, i18n.Error("URLが不正です")
 	}
 	u.User = nil // ページが指定した認証情報を、利用者の操作なしに送らない
 	resp, _, err := f.request(ctx, u.String(), "", imageAccept, nil, cookieRule{site: page, image: true})

@@ -13,6 +13,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // Options は起動時の設定。
@@ -102,10 +103,10 @@ func Run(opts Options) error {
 	opts.graphics = probeGraphics()
 	s, err := tcell.NewScreen()
 	if err != nil {
-		return fmt.Errorf("端末を開けません（端末上で実行してください）: %w", err)
+		return i18n.Errorf("端末を開けません（端末上で実行してください）: %w", err)
 	}
 	if err := s.Init(); err != nil {
-		return fmt.Errorf("端末を初期化できません（端末上で実行してください）: %w", err)
+		return i18n.Errorf("端末を初期化できません（端末上で実行してください）: %w", err)
 	}
 	defer s.Fini()
 	s.EnableMouse()
@@ -133,7 +134,7 @@ func (a *App) run(start core.Target) {
 	for !a.quit {
 		if !a.statusErr { // ページのエラーを隠さず、消えてから知らせる
 			if err := a.fetcher.cookies.takeError(); err != nil {
-				a.setError("Cookie を保存できません（終了するまでは使えます）: " + err.Error())
+				a.setError(i18n.T("Cookie を保存できません（終了するまでは使えます）: %v", err))
 			}
 		}
 		a.draw()
@@ -164,7 +165,6 @@ func (a *App) setError(msg string) {
 }
 
 // simplifiedNotice は、簡易表示のページでリンクを使えないことの案内。
-const simplifiedNotice = "簡易表示（リンク不可）"
 
 // ---- ページの取得と表示 ----
 
@@ -208,7 +208,7 @@ func (a *App) confirm(target core.Target, post *postForm) {
 	a.pending, a.pendingPost = target, post
 	if !a.inputFits(modeConfirm) {
 		// 見えない確認に答えさせないよう、送信せずにやめる。
-		a.setError("画面の" + a.inputMissingDimension(modeConfirm) + "が足りず確認できないため送信しません")
+		a.setError(i18n.T("画面の%sが足りず確認できないため送信しません", a.inputMissingDimension(modeConfirm)))
 		a.leaveInput()
 		return
 	}
@@ -224,7 +224,7 @@ func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 	a.leaveInput()
 	if !visible {
 		// 画面が縮んだことを知らせるイベントより先にキーが届くと、確認が見えないまま答えることになる。
-		a.setError("画面の" + missing + "が足りず確認できないため送信しません")
+		a.setError(i18n.T("画面の%sが足りず確認できないため送信しません", missing))
 		return
 	}
 	if ev.Key() == tcell.KeyRune && ev.Modifiers()&^tcell.ModShift == 0 && strings.ContainsRune("yYｙＹ", ev.Rune()) {
@@ -239,27 +239,27 @@ func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 		a.openApproved(target)
 		return
 	}
-	a.setStatus("送信を取り消しました")
+	a.setStatus(i18n.T("送信を取り消しました"))
 }
 
 // confirmText は確認の文言を返す。入力には認証情報が含まれうるので、送信先だけを示す。
 // w 桁に収まらなければ、"(y/N)" が切れないよう短い文言にする。
 func (a *App) confirmText(w int) string {
-	dest := "検索サービス"
+	dest := i18n.T("検索サービス")
 	if !a.pending.Search {
-		dest = "接続先"
+		dest = i18n.T("接続先")
 		if u, err := url.Parse(a.pending.URL); err == nil && u.Host != "" {
-			dest = " " + u.Host + " "
+			dest = i18n.T(" %s ", u.Host) // 日本語の文の中では、前後を空ける
 		}
 	}
 	texts := []string{
-		"認証情報を含む可能性があります。" + dest + "へ送信しますか？ (y/N)",
-		"認証情報の可能性あり。送信しますか？ (y/N)",
+		i18n.T("認証情報を含む可能性があります。%sへ送信しますか？ (y/N)", dest),
+		i18n.T("認証情報の可能性あり。送信しますか？ (y/N)"),
 	}
 	if a.pendingPost != nil && a.pendingPost.insecure {
 		texts = []string{
-			"パスワードが暗号化されずに送られます。" + dest + "へ送信しますか？ (y/N)",
-			"パスワードを暗号化せずに送信しますか？ (y/N)",
+			i18n.T("パスワードが暗号化されずに送られます。%sへ送信しますか？ (y/N)", dest),
+			i18n.T("パスワードを暗号化せずに送信しますか？ (y/N)"),
 		}
 	}
 	for _, text := range texts {
@@ -273,9 +273,9 @@ func (a *App) confirmText(w int) string {
 // confirmShort は幅の狭い画面での確認の文言。これも出せない幅では、確認せずに送信をやめる。
 func (a *App) confirmShort() string {
 	if a.pendingPost != nil && a.pendingPost.insecure {
-		return "平文で送信する？ (y/N)"
+		return i18n.T("平文で送信する？ (y/N)")
 	}
-	return "送信する？ (y/N)"
+	return i18n.T("送信する？ (y/N)")
 }
 
 // open はリンク先などの新しいページへ移動し、成功したら履歴に追加する。リンクはページが用意したものなので、
@@ -302,7 +302,7 @@ func (a *App) navigate(target string, fetch func(string) (*Result, error)) {
 	a.leaveInput()
 	if frag, ok := a.anchorOnly(target); ok {
 		// TODO: ページ内アンカーへのスクロールに対応する
-		a.setStatus(fmt.Sprintf("ページ内リンク（#%s）への移動は未対応です", redactURLPasswords(frag)))
+		a.setStatus(i18n.T("ページ内リンク（#%s）への移動は未対応です", redactURLPasswords(frag)))
 		return
 	}
 	if a.loadWith(target, fetch) {
@@ -339,18 +339,18 @@ func (a *App) load(target string) bool {
 
 // loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
 func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool {
-	a.setStatus("読み込み中: " + displayURL(target))
+	a.setStatus(i18n.T("読み込み中: %s", displayURL(target)))
 	a.draw() // 取得はブロッキングなので、先に状態を描画しておく
 
 	res, err := fetch(target)
 	if err != nil {
-		a.setError("読み込み失敗: " + redactURLPasswords(err.Error()))
+		a.setError(i18n.T("読み込み失敗: %s", redactURLPasswords(err.Error())))
 		return false
 	}
 	w, _ := a.screen.Size()
 	page, err := a.render(res, w, nil) // 別のページになるので、欄に入れた値は引き継がない
 	if err != nil {
-		a.setError("表示に失敗しました: " + err.Error())
+		a.setError(i18n.T("表示に失敗しました: %v", err))
 		return false
 	}
 	a.resetImages()
@@ -359,12 +359,12 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 	a.requestImages()
 	a.setStatus("")
 	if page.Simplified {
-		a.setStatus("入れ子が深いため" + simplifiedNotice)
+		a.setStatus(i18n.T("入れ子が深いため簡易表示（リンク不可）"))
 	}
 	if res.StatusCode >= 400 {
 		msg := fmt.Sprintf("HTTP %d %s", res.StatusCode, http.StatusText(res.StatusCode))
 		if page.Simplified {
-			msg += "・" + simplifiedNotice
+			msg = i18n.T("%s・簡易表示（リンク不可）", msg)
 		}
 		a.setError(msg)
 	}
@@ -375,12 +375,12 @@ func (a *App) resize() {
 	a.invalidateImages()
 	if a.digit != 0 {
 		a.digit = 0
-		a.setStatus("リンク番号の入力を取り消しました")
+		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 	}
 	if a.mode != modeView && !a.inputFits(a.mode) {
 		dimension := a.inputMissingDimension(a.mode)
 		a.leaveInput()
-		a.setError("画面の" + dimension + "が足りないため入力を取り消しました")
+		a.setError(i18n.T("画面の%sが足りないため入力を取り消しました", dimension))
 	}
 	a.rerender()
 }
@@ -393,7 +393,7 @@ func (a *App) rerender() {
 	w, _ := a.screen.Size()
 	page, err := a.render(a.res, w, a.formValues)
 	if err != nil {
-		a.setError("表示に失敗しました: " + err.Error())
+		a.setError(i18n.T("表示に失敗しました: %v", err))
 		return
 	}
 	top, _, _ := a.rowAt(a.scroll)
@@ -502,7 +502,7 @@ loop:
 func (a *App) back() {
 	if !a.history.CanBack() {
 		a.digit = 0
-		a.setStatus("戻れるページがありません")
+		a.setStatus(i18n.T("戻れるページがありません"))
 		return
 	}
 	a.leaveInput()
@@ -517,7 +517,7 @@ func (a *App) back() {
 func (a *App) forward() {
 	if !a.history.CanForward() {
 		a.digit = 0
-		a.setStatus("進めるページがありません")
+		a.setStatus(i18n.T("進めるページがありません"))
 		return
 	}
 	a.leaveInput()
@@ -533,7 +533,7 @@ func (a *App) reload() {
 	u, ok := a.history.Current()
 	if !ok {
 		a.digit = 0
-		a.setStatus("再読込するページがありません")
+		a.setStatus(i18n.T("再読込するページがありません"))
 		return
 	}
 	a.leaveInput()
@@ -557,22 +557,22 @@ func (a *App) toggle() {
 	if a.page != nil && a.page.Simplified {
 		// リンクが使えない理由が分かるよう、切り替えても案内を残す。狭い画面で切れないよう先に書く
 		if a.contentOnly {
-			a.setStatus(simplifiedNotice + "・本文のみ")
+			a.setStatus(i18n.T("簡易表示（リンク不可）・本文のみ"))
 		} else {
-			a.setStatus(simplifiedNotice + "・ページ全体")
+			a.setStatus(i18n.T("簡易表示（リンク不可）・ページ全体"))
 		}
 		return
 	}
 	if a.contentOnly {
-		a.setStatus("本文のみ表示に切り替えました")
+		a.setStatus(i18n.T("本文のみ表示に切り替えました"))
 	} else {
-		a.setStatus("ページ全体の表示に切り替えました")
+		a.setStatus(i18n.T("ページ全体の表示に切り替えました"))
 	}
 }
 
 func (a *App) follow(n int) {
 	if a.page == nil || n < 1 || n > len(a.page.Links) {
-		a.setError(fmt.Sprintf("リンク番号 %02d はありません", n))
+		a.setError(i18n.T("リンク番号 %02d はありません", n))
 		return
 	}
 	a.open(a.page.Links[n-1].URL)
@@ -679,9 +679,9 @@ func (a *App) inputFits(m mode) bool {
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
 	if ((m == modeURL || m == modeField) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < core.DisplayWidth(a.confirmShort())) {
-		return "幅"
+		return i18n.T("幅")
 	}
-	return "高さ"
+	return i18n.T("高さ")
 }
 
 // enterInput は入力モード m に入る。すでに m にいるなら入力内容とカーソルを保つ。
@@ -689,10 +689,10 @@ func (a *App) inputMissingDimension(m mode) string {
 func (a *App) enterInput(m mode) {
 	if a.digit != 0 {
 		a.digit = 0
-		a.setStatus("リンク番号の入力を取り消しました")
+		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 	}
 	if !a.inputFits(m) {
-		a.setError("画面の" + a.inputMissingDimension(m) + "が足りないため入力欄を表示できません")
+		a.setError(i18n.T("画面の%sが足りないため入力欄を表示できません", a.inputMissingDimension(m)))
 		return
 	}
 	if a.mode == m {
@@ -714,7 +714,7 @@ func (a *App) leaveInput() {
 
 func (a *App) submitInput() {
 	if a.inputTruncated {
-		a.setError("入力が上限を超えました。入力を消してから入力し直してください")
+		a.setError(i18n.T("入力が上限を超えました。入力を消してから入力し直してください"))
 		return
 	}
 	text := string(a.input)
@@ -725,7 +725,7 @@ func (a *App) submitInput() {
 		if err := a.openInput(text); err != nil {
 			if strings.ContainsAny(text, "@＠") || core.ContainsDecodedCredentials(text) {
 				a.input, a.cursor = nil, 0
-				a.setError(err.Error() + "。入力し直してください")
+				a.setError(i18n.T("%v。入力し直してください", err))
 			} else {
 				a.setError(err.Error())
 			}
@@ -773,13 +773,13 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 	case tcell.KeyEscape:
 		switch {
 		case a.mode == modeCommand:
-			a.setStatus("コマンドを取り消しました")
+			a.setStatus(i18n.T("コマンドを取り消しました"))
 		case a.mode == modeURL:
-			a.setStatus("URL入力を取り消しました") // 無効な URL のエラー表示を残さない
+			a.setStatus(i18n.T("URL入力を取り消しました")) // 無効な URL のエラー表示を残さない
 		case a.mode == modeField:
-			a.setStatus("欄の編集を取り消しました")
+			a.setStatus(i18n.T("欄の編集を取り消しました"))
 		case a.digit != 0:
-			a.setStatus("リンク番号の入力を取り消しました")
+			a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 		}
 		a.leaveInput()
 		return
@@ -799,7 +799,7 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		if d, ok := digitOf(ev); ok {
 			a.follow(int(first-'0')*10 + int(d-'0'))
 		} else {
-			a.setStatus("リンク番号の入力を取り消しました")
+			a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 		}
 		return
 	}
@@ -825,7 +825,7 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 	case tcell.KeyRune:
 		if d, ok := digitOf(ev); ok {
 			a.digit = d
-			a.setStatus(fmt.Sprintf("リンク番号: %c_", d))
+			a.setStatus(i18n.T("リンク番号: %c_", d))
 			return
 		}
 		switch ev.Rune() {
@@ -892,7 +892,7 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 		}
 		if len(a.input) >= limit {
 			a.inputTruncated = true
-			a.setError(fmt.Sprintf("入力は %d 文字までです", limit))
+			a.setError(i18n.T("入力は %d 文字までです", limit))
 			return
 		}
 		a.input = append(a.input[:a.cursor], append([]rune{ev.Rune()}, a.input[a.cursor:]...)...)
@@ -996,7 +996,7 @@ func (a *App) draw() {
 
 func (a *App) topBarText() string {
 	if a.res == nil {
-		return "KTB | URLを入力してください"
+		return "KTB | " + i18n.T("URLを入力してください")
 	}
 	title := "KTB"
 	if a.page != nil && a.page.Title != "" {
@@ -1301,12 +1301,12 @@ func (a *App) drawBottomBar(y, w int) {
 		enabled      bool
 		fn           func()
 	}{
-		{"[●] 再読込", "[●]", a.res != nil, a.reload},
-		{"[←] 戻る", "[←]", a.history.CanBack(), a.back},
-		{"[→] 進む", "[→]", a.history.CanForward(), a.forward},
-		{"[i] URL/検索語句入力", "[i]", true, a.enterURLMode},
-		{"[:] コマンド", "[:]", true, a.enterCommandMode},
-		{"[q] 終了", "[q]", true, a.requestQuit},
+		{i18n.T("[●] 再読込"), "[●]", a.res != nil, a.reload},
+		{i18n.T("[←] 戻る"), "[←]", a.history.CanBack(), a.back},
+		{i18n.T("[→] 進む"), "[→]", a.history.CanForward(), a.forward},
+		{i18n.T("[i] URL/検索語句入力"), "[i]", true, a.enterURLMode},
+		{i18n.T("[:] コマンド"), "[:]", true, a.enterCommandMode},
+		{i18n.T("[q] 終了"), "[q]", true, a.requestQuit},
 	}
 	narrow := w < narrowBarWidth
 	sep := "  "
@@ -1343,16 +1343,16 @@ func (a *App) drawBottomBar(y, w int) {
 
 // drawModeLabel は表示モード（クリックで切り替え）を x から描き、描き終えた桁を返す。
 func (a *App) drawModeLabel(x, y, w int) int {
-	label := "[ページ全体]"
+	label := i18n.T("[ページ全体]")
 	if a.contentOnly {
-		label = "[本文のみ]"
+		label = i18n.T("[本文のみ]")
 	}
 	x0 := x
 	x = a.drawText(x, y, w, label, styleBar)
 	a.addHit(y, x0, x, a.toggle)
 	if a.gfx != nil && a.noImages {
 		x0 = x
-		x = a.drawText(x, y, w, "[画像OFF]", styleBar)
+		x = a.drawText(x, y, w, i18n.T("[画像OFF]"), styleBar)
 		a.addHit(y, x0, x, a.toggleImages)
 	}
 	return x

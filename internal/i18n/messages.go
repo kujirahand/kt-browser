@@ -1,0 +1,643 @@
+package i18n
+
+// messages は日本語の原文から、英語・中国語（簡体字）・韓国語の訳を引く表。
+// 原文は i18n.T などの引数と同じでなければならない（messages_test.go で確かめる）。
+var messages = map[string][3]string{
+	// 画面
+	"[●] 再読込": {
+		"[●] Reload",
+		"[●] 刷新",
+		"[●] 새로고침",
+	},
+	"[←] 戻る": {
+		"[←] Back",
+		"[←] 后退",
+		"[←] 뒤로",
+	},
+	"[→] 進む": {
+		"[→] Forward",
+		"[→] 前进",
+		"[→] 앞으로",
+	},
+	"[i] URL/検索語句入力": {
+		"[i] URL/search",
+		"[i] 输入网址/搜索词",
+		"[i] URL/검색어 입력",
+	},
+	"[:] コマンド": {
+		"[:] Command",
+		"[:] 命令",
+		"[:] 명령",
+	},
+	"[q] 終了": {
+		"[q] Quit",
+		"[q] 退出",
+		"[q] 종료",
+	},
+	"[ページ全体]": {
+		"[Full page]",
+		"[整个页面]",
+		"[페이지 전체]",
+	},
+	"[本文のみ]": {
+		"[Main only]",
+		"[仅正文]",
+		"[본문만]",
+	},
+	"[画像OFF]": {
+		"[Images OFF]",
+		"[图片关]",
+		"[이미지 끔]",
+	},
+	"URLを入力してください": {
+		"Enter a URL",
+		"请输入网址",
+		"URL을 입력하세요",
+	},
+	"読み込み中: %s": {
+		"Loading: %s",
+		"正在加载: %s",
+		"불러오는 중: %s",
+	},
+	"読み込み失敗: %s": {
+		"Could not load: %s",
+		"加载失败: %s",
+		"불러오지 못했습니다: %s",
+	},
+	"表示に失敗しました: %v": {
+		"Could not display the page: %v",
+		"无法显示页面: %v",
+		"페이지를 표시할 수 없습니다: %v",
+	},
+	"入れ子が深いため簡易表示（リンク不可）": {
+		"Deeply nested page: simplified view (no links)",
+		"嵌套过深，使用简易显示（链接不可用）",
+		"중첩이 깊어 간이 표시 (링크 사용 불가)",
+	},
+	"%s・簡易表示（リンク不可）": {
+		"%s - simplified view (no links)",
+		"%s・简易显示（链接不可用）",
+		"%s · 간이 표시 (링크 사용 불가)",
+	},
+	"簡易表示（リンク不可）・本文のみ": {
+		"Simplified view (no links), main content only",
+		"简易显示（链接不可用）・仅正文",
+		"간이 표시 (링크 사용 불가) · 본문만",
+	},
+	"簡易表示（リンク不可）・ページ全体": {
+		"Simplified view (no links), full page",
+		"简易显示（链接不可用）・整个页面",
+		"간이 표시 (링크 사용 불가) · 페이지 전체",
+	},
+	"本文のみ表示に切り替えました": {
+		"Showing the main content only",
+		"已切换为仅显示正文",
+		"본문만 표시합니다",
+	},
+	"ページ全体の表示に切り替えました": {
+		"Showing the full page",
+		"已切换为显示整个页面",
+		"페이지 전체를 표시합니다",
+	},
+	"戻れるページがありません": {
+		"There is no previous page",
+		"没有上一页",
+		"이전 페이지가 없습니다",
+	},
+	"進めるページがありません": {
+		"There is no next page",
+		"没有下一页",
+		"다음 페이지가 없습니다",
+	},
+	"再読込するページがありません": {
+		"There is no page to reload",
+		"没有可刷新的页面",
+		"새로고침할 페이지가 없습니다",
+	},
+	"ページ内リンク（#%s）への移動は未対応です": {
+		"Links within a page (#%s) are not supported",
+		"不支持页内链接（#%s）",
+		"페이지 내 링크(#%s)로 이동하는 기능은 지원하지 않습니다",
+	},
+	"リンク番号 %02d はありません": {
+		"There is no link %02d",
+		"没有编号为 %02d 的链接",
+		"%02d번 링크가 없습니다",
+	},
+	"リンク番号: %c_": {
+		"Link number: %c_",
+		"链接编号: %c_",
+		"링크 번호: %c_",
+	},
+	"リンク番号の入力を取り消しました": {
+		"Link number canceled",
+		"已取消输入链接编号",
+		"링크 번호 입력을 취소했습니다",
+	},
+	"URL入力を取り消しました": {
+		"URL entry canceled",
+		"已取消输入网址",
+		"URL 입력을 취소했습니다",
+	},
+	"コマンドを取り消しました": {
+		"Command canceled",
+		"已取消命令",
+		"명령을 취소했습니다",
+	},
+	"欄の編集を取り消しました": {
+		"Field edit canceled",
+		"已取消编辑栏位",
+		"입력란 편집을 취소했습니다",
+	},
+	"入力は %d 文字までです": {
+		"Input is limited to %d characters",
+		"最多输入 %d 个字符",
+		"최대 %d자까지 입력할 수 있습니다",
+	},
+	"入力が上限を超えました。入力を消してから入力し直してください": {
+		"The input was too long. Clear it and type it again",
+		"输入超出上限。请清除后重新输入",
+		"입력이 상한을 넘었습니다. 지운 뒤 다시 입력하세요",
+	},
+	"%v。入力し直してください": {
+		"%v. Please type it again",
+		"%v。请重新输入",
+		"%v. 다시 입력하세요",
+	},
+	"幅": {
+		"width",
+		"宽度",
+		"너비",
+	},
+	"高さ": {
+		"height",
+		"高度",
+		"높이",
+	},
+	"画面の%sが足りないため入力を取り消しました": {
+		"Input canceled: not enough screen %s",
+		"屏幕%s不足，已取消输入",
+		"화면 %s가 부족하여 입력을 취소했습니다",
+	},
+	"画面の%sが足りないため入力欄を表示できません": {
+		"Cannot show the input line: not enough screen %s",
+		"屏幕%s不足，无法显示输入栏",
+		"화면 %s가 부족하여 입력란을 표시할 수 없습니다",
+	},
+	"この端末は画像の表示に対応していません": {
+		"This terminal cannot display images",
+		"此终端无法显示图片",
+		"이 터미널에서는 이미지를 표시할 수 없습니다",
+	},
+	"画像をONにしました": {
+		"Images turned ON",
+		"已开启图片",
+		"이미지를 켰습니다",
+	},
+	"画像をOFFにしました": {
+		"Images turned OFF",
+		"已关闭图片",
+		"이미지를 껐습니다",
+	},
+
+	// 送信の確認
+	"画面の%sが足りず確認できないため送信しません": {
+		"Not sent: not enough screen %s to ask for confirmation",
+		"屏幕%s不足，无法确认，因此未发送",
+		"화면 %s가 부족하여 확인할 수 없으므로 보내지 않습니다",
+	},
+	"送信を取り消しました": {
+		"Canceled. Nothing was sent",
+		"已取消发送",
+		"전송을 취소했습니다",
+	},
+	"検索サービス": {
+		"the search service",
+		"搜索服务",
+		"검색 서비스",
+	},
+	"接続先": {
+		"the site",
+		"目标网站",
+		"접속할 사이트",
+	},
+	" %s ": {
+		"%s",
+		" %s ",
+		"%s",
+	},
+	"認証情報を含む可能性があります。%sへ送信しますか？ (y/N)": {
+		"This may contain a password. Send it to %s? (y/N)",
+		"可能包含登录信息。要发送到%s吗？ (y/N)",
+		"로그인 정보가 포함되어 있을 수 있습니다. %s(으)로 보낼까요? (y/N)",
+	},
+	"認証情報の可能性あり。送信しますか？ (y/N)": {
+		"May contain a password. Send? (y/N)",
+		"可能包含登录信息。发送吗？ (y/N)",
+		"로그인 정보일 수 있습니다. 보낼까요? (y/N)",
+	},
+	"送信する？ (y/N)": {
+		"Send? (y/N)",
+		"发送？ (y/N)",
+		"보낼까요? (y/N)",
+	},
+	"パスワードが暗号化されずに送られます。%sへ送信しますか？ (y/N)": {
+		"The password will be sent unencrypted. Send it to %s? (y/N)",
+		"密码将不加密发送。要发送到%s吗？ (y/N)",
+		"비밀번호가 암호화되지 않고 전송됩니다. %s(으)로 보낼까요? (y/N)",
+	},
+	"パスワードを暗号化せずに送信しますか？ (y/N)": {
+		"Send the password unencrypted? (y/N)",
+		"不加密就发送密码吗？ (y/N)",
+		"비밀번호를 암호화하지 않고 보낼까요? (y/N)",
+	},
+	"平文で送信する？ (y/N)": {
+		"Send in the clear? (y/N)",
+		"明文发送？ (y/N)",
+		"암호화 없이 전송? (y/N)",
+	},
+
+	// ページの中の表示
+	"[画像]": {
+		"[Image]",
+		"[图片]",
+		"[이미지]",
+	},
+	"[画像: %s]": {
+		"[Image: %s]",
+		"[图片: %s]",
+		"[이미지: %s]",
+	},
+	"列%d": {
+		"Column %d",
+		"列%d",
+		"열%d",
+	},
+	"送信": {
+		"Submit",
+		"提交",
+		"전송",
+	},
+	"リセット": {
+		"Reset",
+		"重置",
+		"초기화",
+	},
+	"ボタン": {
+		"Button",
+		"按钮",
+		"버튼",
+	},
+	"（ファイルの選択は未対応）": {
+		"(files not supported)",
+		"（不支持选择文件）",
+		"(파일 선택 미지원)",
+	},
+
+	// フォーム
+	"欄の番号 F%d はありません": {
+		"There is no field F%d",
+		"没有编号为 F%d 的栏位",
+		"F%d 입력란이 없습니다",
+	},
+	"F%d は無効な欄です": {
+		"F%d is disabled",
+		"F%d 是已禁用的栏位",
+		"F%d: 사용할 수 없는 입력란입니다",
+	},
+	"F%d は読み取り専用です": {
+		"F%d is read-only",
+		"F%d 是只读栏位",
+		"F%d: 읽기 전용입니다",
+	},
+	"F%d を変更しました": {
+		"Changed F%d",
+		"已更改 F%d",
+		"F%d: 변경했습니다",
+	},
+	"F%d には選べる項目がありません": {
+		"F%d has no items to select",
+		"F%d 没有可选的项目",
+		"F%d: 선택할 수 있는 항목이 없습니다",
+	},
+	"F%d にその項目はありません": {
+		"F%d has no such item",
+		"F%d 中没有该项目",
+		"F%d: 해당 항목이 없습니다",
+	},
+	"F%d のボタンには対応していません": {
+		"The button F%d is not supported",
+		"不支持 F%d 的按钮",
+		"F%d: 지원하지 않는 버튼입니다",
+	},
+	"F%d は %d 文字を超えるため編集できません": {
+		"F%d cannot be edited because it is longer than %d characters",
+		"F%d 超过 %d 个字符，无法编辑",
+		"F%d: %d자를 넘어 편집할 수 없습니다",
+	},
+	"F%d に値は入れられません（:F%d で操作できます）": {
+		"F%d cannot be filled with a value (use :F%d)",
+		"无法向 F%d 填入值（请使用 :F%d）",
+		"F%d: 값을 넣을 수 없습니다 (:F%d 명령을 사용하세요)",
+	},
+	"パスワードは :F%d か、欄のクリックで入力してください": {
+		"Use :F%d or click the field to enter a password",
+		"请使用 :F%d 或点击栏位来输入密码",
+		"비밀번호는 :F%d 명령이나 입력란 클릭으로 입력하세요",
+	},
+	"複数選択の欄は変更できません（今の選択のまま送信できます）": {
+		"Multiple-selection fields cannot be changed (you can submit the current selection)",
+		"无法更改多选栏位（可以按当前选择提交）",
+		"다중 선택 입력란은 변경할 수 없습니다 (현재 선택 그대로 전송할 수 있습니다)",
+	},
+	"ファイルの選択には対応していません": {
+		"Selecting files is not supported",
+		"不支持选择文件",
+		"파일 선택은 지원하지 않습니다",
+	},
+	"Enter で確定、Esc で取り消し": {
+		"Enter to accept, Esc to cancel",
+		"按 Enter 确定，按 Esc 取消",
+		"Enter로 확정, Esc로 취소",
+	},
+	"送信できるフォームがありません": {
+		"There is no form to submit",
+		"没有可提交的表单",
+		"전송할 수 있는 폼이 없습니다",
+	},
+	"%d 番目のフォームはありません": {
+		"There is no form number %d",
+		"没有第 %d 个表单",
+		"%d번째 폼이 없습니다",
+	},
+	"欄を正しく読み取れなかったフォームのため送信できません": {
+		"This form cannot be submitted because its fields could not be read correctly",
+		"未能正确读取此表单的栏位，因此无法提交",
+		"입력란을 제대로 읽지 못한 폼이므로 전송할 수 없습니다",
+	},
+	"最初の送信ボタンが無効のため送信しません。送信ボタンを選んでください": {
+		"Not submitted: the first submit button is disabled. Choose a submit button",
+		"第一个提交按钮已禁用，因此未提交。请选择提交按钮",
+		"첫 번째 전송 버튼을 사용할 수 없어 전송하지 않습니다. 전송 버튼을 선택하세요",
+	},
+	"画面の部品を閉じるだけのフォームのため送信しません": {
+		"Not submitted: this form only closes a dialog",
+		"此表单仅用于关闭对话框，因此未提交",
+		"대화 상자를 닫기만 하는 폼이므로 전송하지 않습니다",
+	},
+	"フォームの送信先が正しくないため送信できません": {
+		"This form cannot be submitted because its destination is invalid",
+		"表单的提交目标不正确，无法提交",
+		"폼의 전송 대상이 올바르지 않아 전송할 수 없습니다",
+	},
+	"パスワードが URL に入るため、GET のフォームは送信できません": {
+		"This GET form cannot be submitted because it would put the password in the URL",
+		"此 GET 表单会将密码放入网址，因此无法提交",
+		"비밀번호가 URL에 들어가므로 GET 폼은 전송할 수 없습니다",
+	},
+	"パスワードが暗号化されない送信先（http）のため送信できません": {
+		"This form cannot be submitted because the password would go to an unencrypted destination (http)",
+		"密码将发送到未加密的目标（http），因此无法提交",
+		"비밀번호가 암호화되지 않는 대상(http)이므로 전송할 수 없습니다",
+	},
+	"フォームの内容を別のサイトへ転送する応答のため中止しました": {
+		"Stopped: the response would forward the form contents to another site",
+		"响应会将表单内容转发到其他网站，因此已中止",
+		"폼 내용을 다른 사이트로 넘기는 응답이므로 중단했습니다",
+	},
+
+	// コマンド
+	"コマンドが空です": {
+		"The command is empty",
+		"命令为空",
+		"명령이 비어 있습니다",
+	},
+	"不明なコマンドです": {
+		"Unknown command",
+		"未知命令",
+		"알 수 없는 명령입니다",
+	},
+	":%s に引数は指定できません": {
+		":%s does not take arguments",
+		":%s 不能带参数",
+		":%s에는 인수를 붙일 수 없습니다",
+	},
+	":%s には URL を1つ指定してください": {
+		"Specify one URL for :%s",
+		"请为 :%s 指定一个网址",
+		":%s에는 URL을 하나 지정하세요",
+	},
+	":fill には欄の番号と値を指定してください（例: :fill F1 python）": {
+		"Specify a field number and a value for :fill (example: :fill F1 python)",
+		"请为 :fill 指定栏位编号和值（例: :fill F1 python）",
+		":fill에는 입력란 번호와 값을 지정하세요 (예: :fill F1 python)",
+	},
+	":submit にはフォームの番号を指定してください（例: :submit 2）": {
+		"Specify a form number for :submit (example: :submit 2)",
+		"请为 :submit 指定表单编号（例: :submit 2）",
+		":submit에는 폼 번호를 지정하세요 (예: :submit 2)",
+	},
+	":F%d に引数は指定できません。値を入れるには :fill F%d 値 を使ってください": {
+		":F%d does not take arguments. To set a value, use :fill F%d value",
+		":F%d 不能带参数。要填入值，请使用 :fill F%d 值",
+		":F%d에는 인수를 붙일 수 없습니다. 값을 넣으려면 :fill F%d 값 을 사용하세요",
+	},
+	"リンク番号が不正です: %s": {
+		"Invalid link number: %s",
+		"链接编号不正确: %s",
+		"링크 번호가 올바르지 않습니다: %s",
+	},
+
+	// URL
+	"無効なURLです": {
+		"The URL is invalid",
+		"网址无效",
+		"잘못된 URL입니다",
+	},
+	"URLが不正です": {
+		"The URL is not valid",
+		"网址不正确",
+		"URL이 올바르지 않습니다",
+	},
+	"最終URLが不正です": {
+		"The final URL is not valid",
+		"最终网址不正确",
+		"최종 URL이 올바르지 않습니다",
+	},
+	"対応していないスキームです": {
+		"This URL scheme is not supported",
+		"不支持此网址协议",
+		"지원하지 않는 URL 스킴입니다",
+	},
+	"未対応のスキームです（http/https のみ対応）": {
+		"Unsupported URL scheme (only http and https are supported)",
+		"不支持的网址协议（仅支持 http/https）",
+		"지원하지 않는 URL 스킴입니다 (http/https만 지원)",
+	},
+	"認証情報を含むURLは使用できません": {
+		"URLs containing login information cannot be used",
+		"不能使用包含登录信息的网址",
+		"로그인 정보가 포함된 URL은 사용할 수 없습니다",
+	},
+	"認証情報を含むホスト名は使用できません": {
+		"Host names containing login information cannot be used",
+		"不能使用包含登录信息的主机名",
+		"로그인 정보가 포함된 호스트 이름은 사용할 수 없습니다",
+	},
+	"認証情報を含むパスは使用できません": {
+		"URL paths containing login information cannot be used",
+		"不能使用包含登录信息的路径",
+		"로그인 정보가 포함된 경로는 사용할 수 없습니다",
+	},
+	"認証情報を含むパス・クエリは使用できません": {
+		"URL paths or queries containing login information cannot be used",
+		"不能使用包含登录信息的路径或查询",
+		"로그인 정보가 포함된 경로나 쿼리는 사용할 수 없습니다",
+	},
+	"認証情報を含むパス・フラグメントは使用できません": {
+		"URL paths or fragments containing login information cannot be used",
+		"不能使用包含登录信息的路径或片段",
+		"로그인 정보가 포함된 경로나 프래그먼트는 사용할 수 없습니다",
+	},
+	"認証情報を含むクエリは使用できません": {
+		"URL queries containing login information cannot be used",
+		"不能使用包含登录信息的查询",
+		"로그인 정보가 포함된 쿼리는 사용할 수 없습니다",
+	},
+	"認証情報を含むフラグメントは使用できません": {
+		"URL fragments containing login information cannot be used",
+		"不能使用包含登录信息的片段",
+		"로그인 정보가 포함된 프래그먼트는 사용할 수 없습니다",
+	},
+	"認証情報を含むリダイレクト先は使用できません": {
+		"Redirects to URLs containing login information cannot be followed",
+		"不能重定向到包含登录信息的网址",
+		"로그인 정보가 포함된 URL로는 리디렉션할 수 없습니다",
+	},
+
+	// 通信
+	"通信に失敗しました": {
+		"Communication failed",
+		"通信失败",
+		"통신에 실패했습니다",
+	},
+	"リダイレクト先のURLが不正です": {
+		"The redirect URL is not valid",
+		"重定向的网址不正确",
+		"리디렉션 URL이 올바르지 않습니다",
+	},
+	"meta refresh の追従に失敗しました: %w": {
+		"Could not follow the meta refresh: %w",
+		"无法跟随 meta refresh: %w",
+		"meta refresh를 따라갈 수 없습니다: %w",
+	},
+	"本文の読み込みに失敗しました: %w": {
+		"Could not read the response body: %w",
+		"无法读取响应正文: %w",
+		"응답 본문을 읽지 못했습니다: %w",
+	},
+	"未対応の Content-Type です（HTML/テキストのみ対応）": {
+		"Unsupported Content-Type (only HTML and text are supported)",
+		"不支持的 Content-Type（仅支持 HTML/文本）",
+		"지원하지 않는 Content-Type입니다 (HTML/텍스트만 지원)",
+	},
+	"ページが大きすぎます": {
+		"The page is too large",
+		"页面太大",
+		"페이지가 너무 큽니다",
+	},
+	"%w（%d バイト、上限 %d バイト）": {
+		"%w (%d bytes, limit %d bytes)",
+		"%w（%d 字节，上限 %d 字节）",
+		"%w (%d바이트, 상한 %d바이트)",
+	},
+	"%w（上限 %d バイト）": {
+		"%w (limit %d bytes)",
+		"%w（上限 %d 字节）",
+		"%w (상한 %d바이트)",
+	},
+	"画像が小さすぎます": {
+		"The image is too small",
+		"图片太小",
+		"이미지가 너무 작습니다",
+	},
+	"画像を復号できません: %v": {
+		"Cannot decode the image: %v",
+		"无法解码图片: %v",
+		"이미지를 디코딩할 수 없습니다: %v",
+	},
+
+	// Cookie
+	"Cookie を保存できません（終了するまでは使えます）: %v": {
+		"Cannot save cookies (they work until you quit): %v",
+		"无法保存 Cookie（退出前仍可使用）: %v",
+		"쿠키를 저장할 수 없습니다 (종료할 때까지는 사용할 수 있습니다): %v",
+	},
+	"Cookie の保存先のリンクをたどれません": {
+		"Cannot follow the link to the cookie file",
+		"无法跟随 Cookie 保存位置的链接",
+		"쿠키 저장 위치의 링크를 따라갈 수 없습니다",
+	},
+	"Cookie の保存ファイルの形式が正しくありません": {
+		"The cookie file is not in the correct format",
+		"Cookie 保存文件的格式不正确",
+		"쿠키 저장 파일의 형식이 올바르지 않습니다",
+	},
+	"KTB が書き込むファイルです。ログイン情報を含むので、他人に渡さないでください。": {
+		"This file is written by KTB. It contains login information, so do not share it.",
+		"此文件由 KTB 写入。其中包含登录信息，请勿交给他人。",
+		"KTB가 기록하는 파일입니다. 로그인 정보가 들어 있으니 다른 사람에게 주지 마세요.",
+	},
+
+	// 起動
+	"使い方: %s [オプション] [URL または検索語句]": {
+		"Usage: %s [options] [URL or search terms]",
+		"用法: %s [选项] [网址或搜索词]",
+		"사용법: %s [옵션] [URL 또는 검색어]",
+	},
+	"オプション:": {
+		"Options:",
+		"选项:",
+		"옵션:",
+	},
+	"バージョンを表示する": {
+		"Show the version",
+		"显示版本",
+		"버전을 표시합니다",
+	},
+	"このヘルプを表示する": {
+		"Show this help",
+		"显示此帮助",
+		"이 도움말을 표시합니다",
+	},
+	"画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）": {
+		"Do not fetch or display images (toggle with Ctrl+G while running)",
+		"不获取也不显示图片（启动后可用 Ctrl+G 切换）",
+		"이미지를 가져오거나 표시하지 않습니다 (실행 중 Ctrl+G로 전환)",
+	},
+	"オプションが不正です": {
+		"Invalid option",
+		"选项不正确",
+		"옵션이 올바르지 않습니다",
+	},
+	"URL は1つだけ指定してください（検索語句に空白を含めるときは引用符で囲んでください）": {
+		"Specify only one URL (quote search terms that contain spaces)",
+		"只能指定一个网址（搜索词包含空格时请用引号括起来）",
+		"URL은 하나만 지정하세요 (검색어에 공백이 있으면 따옴표로 묶으세요)",
+	},
+	"URL は %d 文字までです": {
+		"The URL is limited to %d characters",
+		"网址最多 %d 个字符",
+		"URL은 최대 %d자입니다",
+	},
+	"端末を開けません（端末上で実行してください）: %w": {
+		"Cannot open the terminal (run ktb in a terminal): %w",
+		"无法打开终端（请在终端中运行）: %w",
+		"터미널을 열 수 없습니다 (터미널에서 실행하세요): %w",
+	},
+	"端末を初期化できません（端末上で実行してください）: %w": {
+		"Cannot initialize the terminal (run ktb in a terminal): %w",
+		"无法初始化终端（请在终端中运行）: %w",
+		"터미널을 초기화할 수 없습니다 (터미널에서 실행하세요): %w",
+	},
+}

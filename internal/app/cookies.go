@@ -20,6 +20,8 @@ import (
 
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 const (
@@ -400,9 +402,9 @@ func sameSite(a, b *url.URL) bool {
 
 // ---- 保存 ----
 
-var errLinkLoop = errors.New("Cookie の保存先のリンクをたどれません")
+var errLinkLoop = i18n.Error("Cookie の保存先のリンクをたどれません")
 
-var errNotCookieFile = errors.New("Cookie の保存ファイルの形式が正しくありません")
+var errNotCookieFile = i18n.Error("Cookie の保存ファイルの形式が正しくありません")
 
 // readCookieFile は Netscape 形式のファイルを読む。ファイルがなければ空を返す。
 // 別のファイルを間違えて指定したときに上書きしないよう、形式が違えば errNotCookieFile を返す。
@@ -486,7 +488,7 @@ func parseCookieLine(line string) (cookieKey, cookieData, bool) {
 
 func writeCookies(w io.Writer, set *cookieSet) error {
 	b := bufio.NewWriter(w)
-	b.WriteString(cookieFileHeader + "\n# KTB が書き込むファイルです。ログイン情報を含むので、他人に渡さないでください。\n\n")
+	b.WriteString(cookieFileHeader + "\n# " + i18n.T("KTB が書き込むファイルです。ログイン情報を含むので、他人に渡さないでください。") + "\n\n")
 	flag := map[bool]string{true: "TRUE", false: "FALSE"}
 	for _, k := range set.order {
 		d := set.data[k]
