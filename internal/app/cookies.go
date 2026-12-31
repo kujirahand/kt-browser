@@ -585,6 +585,9 @@ func (j *cookieJar) save(updates []cookieUpdate) error {
 			d, exists := merged.data[up.key]
 			changed = changed || existed != exists || old != d
 		}
+		if len(list) > 0 { // 保存待ちの分だけで件数を超えたら、メモリと同じものを消してから updates を反映する
+			merged.prune(now)
+		}
 	}
 	merged.prune(now)
 	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
