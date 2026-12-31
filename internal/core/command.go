@@ -19,19 +19,29 @@ const (
 	CmdOpen
 	// CmdFollow はリンク番号を辿る。
 	CmdFollow
+	// CmdField は欄をクリックしたときと同じ操作をする。
+	CmdField
+	// CmdFill は欄に値を入れる。
+	CmdFill
+	// CmdSubmit はフォームを送信する。
+	CmdSubmit
 )
 
 // Command は解析済みのコマンド。
 type Command struct {
-	Kind CommandKind
-	URL  string // CmdOpen のときの引数（未正規化）
-	Link int    // CmdFollow のときのリンク番号（1以上）
+	Kind  CommandKind
+	URL   string // CmdOpen のときの引数（未正規化）
+	Link  int    // CmdFollow のときのリンク番号（1以上）
+	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
+	Value string // CmdFill のときの値
+	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
 }
 
 // ParseCommand は ":q" ":open URL" ":12" などのコマンド文字列を解析する。
 // 先頭の ":" は省略できる。
 func ParseCommand(s string) (Command, error) {
-	fields := strings.Fields(strings.TrimPrefix(strings.TrimSpace(s), ":"))
+	s = strings.TrimPrefix(strings.TrimSpace(s), ":")
+	fields := strings.Fields(s)
 	if len(fields) == 0 {
 		return Command{}, fmt.Errorf("コマンドが空です")
 	}
@@ -62,6 +72,37 @@ func ParseCommand(s string) (Command, error) {
 		return Command{Kind: CmdOpen, URL: args[0]}, nil
 	}
 
+	switch name {
+	case "fill":
+		n, ok := 0, false
+		if len(args) > 0 {
+			n, ok = fieldNumber(args[0])
+		}
+		if !ok {
+			// 番号を忘れて値だけを書いた場合に備え、入力の内容は出さない
+			return Command{}, fmt.Errorf(":fill には欄の番号と値を指定してください（例: :fill F1 python）")
+		}
+		// 値の中の連続した空白を保つため、分割した args ではなく元の文字列から取り出す
+		_, rest, _ := strings.Cut(s, name)
+		_, value, _ := strings.Cut(rest, args[0])
+		return Command{Kind: CmdFill, Field: n, Value: strings.TrimSpace(value)}, nil
+	case "submit":
+		if len(args) == 0 {
+			return Command{Kind: CmdSubmit, Form: 1}, nil
+		}
+		n, err := strconv.Atoi(args[0])
+		if len(args) > 1 || !isDigits(args[0]) || err != nil || n < 1 {
+			return Command{}, fmt.Errorf(":submit にはフォームの番号を指定してください（例: :submit 2）")
+		}
+		return Command{Kind: CmdSubmit, Form: n}, nil
+	}
+	if n, ok := fieldNumber(name); ok && !isDigits(name) {
+		if len(args) > 0 {
+			return Command{}, fmt.Errorf(":F%d に引数は指定できません。値を入れるには :fill F%d 値 を使ってください", n, n)
+		}
+		return Command{Kind: CmdField, Field: n}, nil
+	}
+
 	if isDigits(name) {
 		n, err := strconv.Atoi(name)
 		if err != nil || n < 1 {
@@ -73,6 +114,15 @@ func ParseCommand(s string) (Command, error) {
 		return Command{Kind: CmdFollow, Link: n}, nil
 	}
 	return Command{}, fmt.Errorf("不明なコマンドです")
+}
+
+// fieldNumber は "F1" "f1" "1" の形の欄の番号を返す。
+func fieldNumber(s string) (int, bool) {
+	if s != "" && (s[0] == 'F' || s[0] == 'f') {
+		s = s[1:]
+	}
+	n, err := strconv.Atoi(s)
+	return n, isDigits(s) && err == nil && n > 0
 }
 
 func isDigits(s string) bool {

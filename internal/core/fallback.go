@@ -180,7 +180,7 @@ func (f *fallback) skipTag(tag atom.Atom) bool {
 	switch tag {
 	case atom.Head, atom.Title, atom.Script, atom.Style, atom.Template:
 		return true
-	case atom.Noscript, atom.Nav, atom.Header, atom.Footer, atom.Aside, atom.Form:
+	case atom.Noscript, atom.Nav, atom.Header, atom.Footer, atom.Aside:
 		return f.contentOnly
 	}
 	return false

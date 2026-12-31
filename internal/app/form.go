@@ -1,0 +1,240 @@
+package app
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/core"
+)
+
+// maxFieldRunes はフォームの欄を編集するときの最大文字数。textarea には長い文章が入っていることがあるので、
+// URL の入力欄より長くする。
+const maxFieldRunes = 65536
+
+// field は画面に出ている番号 number の欄を返す。なければ状態欄にエラーを出す。
+func (a *App) field(number int) (core.FieldRef, *core.Field, bool) {
+	if a.page != nil {
+		if ref, ok := a.page.Field(number); ok {
+			return ref, &a.page.Forms[ref.Form].Fields[ref.Field], true
+		}
+	}
+	a.setError(fmt.Sprintf("欄の番号 F%d はありません", number))
+	return core.FieldRef{}, nil, false
+}
+
+// activateField は欄をクリックしたとき（":F1" と入力したとき）の操作をする。
+// 文字の欄は編集行を開き、checkbox・radio・select は値を切り替え、送信ボタンは送信する。
+func (a *App) activateField(number int) {
+	ref, f, ok := a.field(number)
+	a.leaveInput() // 別の欄を編集中なら取り消す
+	if !ok || !a.editable(number, f) {
+		return
+	}
+	switch {
+	case f.IsSubmit():
+		a.submit(ref)
+	case f.IsText():
+		a.editField(number, ref, f)
+	case f.Type == "checkbox":
+		a.setField(number, ref, core.FieldValue{Checked: !f.IsChecked(a.formValues, ref)})
+	case f.Type == "radio":
+		a.setField(number, ref, core.FieldValue{Checked: true})
+	case f.Type == "select" && f.Multiple:
+		a.setError("複数選択の欄は変更できません（今の選択のまま送信できます）")
+	case f.Type == "select":
+		next, ok := f.NextOption(a.formValues, ref)
+		if !ok {
+			a.setError(fmt.Sprintf("F%d には選べる項目がありません", number))
+			return
+		}
+		a.setField(number, ref, core.FieldValue{Option: next})
+	case f.Type == "file":
+		a.setError("ファイルの選択には対応していません")
+	default: // reset と button
+		a.setError(fmt.Sprintf("F%d のボタンには対応していません", number))
+	}
+}
+
+func (a *App) editable(number int, f *core.Field) bool {
+	switch {
+	case f.Disabled:
+		a.setError(fmt.Sprintf("F%d は無効な欄です", number))
+		return false
+	case f.ReadOnly && f.IsText():
+		a.setError(fmt.Sprintf("F%d は読み取り専用です", number))
+		return false
+	}
+	return true
+}
+
+// setField は欄の値を変えて描き直す。
+func (a *App) setField(number int, ref core.FieldRef, value core.FieldValue) {
+	if a.formValues == nil {
+		a.formValues = core.FormValues{}
+	}
+	a.formValues.Set(a.page.Forms, ref, value)
+	a.setStatus(fmt.Sprintf("F%d を変更しました", number))
+	a.rerender()
+}
+
+func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
+	value := []rune(f.CurrentText(a.formValues, ref))
+	if len(value) > maxFieldRunes {
+		a.setError(fmt.Sprintf("F%d は %d 文字を超えるため編集できません", number, maxFieldRunes))
+		return
+	}
+	a.enterInput(modeField)
+	if a.mode != modeField {
+		return
+	}
+	a.editing, a.editLabel = ref, fmt.Sprintf("[F%d]%s", number, f.DisplayName())
+	a.input, a.cursor = value, len(value)
+	a.setStatus("Enter で確定、Esc で取り消し")
+}
+
+func (a *App) commitField(text string) {
+	ref := a.editing
+	a.leaveInput()
+	if a.formValues == nil {
+		a.formValues = core.FormValues{}
+	}
+	a.formValues.Set(a.page.Forms, ref, core.FieldValue{Text: text})
+	a.setStatus("")
+	a.rerender()
+}
+
+// fillField は ":fill F1 値" を実行する。値には秘密が含まれうるので、メッセージに出さない。
+func (a *App) fillField(number int, text string) {
+	ref, f, ok := a.field(number)
+	if !ok || !a.editable(number, f) {
+		return
+	}
+	switch {
+	case f.Type == "password":
+		// コマンドの入力欄は伏字にならない
+		a.setError(fmt.Sprintf("パスワードは :F%d か、欄のクリックで入力してください", number))
+	case f.IsText():
+		a.setField(number, ref, core.FieldValue{Text: text})
+	case f.Type == "select" && !f.Multiple:
+		option, ok := f.FindOption(text)
+		if !ok {
+			a.setError(fmt.Sprintf("F%d にその項目はありません", number))
+			return
+		}
+		a.setField(number, ref, core.FieldValue{Option: option})
+	default:
+		a.setError(fmt.Sprintf("F%d に値は入れられません（:F%d で操作できます）", number, number))
+	}
+}
+
+// submitForm は画面に出ている n 番目のフォームを送信する。
+func (a *App) submitForm(n int) {
+	var forms []int
+	if a.page != nil {
+		forms = a.page.ShownForms()
+	}
+	switch {
+	case len(forms) == 0:
+		a.setError("送信できるフォームがありません")
+	case n > len(forms):
+		a.setError(fmt.Sprintf("%d 番目のフォームはありません", n))
+	default:
+		a.submit(core.FieldRef{Form: forms[n-1], Field: -1})
+	}
+}
+
+// submit はフォームを送信する。入力した文字に認証情報らしいものがあれば、アドレス欄と同じく先に確認する。
+func (a *App) submit(ref core.FieldRef) {
+	page := a.currentURL()
+	req, err := core.BuildFormRequest(page, a.page.Forms, a.formValues, ref)
+	if err != nil {
+		a.setError(err.Error())
+		return
+	}
+	target := core.Target{URL: req.URL, Confirm: req.Confirm}
+	if !req.Post {
+		a.visit(target)
+		return
+	}
+	post := &postForm{body: req.Body, insecure: req.Insecure}
+	if page != nil {
+		post.origin = (&url.URL{Scheme: page.Scheme, Host: page.Host}).String()
+	}
+	if req.Confirm || req.Insecure {
+		a.confirm(target, post)
+		return
+	}
+	a.sendPost(req.URL, post)
+}
+
+// sendPost はフォームを POST で送信する。送信中に溜まった操作は捨てる。応答が遅いときにもう一度クリックや Enter を
+// 押していると、注文などが二重に送信されるため。
+func (a *App) sendPost(target string, post *postForm) {
+	a.leaveInput()
+	ok := a.loadWith(target, func(target string) (*Result, error) {
+		return a.fetcher.FetchPost(target, post.body, post.origin)
+	})
+	if ok {
+		a.history.Visit(a.res.FinalURL)
+	}
+	a.discardInput()
+}
+
+// discardInput は溜まっているキーとマウスの操作を捨てる。
+func (a *App) discardInput() {
+	resized := false
+	for a.screen.HasPendingEvent() {
+		switch ev := a.screen.PollEvent().(type) {
+		case *tcell.EventMouse:
+			a.prevButtons = ev.Buttons() // ボタンを離したことを見落とすと、次のクリックに反応しない
+		case *tcell.EventResize:
+			resized = true
+		case nil:
+			return
+		}
+	}
+	if resized {
+		a.screen.Sync()
+		a.resize()
+	}
+}
+
+// ---- 編集行 ----
+
+// fieldPrompt は編集行の先頭に出す文字列を返す。入力する場所が残るよう、画面の半分までにする。
+func (a *App) fieldPrompt(w int) string {
+	var b strings.Builder
+	used := 0
+	for _, r := range a.editLabel {
+		used += core.RuneWidth(r)
+		if used > w/2-2 {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String() + ": "
+}
+
+// shownInput は入力欄に描く文字を返す。パスワードは伏せ、textarea の改行は見える文字にする。文字数は a.input と同じ。
+func (a *App) shownInput() []rune {
+	if a.mode != modeField || a.page == nil {
+		return a.input
+	}
+	password := a.page.Forms[a.editing.Form].Fields[a.editing.Field].Type == "password"
+	shown := make([]rune, len(a.input))
+	for i, r := range a.input {
+		switch {
+		case password:
+			r = '●'
+		case r == '\n' || r == '\r':
+			r = '↵'
+		case r == '\t':
+			r = ' '
+		}
+		shown[i] = r
+	}
+	return shown
+}

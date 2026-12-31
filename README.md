@@ -7,8 +7,8 @@ It fetches a page, renders the HTML as wrapped text with numbered links, and
 lets you browse with the keyboard or the mouse. Input that does not look like a
 URL is sent to DuckDuckGo Lite as a search.
 
-This is **stage 1**: reading pages and following links. It also shows
-[images](#images) in supporting terminals. Forms, cookies and i18n are not
+You can read pages, follow links and submit [forms](#forms). It also shows
+[images](#images) in supporting terminals. Cookies and i18n are not
 implemented yet (see [Roadmap](#roadmap)).
 
 ## Build and run
@@ -104,7 +104,40 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 | `:toggle` | Toggle main content only / full page |
 | `:open URL`, `:o URL` | Open a URL (or search) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
+| `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
+| `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |
+| `:submit`, `:submit N` | Submit the first (Nth) form of the page |
 | `:q`, `:quit` | Quit |
+
+## Forms
+
+Fields inside a `<form>` are shown with numbers such as `[F1]` and `[F2]`. Click a field, or type a command such as
+`:F1`, to operate it.
+
+| Display | Field | When operated |
+| --- | --- | --- |
+| `[F1]q: ____` | Text, password, textarea and so on | Opens an edit line at the bottom (`Enter` to accept, `Esc` to cancel) |
+| `[F2][x] name` | Checkbox | Toggles it |
+| `[F3](●) name=value` | Radio button | Selects it |
+| `[F4]name: item` | Select | Switches to the next item |
+| `[F5][Submit]` | Submit button | Submits the form |
+
+- To set a select with `:fill`, give the value or the label of an item.
+- `:submit` submits the form as if its first submit button was pressed, or refuses if that button is disabled. Forms are counted from the top of the page in
+  the current view mode, including those scrolled off the screen.
+- Values you enter are kept when you change the view mode or the screen width, and are lost when you open another page.
+- Reloading a page opened with POST fetches the same URL with GET instead of submitting again.
+
+To protect passwords and other secrets:
+
+- Passwords are shown as `●` both in the page and in the edit line. `:fill` refuses them because the command line is visible.
+- A form with a password field is not submitted with GET, because the password would end up in the URL, the history and
+  server logs. It is not submitted from an https page to an http address either.
+- On an http page, KTB asks before sending a password without encryption (except to `localhost`).
+- Values of a GET form become part of the URL, so they are shown in the top bar and elsewhere.
+- If the text you entered looks like credentials, KTB asks before sending it, as described in
+  [Confirming possible credentials](#confirming-possible-credentials).
+- Responses that forward the submitted data to another site (307 / 308) are not followed. Within the same site, the data is sent again.
 
 ## Images
 
@@ -133,7 +166,7 @@ In other terminals the page is shown as text only, and images are not fetched.
 | Stage | Content | Status |
 | --- | --- | --- |
 | 1 | Fetch and render pages, links, history, commands | **done** |
-| 2 | Forms | not implemented |
+| 2 | Forms | **implemented** |
 | 3 | Cookies | not implemented |
 | 4 | Images | **done** |
 | 4 | Better content extraction, table layout | not implemented |
@@ -150,6 +183,13 @@ In other terminals the page is shown as text only, and images are not fetched.
   are supported).
 - No JavaScript. `<meta http-equiv="refresh">` is followed up to 5 times
   (ignored inside `<template>`).
+- Forms are sent as `application/x-www-form-urlencoded` in UTF-8. File selection, reset buttons, `type="button"` buttons
+  and changing a multiple select are not supported. Fields outside a `<form>` are used only when they name a form with
+  the `form` attribute.
+- A form that could not be read completely (over 500 fields on a page, or over 1,000 options in a select) cannot be submitted.
+  Neither can a malformed form in a table when KTB cannot tell which fields belong to it, for example because an SVG on
+  the page contains input fields.
+- A textarea is edited on a single line, with line breaks shown as `↵`. You cannot enter new line breaks.
 - Jumping to in-page anchors (`#...`) is not supported yet.
 - Long lines in `<pre>` are not wrapped; horizontal scrolling is not supported,
   so they are cut off at the right edge of the screen.
