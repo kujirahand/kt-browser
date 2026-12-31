@@ -236,25 +236,17 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	now := j.now()
+	if u.Scheme != "https" && j.path != "" && len(j.pending) == 0 && !now.Before(j.retryAt) {
+		j.reload(now) // 受け入れるかどうかは https 用の Cookie の有無で決まるので、別の ktb の変更を先に取り込む
+	}
 	for _, line := range lines[:min(len(lines), maxSetCookies)] {
 		c, err := http.ParseSetCookie(line)
 		if err != nil {
 			continue
 		}
 		up, ok := acceptCookie(u, c, now)
-		if !ok {
-			continue
-		}
-		j.set.apply(up, now)
-		if j.path == "" {
-			continue
-		}
-		// メモリの内容は古いことがあるので、反映できるかどうかは、保存するときに最新のファイルに対して調べる
-		// メモリから件数の制限で消えた後なら、http の Cookie もメモリに入っているので、保存する
-		if up.insecure && j.set.data[up.key].secure && slices.ContainsFunc(j.pending, func(p cookieUpdate) bool {
-			return p.key == up.key && p.data.secure && !p.data.expired(now)
-		}) {
-			continue // 保存待ちの https 用の Cookie を、http の応答で押し出させない
+		if !ok || !j.set.apply(up, now) || j.path == "" {
+			continue // 拒否したものを保存待ちに入れると、後で状況が変わったときに保存してしまう
 		}
 		j.pending = slices.DeleteFunc(j.pending, func(p cookieUpdate) bool { return p.key == up.key })
 		if len(j.pending) >= maxCookies {
@@ -263,6 +255,11 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		j.pending = append(j.pending, up)
 	}
 	j.set.prune(now)
+	for i, p := range j.pending {
+		if _, ok := j.set.data[p.key]; !ok { // 件数の制限で消えたものは、ファイルからも消す
+			j.pending[i].data = cookieData{expires: 1}
+		}
+	}
 	if len(j.pending) == 0 || now.Before(j.retryAt) {
 		return
 	}
@@ -270,6 +267,18 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		j.fail(err)
 		// 応答のたびに待たされないよう、しばらくはメモリ上だけで使う
 		j.retryAt = j.now().Add(cookieRetryInterval)
+	}
+}
+
+// reload は保存ファイルの最新の内容をメモリに取り込む。読めなければ今の内容を使い続ける。
+func (j *cookieJar) reload(now time.Time) {
+	path, err := resolveLink(j.path)
+	if err != nil {
+		return
+	}
+	if set, err := readCookieFile(path); err == nil {
+		set.prune(now)
+		j.set = set
 	}
 }
 
@@ -282,8 +291,8 @@ func (j *cookieJar) flush() {
 	}
 }
 
-// apply は up を反映し、内容が変わったら true を返す。http の応答で https 用の Cookie を置き換えようとしたときは、
-// 何もしない。
+// apply は up を反映し、受け入れたら true を返す。http の応答で https 用の Cookie を置き換えようとしたときは、
+// 何もせず false を返す。
 func (s *cookieSet) apply(up cookieUpdate, now time.Time) bool {
 	if up.insecure { // 盗聴・改ざんされうる応答に、https 用の Cookie を隠したり消したりさせない
 		k := up.key
@@ -294,13 +303,12 @@ func (s *cookieSet) apply(up cookieUpdate, now time.Time) bool {
 			}
 		}
 	}
-	old, exists := s.data[up.key]
 	if up.data.expired(now) {
 		s.remove(up.key)
-		return exists
+	} else {
+		s.set(up.key, up.data)
 	}
-	s.set(up.key, up.data)
-	return !exists || old != up.data
+	return true
 }
 
 // acceptCookie は u からの応答で受け取ってよい Cookie かどうかを調べる。
@@ -531,7 +539,10 @@ func (j *cookieJar) save() error {
 	}
 	now, changed := j.now(), false
 	for _, up := range j.pending {
-		changed = merged.apply(up, now) || changed
+		old, existed := merged.data[up.key]
+		merged.apply(up, now)
+		d, exists := merged.data[up.key]
+		changed = changed || existed != exists || old != d
 	}
 	merged.prune(now)
 	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
