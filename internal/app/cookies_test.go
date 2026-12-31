@@ -262,6 +262,34 @@ func TestCookiePendingRejected(t *testing.T) {
 	}
 }
 
+// 件数の制限と https 用の Cookie の保護は、メモリではなく最新のファイルに対して調べる。
+func TestCookieFileFreshState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	a := newCookieJar(path)
+	lines := []string{"sid=old; Secure; Path=/"}
+	for i := 1; i < maxCookiesPerDomain; i++ {
+		lines = append(lines, fmt.Sprintf("c%d=1; Path=/", i))
+	}
+	receive(t, a, "https://a.test/", lines...)
+	receive(t, newCookieJar(path), "https://a.test/", "c1=; Max-Age=0; Path=/")
+	receive(t, a, "https://a.test/", "sid=new; Secure; Path=/", "extra=1; Path=/")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "sid=new") || !strings.Contains(got, "extra=1") {
+		t.Errorf("got %q", got)
+	}
+
+	// 保存待ちがあっても、別の ktb が消した https 用の Cookie を理由に拒否しない
+	receive(t, a, "https://b.test/", "sid=old; Secure; Path=/")
+	now := time.Now()
+	a.retryAt = now.Add(time.Second)
+	receive(t, a, "https://b.test/", "aux=1; Path=/")
+	receive(t, newCookieJar(path), "https://b.test/", "sid=; Max-Age=0; Path=/")
+	a.now = func() time.Time { return now.Add(2 * time.Second) }
+	receive(t, a, "http://b.test/", "sid=new; Path=/")
+	if got := newCookieJar(path).header(cookieURL(t, "http://b.test/")); got != "aux=1; sid=new" {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 書き直すと上限を超えて次に読めなくなるなら、元のファイルを残す。
 func TestCookieFileSizeLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
