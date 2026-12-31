@@ -1,0 +1,2 @@
+# Windows でチェックアウトしても、シェルスクリプトを CRLF にしない
+*.sh text eol=lf
