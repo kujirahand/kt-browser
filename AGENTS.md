@@ -63,6 +63,7 @@ go test -race ./... -count=1
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
 | `internal/app/selection.go` | キーとマウスでの選択 |
+| `internal/app/linkinfo.go` | 開く前のリンクの URL の表示（ポインターを置いたときと `:url`） |
 | `internal/app/clipboard.go` | クリップボードへのコピー（OS のコマンドと OSC 52） |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（`docs/FrontPage*.md`）の部品と、埋め込んだ README の表示 |

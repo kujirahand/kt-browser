@@ -1016,6 +1016,16 @@ var messages = map[string][3]string{
 		"没有页面",
 		"페이지가 없습니다",
 	},
+	":url にはリンク番号を指定してください（例: :url 1）": {
+		":url takes a link number (e.g. :url 1)",
+		":url 需要指定链接编号（例如 :url 1）",
+		":url에는 링크 번호를 지정하세요 (예: :url 1)",
+	},
+	"リンク 01 の URL を、開かずに表示": {
+		"Show the URL of link 01 without opening it",
+		"显示链接 01 的网址而不打开",
+		"링크 01의 URL을 열지 않고 표시",
+	},
 	"ページ内検索": {
 		"Find in page",
 		"页内查找",

@@ -59,7 +59,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "copy", "bookmark", "bookmarks", "clear-cache"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "bookmark", "bookmarks", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -98,6 +98,7 @@ type App struct {
 	bookmarks bookmarkStore
 	sel       *selection
 	drag      mouseDrag
+	link      linkInfo
 	clipboard copyFunc
 	find      findState
 
@@ -885,6 +886,7 @@ func (a *App) requestQuit() {
 }
 
 func (a *App) execCommand(text string) {
+	a.link = linkInfo{}
 	cmd, err := core.ParseCommand(text)
 	if err != nil {
 		a.leaveInput()
@@ -911,6 +913,8 @@ func (a *App) execCommand(text string) {
 		a.openApproved(bookmarksURL)
 	case core.CmdUnbookmark:
 		a.removeBookmark(cmd.Link)
+	case core.CmdURL:
+		a.showLinkURL(cmd.Link)
 	case core.CmdCopy:
 		a.copyURL(cmd.Link)
 	case core.CmdFind:
@@ -1085,6 +1089,7 @@ func (a *App) submitInput() {
 // ---- キー入力 ----
 
 func (a *App) handleKey(ev *tcell.EventKey) {
+	a.link = linkInfo{}
 	if a.paste.active && a.pasteKey(ev) {
 		return
 	}
@@ -1312,6 +1317,9 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	if a.paste.active {
 		return // 貼り付けた文字を入れる先が、途中で変わらないようにする
 	}
+	if btn != tcell.ButtonNone {
+		a.link = linkInfo{}
+	}
 	switch {
 	case btn&tcell.WheelUp != 0:
 		a.scrollBy(-3)
@@ -1329,6 +1337,8 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		a.dragBody(ev.Position())
 	case a.drag.down:
 		a.releaseBody()
+	case btn == tcell.ButtonNone:
+		a.hover(ev.Position())
 	}
 }
 
@@ -1339,23 +1349,13 @@ func (a *App) click(x, y int) {
 			return
 		}
 	}
-	_, top, bottom := a.layout()
-	if a.page == nil || y < top || y >= bottom {
+	if n := a.linkAt(x, y); n > 0 {
+		a.follow(n)
 		return
 	}
-	i, place, _ := a.rowAt(a.scroll + y - top)
-	if place >= 0 || i >= len(a.page.Lines) {
-		return
-	}
-	spans, ok := a.drawnLinks[y]
+	i, ok := a.lineAt(y)
 	if !ok {
-		spans = a.page.Lines[i].Links
-	}
-	for _, sp := range spans {
-		if x >= sp.Start && x < sp.End {
-			a.follow(sp.Index)
-			return
-		}
+		return
 	}
 	fields, ok := a.drawnFields[y]
 	if !ok {
@@ -1367,6 +1367,34 @@ func (a *App) click(x, y int) {
 			return
 		}
 	}
+}
+
+// lineAt は画面の y 行目に出ている本文の行を返す。本文の外や画像の上なら false を返す。
+func (a *App) lineAt(y int) (int, bool) {
+	_, top, bottom := a.layout()
+	if a.page == nil || y < top || y >= bottom {
+		return 0, false
+	}
+	i, place, _ := a.rowAt(a.scroll + y - top)
+	return i, place < 0 && i < len(a.page.Lines)
+}
+
+// linkAt は画面の (x, y) にあるリンクの番号を返す。なければ 0。
+func (a *App) linkAt(x, y int) int {
+	i, ok := a.lineAt(y)
+	if !ok {
+		return 0
+	}
+	spans, ok := a.drawnLinks[y]
+	if !ok {
+		spans = a.page.Lines[i].Links
+	}
+	for _, sp := range spans {
+		if x >= sp.Start && x < sp.End {
+			return sp.Index
+		}
+	}
+	return 0
 }
 
 // ---- 描画 ----
@@ -1739,7 +1767,7 @@ func (a *App) drawCandidates(y, w int) {
 		x0 := x
 		x = a.drawText(x, y, w, "["+c+"]", styleCandidate)
 		// 引数の要るコマンドは、続きを入力できるようにする
-		if prefix, ok := map[string]string{"open": "open ", "find": "find ", "fill": "fill F"}[c]; ok {
+		if prefix, ok := map[string]string{"open": "open ", "find": "find ", "url": "url ", "fill": "fill F"}[c]; ok {
 			a.addHit(y, x0, x, func() {
 				a.input = []rune(prefix)
 				a.cursor = len(a.input)
@@ -1761,10 +1789,11 @@ const (
 
 func (a *App) drawBottomBar(y, w int) {
 	a.fillRow(y, w, styleBar)
-	if a.status != "" && w < tinyBarWidth {
+	if (a.status != "" || a.shownLink() > 0) && w < tinyBarWidth {
 		x := a.drawStatus(0, y, w)
 		a.addHit(y, 0, x, func() {
 			a.digits = ""
+			a.link = linkInfo{}
 			a.setStatus("")
 		})
 		x = a.drawText(x, y, w, " ", styleBar)
@@ -1809,7 +1838,7 @@ func (a *App) drawBottomBar(y, w int) {
 
 	x = a.drawText(x, y, w, " ", styleBar)
 	x = a.drawModeLabel(x, y, w)
-	if a.status != "" {
+	if a.status != "" || a.shownLink() > 0 {
 		x = a.drawText(x, y, w, " ", styleBar)
 		x = a.drawStatus(x, y, w)
 	}
@@ -1846,8 +1875,11 @@ func (a *App) drawModeLabel(x, y, w int) int {
 	return x
 }
 
-// drawStatus は状態メッセージを x から右端まで描く。収まらない部分は省略する。
+// drawStatus は状態メッセージ（リンクの URL を見せる間は URL）を x から右端まで描く。収まらない部分は省略する。
 func (a *App) drawStatus(x, y, w int) int {
+	if n := a.shownLink(); n > 0 {
+		return a.drawText(x, y, w, a.linkText(n, w-x), styleBar)
+	}
 	style := styleBar
 	if a.statusErr {
 		style = styleBarError

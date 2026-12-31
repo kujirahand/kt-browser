@@ -295,6 +295,10 @@ func (a *App) releaseBody() {
 	case a.selecting() != nil:
 		a.cancelSelection()
 	default:
+		page, n := a.page, a.linkAt(d.x, d.y)
 		a.click(d.x, d.y)
+		if a.page == page {
+			a.link = linkInfo{page: page, link: n, quiet: true}
+		}
 	}
 }
