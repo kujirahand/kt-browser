@@ -1,7 +1,7 @@
 #!/bin/sh
 # kt-browser のアンインストーラー（macOS / Linux）
 #
-#   curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninstall.sh | sh
 #
 # KTB_INSTALL_DIR を指定してインストールした場合は、同じ値を指定する。
 set -eu

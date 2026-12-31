@@ -60,13 +60,13 @@ Example: `curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/mai
 macOS / Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninstall.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninstall.ps1 | iex
 ```
 
 This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,

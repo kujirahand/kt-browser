@@ -68,14 +68,14 @@ jobs:
           go-version-file: go.mod
       - name: shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck install.sh uninstall.sh scripts/*.sh
+        run: shellcheck install.sh scripts/*.sh tests/*.sh
       - name: 配布ファイルを作る
         shell: bash
         run: scripts/build-release.sh v0.0.0-ci "$(go env GOOS)/$(go env GOARCH)"
       - name: インストールとアンインストール
         if: runner.os != 'Windows'
-        run: sh scripts/test-installer.sh
+        run: sh tests/test-installer.sh
       - name: インストールとアンインストール（Windows）
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/test-installer.ps1
+        run: ./tests/test-installer.ps1

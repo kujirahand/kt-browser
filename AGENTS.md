@@ -67,11 +67,12 @@ go test -race ./... -count=1
 | `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
 | `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
 | `internal/app/pageimages.go` | 画像の配置、本文の行と画面の行の変換、画像の描画と消去 |
-| `install.sh` `uninstall.sh` | macOS / Linux 用のインストーラーとアンインストーラー（POSIX sh） |
-| `install.ps1` `uninstall.ps1` | Windows 用（PowerShell 5.1 と 7 の両方で動かす） |
+| `install.sh` `scripts/uninstall.sh` | macOS / Linux 用のインストーラーとアンインストーラー（POSIX sh） |
+| `install.ps1` `scripts/uninstall.ps1` | Windows 用（PowerShell 5.1 と 7 の両方で動かす） |
 | `scripts/build-release.sh` | 全 OS の配布ファイルと `checksums.txt` を `dist/` に作る |
 | `scripts/release.sh` | リリース前の確認とタグの push |
-| `scripts/test-installer.*` | `dist/` を使ったインストーラーのテスト |
+| `tests/main_test.go` | ビルドしたバイナリを起動して、引数・終了コード・出力を確かめるテスト |
+| `tests/test-installer.*` | `dist/` を使ったインストーラーのテスト |
 
 依存の向きは `main` → `app` → `core` です。`i18n` はどこからも使えますが、`i18n` から他のパッケージは使いません。
 `core` から `app`・tcell・`net/http` を使わないでください。
@@ -202,14 +203,16 @@ main に入れた変更は次のリリースを待たずに利用者へ届きま
 - チェックサムを確かめる前のファイルを実行しない。隔離属性などを外すのも、入れるファイルだけにする
 - 文言は日本語と英語の組で渡す（`say "…" "…"`、`Get-Text "…" "…"`）。言語を決める順は `detect.go` とそろえる
 - `*.ps1` に BOM を付けない（`irm | iex` で失敗する）。`exit` は利用者の端末を閉じるので使わない
-- 変更したら、次で確かめる（Windows は `pwsh scripts/test-installer.ps1`）
+- 変更したら、次で確かめる（Windows は `pwsh tests/test-installer.ps1`）
 
 ```sh
-scripts/build-release.sh v0.0.0-dev && sh scripts/test-installer.sh
+scripts/build-release.sh v0.0.0-dev && sh tests/test-installer.sh
 ```
 
 ## テスト
 
+- ルートにはテストを置かない。コマンド全体のテストとインストーラーのテストは `tests/` に置く。
+  `internal/` の単体テストは、非公開の関数を使うので、Go の決まりどおり対象と同じフォルダーに置く
 - 外部サイトに接続しない。通信は `httptest.NewServer` か差し替えた `RoundTripper` で試す
 - 画面は `tcell.SimulationScreen` を使う（`app_test.go` の `newTestApp`）
 - `*_reviewNN_test.go` は、レビュー NN 回目の指摘に対する回帰テスト。通すために削除したり
