@@ -73,7 +73,7 @@ func TestStartPage(t *testing.T) {
 	if a.mode != modeView || a.statusErr || a.status != "" || len(tr.sent) != 0 {
 		t.Fatalf("mode = %v, status = %q, sent = %v", a.mode, a.status, tr.sent)
 	}
-	if got := rowText(s, 0, 80); !strings.Contains(got, "URLか検索語句を入力してください") || strings.Contains(got, "ktb.invalid") {
+	if got := rowText(s, 0, 80); strings.TrimSpace(got) != "kt-browser" {
 		t.Errorf("上部バー = %q", got)
 	}
 	text := bodyText(a)

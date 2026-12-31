@@ -1410,7 +1410,10 @@ func (a *App) draw() {
 }
 
 func (a *App) topBarText() string {
-	if a.res == nil || a.onStartPage() {
+	if a.onStartPage() {
+		return "kt-browser" // 入力の案内は、ページの中にある
+	}
+	if a.res == nil {
 		return "kt-browser | " + i18n.T("URLか検索語句を入力してください")
 	}
 	if name, ok := builtinName(a.res.FinalURL); ok {
