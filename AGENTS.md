@@ -8,8 +8,8 @@
 KTB（kt-browser）は、Go 製の端末用テキストブラウザです。Python 版
 （<https://github.com/kujirahand/tui-browser-python>）を段階的に Go で作り直しています。
 
-現在は段階1（取得・表示・リンク移動・履歴・検索・コマンド）、段階2（フォーム）と、段階4のうち画像の表示（Issue #17）が実装済みです。
-Cookie（段階3）、段階4の残り（本文抽出の高度化・表の整形）、i18n（段階5）は未実装です。
+現在は段階1（取得・表示・リンク移動・履歴・検索・コマンド）、段階2（フォーム）、段階3（Cookie）と、段階4のうち画像の表示（Issue #17）が実装済みです。
+段階4の残り（本文抽出の高度化・表の整形）、i18n（段階5）は未実装です。
 全体計画は Issue #1 にあります。
 
 ## コマンド
@@ -54,6 +54,7 @@ go test -race ./... -count=1
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |
+| `internal/app/cookies.go` | Cookie の受け取り・送信・保存（`lock_*.go` は保存ファイルのロック） |
 | `internal/app/image.go` | 画像の復号・縮小と、裏での並行取得 |
 | `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
 | `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
@@ -126,6 +127,14 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - POST を利用者の意図より多く送らない。送信中に溜まった操作は `discardInput` で捨て、再読込は GET にする。
   307 と 308 は、同じオリジンの中だけ HTTP の仕様どおり送り直す
 - 欄は `FieldRef`（文書全体での位置）で指す。画面の番号は表示の範囲で変わるので、値の保存には使わない
+
+#### Cookie
+
+- Cookie は送信関門（`requestTrackingTransport.RoundTrip`）で、要求ごとに付けて受け取る。`http.Client` の `Jar` は使わない。
+  要求の種類（別サイトからの POST、画像）で扱いを変えるため。条件は `cookieRule.allow` にまとめる
+- 値はログイン情報なので、画面・エラーに出さない
+- `NewFetcher` の Jar はメモリ上だけで、保存ファイルを使うのは `Run` だけ。テストから利用者の Cookie を読み書きしない
+- 保存ファイルは Python 版の ktb と共用する。期限のない Cookie の期限は、`0` ではなく空にする（Python 版は `0` を期限切れとみなす）
 
 ### 信頼できない HTML に備える
 
