@@ -150,25 +150,32 @@ func (f *Fetcher) fetch(rawurl, approved string) (*Result, error) {
 	return res, nil
 }
 
-// get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
-func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, error) {
+const (
+	pageAccept  = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1"
+	imageAccept = "image/png,image/jpeg,image/webp,image/gif;q=0.8"
+)
+
+// request は rawurl へ GET を送り、応答と送信関門の記録を返す。ページと画像のすべての通信はここを通す。
+// approved は利用者が送信を認めた URL（なければ空）。リダイレクト先に元の URL を
+// Referer で渡さない。応答の本文は呼び出し側が閉じる。
+func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string) (*http.Response, *requestTrackingTransport, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
-		return nil, errors.New("URLが不正です")
+		return nil, nil, errors.New("URLが不正です")
 	}
 	if !core.IsNavigableScheme(u.Scheme) {
-		return nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
+		return nil, nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
 	}
 	if core.ValidateURL(u) != nil {
-		return nil, errors.New("URLが不正です")
+		return nil, nil, errors.New("URLが不正です")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, errors.New("URLが不正です")
+		return nil, nil, errors.New("URLが不正です")
 	}
 	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1")
+	req.Header.Set("Accept", accept)
 
 	client := http.Client{}
 	if f.Client != nil {
@@ -218,9 +225,18 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, er
 			} else {
 				safe.Err = redactedError{safe.Err}
 			}
-			return nil, &safe
+			return nil, nil, &safe
 		}
-		return nil, redactedError{err}
+		return nil, nil, redactedError{err}
+	}
+	return resp, tracker, nil
+}
+
+// get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
+func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, error) {
+	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept)
+	if err != nil {
+		return nil, err
 	}
 	defer resp.Body.Close()
 
@@ -274,6 +290,49 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, er
 		StatusCode:  resp.StatusCode,
 		Body:        body,
 	}, nil
+}
+
+// FetchImage は画像を取得して、復号前のバイト列を返す。
+// ページへの送信を利用者が認めていても、画像には引き継がず必ず送信関門で検査する。
+func (f *Fetcher) FetchImage(ctx context.Context, rawurl string) ([]byte, error) {
+	timeout := f.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return nil, errors.New("URLが不正です")
+	}
+	u.User = nil // ページが指定した認証情報を、利用者の操作なしに送らない
+	resp, _, err := f.request(ctx, u.String(), "", imageAccept)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "" && !isImageType(ct) {
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+	}
+	limit := f.MaxBodySize
+	if limit <= 0 {
+		limit = DefaultMaxBodySize
+	}
+	if resp.ContentLength > limit {
+		return nil, ErrTooLarge
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if int64(len(body)) > limit {
+		return nil, ErrTooLarge
+	}
+	if err != nil {
+		return nil, err
+	}
+	return body, nil
 }
 
 type requestTrackingTransport struct {
@@ -333,6 +392,15 @@ func mediaType(ct string) string {
 func isSupportedType(ct string) bool {
 	switch mediaType(ct) {
 	case "text/html", "application/xhtml+xml", "text/plain":
+		return true
+	}
+	return false
+}
+
+func isImageType(ct string) bool {
+	switch mediaType(ct) {
+	case "image/png", "image/jpeg", "image/gif", "image/webp",
+		"image/jpg": // 誤った表記だが、送ってくるサーバーがある
 		return true
 	}
 	return false

@@ -8,9 +8,9 @@
 KTB（kt-browser）は、Go 製の端末用テキストブラウザです。Python 版
 （<https://github.com/kujirahand/tui-browser-python>）を段階的に Go で作り直しています。
 
-現在は段階1（取得・表示・リンク移動・履歴・検索・コマンド）まで実装済みです。
-フォーム（段階2）、Cookie（段階3）、画像（段階4）、i18n（段階5）は未実装です。
-`--no-images` は受け付けるだけで、まだ効果はありません。全体計画は Issue #1 にあります。
+現在は段階1（取得・表示・リンク移動・履歴・検索・コマンド）と、段階4のうち画像の表示（Issue #17）が実装済みです。
+フォーム（段階2）、Cookie（段階3）、段階4の残り（本文抽出の高度化・表の整形）、i18n（段階5）は未実装です。
+全体計画は Issue #1 にあります。
 
 ## コマンド
 
@@ -51,7 +51,11 @@ go test -race ./... -count=1
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
-| `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門 |
+| `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
+| `internal/app/image.go` | 画像の復号・縮小と、裏での並行取得 |
+| `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
+| `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
+| `internal/app/pageimages.go` | 画像の配置、本文の行と画面の行の変換、画像の描画と消去 |
 
 依存の向きは `main` → `app` → `core` です。`core` から `app`・tcell・`net/http` を
 使わないでください。
@@ -119,7 +123,16 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - `maxDepth`（512段）を超えた部分は表示しない。`<div>` などの閉じ忘れが512個以上たまり、以降の本文が
   消える場合も同じ。速度を優先して決めた仕様なので、不具合として直さない（Issue #11）
 - 番号ラベルが画面に出ないリンクは登録しない。見えないリンクを番号で開けないようにするため
-- ページ由来の制御文字を端末に出さない。文字は `rowWriter` を通して描く
+- ページ由来の制御文字を端末に出さない。文字は `rowWriter` を通して描く。画像の位置を示す `U+10EEEE` も置き換える
+- 画像は、寸法を読んで画素数の上限を確かめてから復号する。取得は `Fetcher.FetchImage` を使い、
+  送信関門を通す。ページへの送信の承認（`FetchApproved`）は画像に引き継がない
+
+### 画像と画面の行
+
+画像は本文の行の間に挟んで表示するので、`App.scroll` や画面の位置から本文の行を求めるときは
+`rowAt` と `rowOfLine` を使います。`page.Lines` の添字として直接使わないでください。
+
+画像の取得だけは別の goroutine で動きます。`App` の状態と端末への出力は、UI のイベントループからだけ扱います。
 
 ### 表示幅
 
