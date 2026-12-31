@@ -198,12 +198,14 @@ func (a *App) visit(target core.Target) {
 // confirm は target へ送信してよいかを利用者に確認する。post はフォームの POST の内容（GET なら nil）。
 func (a *App) confirm(target core.Target, post *postForm) {
 	a.leaveInput()
+	a.pending, a.pendingPost = target, post
 	if !a.inputFits(modeConfirm) {
 		// 見えない確認に答えさせないよう、送信せずにやめる。
 		a.setError("画面の" + a.inputMissingDimension(modeConfirm) + "が足りず確認できないため送信しません")
+		a.leaveInput()
 		return
 	}
-	a.mode, a.pending, a.pendingPost = modeConfirm, target, post
+	a.mode = modeConfirm
 	a.setStatus("")
 }
 
@@ -211,11 +213,11 @@ func (a *App) confirm(target core.Target, post *postForm) {
 // すべて取り消しとみなす。
 func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 	target, post := a.pending.URL, a.pendingPost
-	visible := a.inputFits(modeConfirm)
+	visible, missing := a.inputFits(modeConfirm), a.inputMissingDimension(modeConfirm)
 	a.leaveInput()
 	if !visible {
 		// 画面が縮んだことを知らせるイベントより先にキーが届くと、確認が見えないまま答えることになる。
-		a.setError("画面の" + a.inputMissingDimension(modeConfirm) + "が足りず確認できないため送信しません")
+		a.setError("画面の" + missing + "が足りず確認できないため送信しません")
 		return
 	}
 	if ev.Key() == tcell.KeyRune && ev.Modifiers()&^tcell.ModShift == 0 && strings.ContainsRune("yYｙＹ", ev.Rune()) {
@@ -258,11 +260,16 @@ func (a *App) confirmText(w int) string {
 			return text
 		}
 	}
-	return confirmShort
+	return a.confirmShort()
 }
 
-// confirmShort は幅の狭い画面での確認の文言。
-const confirmShort = "送信する？ (y/N)"
+// confirmShort は幅の狭い画面での確認の文言。これも出せない幅では、確認せずに送信をやめる。
+func (a *App) confirmShort() string {
+	if a.pendingPost != nil && a.pendingPost.insecure {
+		return "平文で送信する？ (y/N)"
+	}
+	return "送信する？ (y/N)"
+}
 
 // open はリンク先などの新しいページへ移動し、成功したら履歴に追加する。リンクはページが用意したものなので、
 // 利用者が送信を認めた URL と同じでも、送信関門の検査を省かない。
@@ -657,14 +664,14 @@ func (a *App) inputFits(m mode) bool {
 	case modeCommand:
 		return h > 3 && w >= 4
 	case modeConfirm:
-		return h > 2 && w >= core.DisplayWidth(confirmShort)
+		return h > 2 && w >= core.DisplayWidth(a.confirmShort())
 	}
 	return true
 }
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if ((m == modeURL || m == modeField) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < core.DisplayWidth(confirmShort)) {
+	if ((m == modeURL || m == modeField) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < core.DisplayWidth(a.confirmShort())) {
 		return "幅"
 	}
 	return "高さ"

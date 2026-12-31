@@ -157,6 +157,19 @@ func TestFormPostHeaders(t *testing.T) {
 	}
 }
 
+func TestFormPostDefaultPortRedirect(t *testing.T) {
+	a, _, sent := newFormApp(t, `<form method=post action="https://h.test:443/start"><input name=u value=1></form>`, func(r *http.Request) *http.Response {
+		if r.URL.Path == "/start" {
+			return response54(308, "text/html", "", "https://h.test/next")
+		}
+		return nil
+	})
+	command(a, "submit")
+	if len(*sent) != 2 || a.statusErr {
+		t.Errorf("sent = %q, status = %q", *sent, a.status)
+	}
+}
+
 // 307 と 308 でも、フォームの内容を別のサイトや暗号化されない接続へ渡さない。
 func TestFormPostCrossOriginRedirect(t *testing.T) {
 	for _, location := range []string{"https://o.test/", "http://h.test/", "https://h.test:8443/"} {
@@ -205,6 +218,13 @@ func TestFormConfirmInsecurePassword(t *testing.T) {
 	if text := screenText(a, s); a.mode != modeConfirm || len(*sent) != 1 || !strings.Contains(text, "パスワードが暗号化されずに送られます") {
 		t.Fatalf("sent = %d, screen = %s", len(*sent), text)
 	}
+	for w, want := range map[int]string{24: "平文で送信する？ (y/N)", 45: "パスワードを暗号化せずに"} { // 狭くても、暗号化されないことを示す
+		s.SetSize(w, 24)
+		if text := screenText(a, s); !strings.Contains(text, want) {
+			t.Errorf("幅 %d: %s", w, text)
+		}
+	}
+	s.SetSize(80, 24)
 	pressKey(a, tcell.KeyEnter)
 	if len(*sent) != 1 {
 		t.Fatal("確認の既定が送信になっている")

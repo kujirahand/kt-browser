@@ -224,7 +224,7 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 		}
 		if req.Method == http.MethodPost {
 			// 307 と 308 では、パスワードなどを含む内容がもう一度送られる。利用者が送信したサイトの外へは渡さない
-			if from := via[len(via)-1].URL; req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
+			if !sameOrigin(req.URL, via[len(via)-1].URL) {
 				return errors.New("フォームの内容を別のサイトへ転送する応答のため中止しました")
 			}
 		} else {
@@ -264,6 +264,14 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 		return nil, nil, redactedError{err}
 	}
 	return resp, tracker, nil
+}
+
+// sameOrigin は a と b のスキーム・ホスト・ポートが同じなら true を返す。"https://h.test:443" と "https://h.test" は同じとみなす。
+func sameOrigin(a, b *url.URL) bool {
+	x, y := url.URL{Scheme: a.Scheme, Host: a.Host}, url.URL{Scheme: b.Scheme, Host: b.Host}
+	normalizeRefreshHost(&x)
+	normalizeRefreshHost(&y)
+	return x == y
 }
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。

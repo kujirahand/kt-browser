@@ -267,7 +267,11 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 		return FormRequest{}, errors.New("欄か選択肢が多すぎて読み切れなかったフォームは送信できません")
 	}
 	if ref.Field < 0 {
-		ref.Field = slices.IndexFunc(form.Fields, func(f Field) bool { return f.IsSubmit() && !f.Disabled })
+		ref.Field = slices.IndexFunc(form.Fields, func(f Field) bool { return f.IsSubmit() })
+		if ref.Field >= 0 && form.Fields[ref.Field].Disabled {
+			// 次の有効なボタンは「削除」かもしれないので、代わりに選ばない。ブラウザーも送信しない
+			return FormRequest{}, errors.New("最初の送信ボタンが無効のため送信しません。送信ボタンを選んでください")
+		}
 	}
 	action, method := form.Action, form.method
 	if ref.Field >= 0 {
@@ -434,7 +438,7 @@ func collectForms(src []byte, doc *html.Node, page, base *url.URL) ([]Form, map[
 	c := &formCollector{src: src, page: page, base: base,
 		index: map[*html.Node]int{}, ids: map[string]int{}, refs: map[*html.Node]FieldRef{}, radios: map[radioGroup]int{}}
 	if base != nil && page != nil {
-		c.baseLen = max(len(base.String()), len(page.String()))
+		c.baseLen = len(base.String())
 	}
 	c.addForms(doc, 0)
 	if len(c.forms) > 0 {
@@ -465,7 +469,7 @@ func (c *formCollector) addForms(n *html.Node, depth int) {
 
 // parseMethod は method と formmethod を読む。正しくない値は、HTML の決まりで GET として扱う。
 func parseMethod(s string) formMethod {
-	switch strings.ToLower(strings.TrimSpace(s)) {
+	switch strings.ToLower(s) {
 	case "post":
 		return methodPost
 	case "dialog":
@@ -476,7 +480,7 @@ func parseMethod(s string) formMethod {
 
 // addFields は n の中の欄を集める。form は n を囲むフォーム（なければ -1）、disabled は無効な fieldset の中なら true。
 func (c *formCollector) addFields(n *html.Node, depth, form int, disabled bool) {
-	if depth >= maxDepth || n.DataAtom == atom.Template {
+	if depth >= maxDepth || n.DataAtom == atom.Template || n.DataAtom == atom.Datalist { // datalist の中の欄は送信されない
 		return
 	}
 	if n.Type == html.ElementNode && n.Namespace == "" {
@@ -571,7 +575,8 @@ func (c *formCollector) looseFields() map[int]int {
 // countFormFields は HTML に現れるフォームの順に、中にある欄の数を返す。
 func countFormFields(src []byte) ([]int, bool) {
 	var counts []int
-	open, template := false, 0
+	open := false
+	skipped := map[atom.Atom]int{} // 開いている template と datalist の数。中の欄は addFields も集めない
 	z := html.NewTokenizer(bytes.NewReader(src))
 	for {
 		tt := z.Next()
@@ -581,14 +586,14 @@ func countFormFields(src []byte) ([]int, bool) {
 		if tt != html.StartTagToken && tt != html.EndTagToken && tt != html.SelfClosingTagToken {
 			continue
 		}
-		name, _ := z.TagName()
+		name, more := z.TagName()
 		start := tt != html.EndTagToken
 		switch a := atom.Lookup(name); {
-		case a == atom.Template && start:
-			template++
-		case a == atom.Template:
-			template = max(template-1, 0)
-		case template > 0:
+		case (a == atom.Template || a == atom.Datalist) && start:
+			skipped[a]++
+		case a == atom.Template || a == atom.Datalist:
+			skipped[a] = max(skipped[a]-1, 0)
+		case skipped[atom.Template] > 0 || (skipped[atom.Datalist] > 0 && a != atom.Form):
 		case a == atom.Form && start:
 			if !open { // form の中の form は無視される
 				open = true
@@ -597,7 +602,15 @@ func countFormFields(src []byte) ([]int, bool) {
 		case a == atom.Form:
 			open = false
 		case open && start && (a == atom.Input || a == atom.Textarea || a == atom.Select || a == atom.Button):
-			counts[len(counts)-1]++
+			explicit := false // form 属性でフォームを指定した欄は、位置によらず結び付くので数えない
+			for more && !explicit {
+				var key []byte
+				key, _, more = z.TagAttr()
+				explicit = string(key) == "form"
+			}
+			if !explicit {
+				counts[len(counts)-1]++
+			}
 		}
 	}
 }
@@ -624,7 +637,7 @@ func (c *formCollector) readField(n *html.Node, form *Form) Field {
 	value, hasValue := attr(n, "value")
 	f.Value = value
 	kind, _ := attr(n, "type")
-	f.Type = strings.ToLower(strings.TrimSpace(kind))
+	f.Type = strings.ToLower(kind)
 	if n.DataAtom == atom.Button {
 		if f.Type != "reset" && f.Type != "button" {
 			f.Type = "submit"
@@ -675,7 +688,7 @@ func readOptions(sel *html.Node, f *Field) bool {
 				complete = false
 				return
 			}
-			o := Option{Label: strings.Join(strings.Fields(nodeText(c, -1)), " "), Disabled: disabled || off}
+			o := Option{Label: collapseSpaces(nodeText(c, -1)), Disabled: disabled || off}
 			var ok bool
 			if o.Value, ok = attr(c, "value"); !ok {
 				o.Value = o.Label
@@ -698,6 +711,11 @@ func readOptions(sel *html.Node, f *Field) bool {
 		}
 	}
 	return complete
+}
+
+// collapseSpaces は HTML の空白だけをまとめる。送信する値になるので、"New&nbsp;York" の改行しない空白は残す。
+func collapseSpaces(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(" \t\n\r\f", r) }), " ")
 }
 
 // nodeText は n の中の文字をつなげて返す。画像は alt を使う。limit が0以上なら、そのバイト数に達したところで打ち切る。
@@ -735,20 +753,23 @@ func (c *formCollector) action(raw string) *url.URL {
 	if len(raw) > maxURLBytes || c.page == nil {
 		return nil
 	}
-	// "x" だけの action が大量に並ぶと、長い base の写しがその数だけ作られるので、リンクと同じ上限を設ける
-	c.resolveBytes += c.baseLen + len(raw)
-	if c.resolveBytes > maxResolveBytes {
-		return nil
-	}
 	u := &url.URL{}
 	if raw == "" {
-		*u = *c.page
+		*u = *c.page // 文字列は共有されるので、数が多くてもメモリは増えない
 	} else {
 		ref, err := url.Parse(raw)
 		if err != nil {
 			return nil
 		}
 		u = ref
+		// "x" だけの action が大量に並ぶと、長い base の写しがその数だけ作られるので、リンクと同じ上限を設ける
+		c.resolveBytes += len(raw)
+		if !ref.IsAbs() {
+			c.resolveBytes += c.baseLen
+		}
+		if c.resolveBytes > maxResolveBytes {
+			return nil
+		}
 		if !ref.IsAbs() {
 			ref.User = nil
 			u = c.base.ResolveReference(ref)

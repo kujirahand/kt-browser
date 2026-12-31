@@ -123,7 +123,7 @@ Fields inside a `<form>` are shown with numbers such as `[F1]` and `[F2]`. Click
 | `[F5][Submit]` | Submit button | Submits the form |
 
 - To set a select with `:fill`, give the value or the label of an item.
-- `:submit` submits the form as if its first submit button was pressed. Forms are counted from the top of the page in
+- `:submit` submits the form as if its first submit button was pressed, or refuses if that button is disabled. Forms are counted from the top of the page in
   the current view mode, including those scrolled off the screen.
 - Values you enter are kept when you change the view mode or the screen width, and are lost when you open another page.
 - Reloading a page opened with POST fetches the same URL with GET instead of submitting again.
