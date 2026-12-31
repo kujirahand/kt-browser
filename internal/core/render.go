@@ -698,11 +698,12 @@ func (rd *renderer) image(n *html.Node) {
 	if !rd.chargeWork(len(alt)) {
 		return
 	}
-	alt = strings.Join(strings.Fields(alt), " ")
-	// alt="" は飾りの画像なので表示しない。ただしリンクの中では、リンクそのものが見えなくなるので表示する
+	// alt="" は飾りの画像なので表示しない。ただしリンクの中では、リンクそのものが見えなくなるので表示する。
+	// alt=" " は飾りとみなさない。DuckDuckGo の「人間か確認する」画面では、選ぶ画像に付いている
 	if alt == "" && hasAlt && rd.inAnchor == 0 {
 		return
 	}
+	alt = strings.Join(strings.Fields(alt), " ")
 	if alt == "" {
 		rd.imageText(i18n.T("[画像]"))
 	} else {
