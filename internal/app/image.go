@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/url"
 	"sync"
 
 	// 復号できる形式はここで登録したものだけ。SVG などは未対応
@@ -181,6 +182,7 @@ type imageResult struct {
 // imageLoader は1ページ分の画像を裏で取得する。別のページへ移るときは作り直す。
 type imageLoader struct {
 	fetcher *Fetcher
+	page    *url.URL // 画像を載せているページ
 	usePNG  bool
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -191,9 +193,9 @@ type imageLoader struct {
 	results []imageResult
 }
 
-func newImageLoader(f *Fetcher, usePNG bool, notify func()) *imageLoader {
+func newImageLoader(f *Fetcher, page *url.URL, usePNG bool, notify func()) *imageLoader {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &imageLoader{fetcher: f, usePNG: usePNG, ctx: ctx, cancel: cancel, slots: make(chan struct{}, imageWorkers), notify: notify}
+	return &imageLoader{fetcher: f, page: page, usePNG: usePNG, ctx: ctx, cancel: cancel, slots: make(chan struct{}, imageWorkers), notify: notify}
 }
 
 // load は urls を先頭から順に、同時に imageWorkers 件まで取得し始める。待たずに戻る。
@@ -214,7 +216,7 @@ func (l *imageLoader) load(urls []string) {
 }
 
 func (l *imageLoader) fetch(u string) {
-	body, err := l.fetcher.FetchImage(l.ctx, u)
+	body, err := l.fetcher.FetchImage(l.ctx, u, l.page)
 	if err != nil {
 		return // 表示できない画像は、説明の文字だけにする
 	}

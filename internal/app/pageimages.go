@@ -143,7 +143,7 @@ func (a *App) requestImages() {
 	}
 	if a.loader == nil {
 		s := a.screen
-		a.loader = newImageLoader(a.fetcher, a.gfx.protocol == protocolKitty, func() {
+		a.loader = newImageLoader(a.fetcher, a.currentURL(), a.gfx.protocol == protocolKitty, func() {
 			_ = s.PostEvent(tcell.NewEventInterrupt(nil))
 		})
 	}

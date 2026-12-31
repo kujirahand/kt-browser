@@ -111,7 +111,8 @@ func Run(opts Options) error {
 	s.EnableMouse()
 
 	a := newApp(s, opts)
-	defer a.resetImages() // 終了後の端末に画像のデータを残さない（Fini より先に動く）
+	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
+	defer a.resetImages()                          // 終了後の端末に画像のデータを残さない（Fini より先に動く）
 	a.run(opts.Start)
 	return nil
 }
@@ -129,6 +130,11 @@ func (a *App) run(start core.Target) {
 		a.enterURLMode()
 	}
 	for !a.quit {
+		if !a.statusErr { // ページのエラーを隠さず、消えてから知らせる
+			if err := a.fetcher.cookies.takeError(); err != nil {
+				a.setError("Cookie を保存できません（終了するまでは使えます）: " + err.Error())
+			}
+		}
 		a.draw()
 		switch ev := a.screen.PollEvent().(type) {
 		case nil:

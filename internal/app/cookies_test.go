@@ -1,0 +1,282 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func cookieURL(t *testing.T, s string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func receive(t *testing.T, j *cookieJar, from string, lines ...string) {
+	t.Helper()
+	j.receive(cookieURL(t, from), http.Header{"Set-Cookie": lines})
+}
+
+func TestCookieScope(t *testing.T) {
+	tests := []struct {
+		from, line, to, want string
+	}{
+		{"https://a.test/", "n=v", "https://a.test/x", "n=v"},
+		{"https://a.test/", "n=v", "https://sub.a.test/", ""},                         // Domain がなければそのホストだけ
+		{"https://www.a.test/", "n=v; Domain=a.test", "https://x.a.test/", "n=v"},     // サブドメインにも送る
+		{"https://www.a.test/", "n=v; Domain=.a.test", "https://a.test/", "n=v"},      // 先頭の点は無視する
+		{"https://a.test/", "n=v; Domain=b.test", "https://b.test/", ""},              // 他人のドメイン
+		{"https://a.test/", "n=v; Domain=sub.a.test", "https://sub.a.test/", ""},      // 自分のサブドメインは指定できない
+		{"https://nota.test/", "n=v; Domain=a.test", "https://a.test/", ""},           // 文字列の末尾だけの一致
+		{"https://x.co.uk/", "n=v; Domain=co.uk", "https://y.co.uk/", ""},             // 公開サフィックス
+		{"https://x.github.io/", "n=v; Domain=github.io", "https://y.github.io/", ""}, // 個人ごとに配るドメイン
+		{"https://x.com/", "n=v; Domain=com", "https://x.com/", ""},
+		{"http://localhost/", "n=v; Domain=localhost", "http://localhost:8080/", "n=v"}, // ポートは区別しない
+		{"http://127.0.0.1/", "n=v; Domain=0.0.1", "http://127.0.0.1/", ""},
+		{"http://127.0.0.1/", "n=v", "http://127.0.0.1/", "n=v"},
+		{"https://日本.test/", "n=v; Domain=xn--wgv71a.test", "https://www.日本.test/", "n=v"},
+		{"https://A.TEST/", "n=v", "https://a.test./", "n=v"},
+		{"https://a.test/dir/page", "n=v", "https://a.test/dir/other", "n=v"}, // Path の既定は今いるフォルダー
+		{"https://a.test/dir/page", "n=v", "https://a.test/", ""},
+		{"https://a.test/", "n=v; Path=/dir", "https://a.test/dir/x", "n=v"},
+		{"https://a.test/", "n=v; Path=/dir", "https://a.test/directory", ""},
+		{"https://a.test/", "n=v; Secure", "http://a.test/", ""},
+		{"https://a.test/", "n=v; Secure", "https://a.test/", "n=v"},
+		{"http://a.test/", "n=v; Secure", "https://a.test/", ""}, // http から https 用の Cookie は作れない
+		{"https://a.test/", "__Host-n=v; Secure; Path=/", "https://a.test/", "__Host-n=v"},
+		{"https://a.test/", "__Host-n=v; Secure; Path=/; Domain=a.test", "https://a.test/", ""},
+		{"https://a.test/", "__Secure-n=v", "https://a.test/", ""},
+		{"https://a.test/", "n=v; Max-Age=60", "https://a.test/", "n=v"},
+		{"https://a.test/", "n=v; Max-Age=0", "https://a.test/", ""},
+		{"https://a.test/", "n=v; Max-Age=9223372036", "https://a.test/", "n=v"},
+		{"https://a.test/", "n=v; Expires=Thu, 01 Jan 1970 00:00:00 GMT", "https://a.test/", ""},
+		{"https://a.test/", `n="q v"`, "https://a.test/", `n="q v"`},
+		{"https://a.test/", "n=" + strings.Repeat("x", maxCookieBytes), "https://a.test/", ""},
+	}
+	for _, tt := range tests {
+		j := newCookieJar("")
+		receive(t, j, tt.from, tt.line)
+		if got := j.header(cookieURL(t, tt.to)); got != tt.want {
+			t.Errorf("%s が %.60q → %s: %q, want %q", tt.from, tt.line, tt.to, got, tt.want)
+		}
+	}
+}
+
+func TestCookieOrderAndReplace(t *testing.T) {
+	j := newCookieJar("")
+	receive(t, j, "https://a.test/", "a=1", "b=2; Path=/x/y", "c=3; Path=/x", "s=1; Secure")
+	receive(t, j, "https://a.test/", "a=9")
+	receive(t, j, "http://a.test/", "s=evil") // http の応答で Secure の Cookie を置き換えられない
+	if got := j.header(cookieURL(t, "https://a.test/x/y")); got != "b=2; c=3; a=9; s=1" {
+		t.Errorf("got %q", got)
+	}
+	now := time.Now()
+	receive(t, j, "https://a.test/", "a=1; Max-Age=60")
+	j.now = func() time.Time { return now.Add(time.Hour) }
+	if got := j.header(cookieURL(t, "https://a.test/")); got != "s=1" {
+		t.Errorf("期限切れの Cookie を送った: %q", got)
+	}
+}
+
+func TestCookieLimit(t *testing.T) {
+	j := newCookieJar("")
+	for i := range maxCookiesPerDomain + 5 {
+		receive(t, j, "https://a.test/", fmt.Sprintf("n%d=v", i))
+	}
+	got := j.header(cookieURL(t, "https://a.test/"))
+	if n := strings.Count(got, "="); n != maxCookiesPerDomain || strings.Contains(got, "n4=") || !strings.Contains(got, "n5=") {
+		t.Errorf("%d 個: %.80q", n, got)
+	}
+}
+
+func TestCookieFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dir", "cookies.txt")
+	j := newCookieJar(path)
+	receive(t, j, "https://www.a.test/", "sess=1; HttpOnly; Secure", "dom=2; Domain=a.test; Max-Age=3600", "gone=3")
+	receive(t, j, "https://www.a.test/", "gone=; Max-Age=0")
+	if err := j.takeError(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v, %v", info.Mode(), err)
+	}
+	body, _ := os.ReadFile(path)
+	if !strings.HasPrefix(string(body), "# Netscape HTTP Cookie File\n") ||
+		!strings.Contains(string(body), "#HttpOnly_www.a.test\tFALSE\t/\tTRUE\t\tsess\t1\n") ||
+		!strings.Contains(string(body), ".a.test\tTRUE\t/\tFALSE\t") || strings.Contains(string(body), "gone") {
+		t.Errorf("file = %s", body)
+	}
+	// 再起動しても、セッション Cookie を含めて残る
+	if got := newCookieJar(path).header(cookieURL(t, "https://www.a.test/")); got != "sess=1; dom=2" {
+		t.Errorf("読み直し = %q", got)
+	}
+	if files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*")); len(files) != 2 { // 本体とロック
+		t.Errorf("一時ファイルが残った: %v", files)
+	}
+}
+
+// 2つの ktb を同時に使っても、互いの Cookie を消さない。
+func TestCookieFileShared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	receive(t, newCookieJar(path), "https://a.test/", "old=1", "del=1")
+	a, b := newCookieJar(path), newCookieJar(path)
+	receive(t, a, "https://a.test/", "a=1", "same=a", "del=; Max-Age=0")
+	receive(t, b, "https://a.test/", "b=1", "same=b")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "old=1; a=1; same=b; b=1" {
+		t.Errorf("file = %q", got)
+	}
+	if got := b.header(cookieURL(t, "https://a.test/")); got != "old=1; a=1; same=b; b=1" {
+		t.Errorf("別の ktb の Cookie を取り込んでいない: %q", got)
+	}
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			newCookieJar(path).receive(&url.URL{Scheme: "https", Host: "c.test"}, http.Header{"Set-Cookie": {fmt.Sprintf("n%d=1", i)}})
+		})
+	}
+	wg.Wait()
+	if got := newCookieJar(path).header(cookieURL(t, "https://c.test/")); strings.Count(got, "=") != 8 {
+		t.Errorf("同時の保存で失われた: %q", got)
+	}
+}
+
+// 別のファイルを間違えて指定しても、上書きしない。
+func TestCookieFileWrongFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(path, []byte("大事なメモ\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "n=v")
+	if err := j.takeError(); err == nil {
+		t.Error("失敗を知らせていない")
+	}
+	if body, _ := os.ReadFile(path); string(body) != "大事なメモ\n" {
+		t.Errorf("上書きした: %q", body)
+	}
+	if got := j.header(cookieURL(t, "https://a.test/")); got != "n=v" {
+		t.Errorf("起動中も使えない: %q", got)
+	}
+	if err := j.takeError(); err != nil {
+		t.Error("同じ失敗を何度も知らせている")
+	}
+}
+
+func TestParseCookieLine(t *testing.T) {
+	for _, line := range []string{
+		"", "# comment\ta\tb\tc\td\te\tf", "a.test\tFALSE\t/\tFALSE\t\tn", "a.test\tFALSE\tx\tFALSE\t\tn\tv",
+		"a.test\tFALSE\t/\tFALSE\tx\tn\tv", "a.test\tFALSE\t/\tFALSE\t\tn\tv\r\nX: y", "a.test\tFALSE\t/\tFALSE\t\tn;m\tv",
+		".co.uk\tTRUE\t/\tFALSE\t\tn\tv", "\tFALSE\t/\tFALSE\t\tn\tv", "a.test\tFALSE\t/\tFALSE\tNaN\tn\tv",
+	} {
+		if k, d, ok := parseCookieLine(line); ok {
+			t.Errorf("%q を読んだ: %+v %+v", line, k, d)
+		}
+	}
+	// Python 版が書いた行
+	if k, d, ok := parseCookieLine(".a.test\tTRUE\t/\tTRUE\t1900000000\tn\tv"); !ok || k.hostOnly || !d.secure || d.expires != 1900000000 {
+		t.Errorf("%+v %+v %v", k, d, ok)
+	}
+}
+
+func TestSameSite(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{"https://a.test/", "https://a.test:8443/x", true},
+		{"https://www.example.co.uk/", "https://img.example.co.uk/", true},
+		{"https://x.co.uk/", "https://y.co.uk/", false},
+		{"https://x.github.io/", "https://y.github.io/", false},
+		{"http://a.test/", "https://a.test/", false},
+		{"http://10.0.0.1/", "http://10.0.0.2/", false},
+		{"http://localhost/", "http://localhost/", true},
+	} {
+		if got := sameSite(cookieURL(t, tt.a), cookieURL(t, tt.b)); got != tt.want {
+			t.Errorf("%s と %s: %v", tt.a, tt.b, got)
+		}
+	}
+}
+
+// Cookie はリダイレクトのたびに、その URL のものだけを送る。
+func TestCookieRedirect(t *testing.T) {
+	var got []string
+	a, _, _ := newConfirmApp(t, 80, 24, func(r *http.Request) *http.Response {
+		got = append(got, r.URL.Host+r.URL.Path+" "+r.Header.Get("Cookie"))
+		switch r.URL.Path {
+		case "/1":
+			resp := response54(302, "text/html", "", "/2")
+			resp.Header.Set("Set-Cookie", "sid=1; Path=/")
+			return resp
+		case "/2":
+			return response54(302, "text/html", "", "https://b.test/3")
+		}
+		return response54(200, "text/html", `<meta http-equiv=refresh content="0;url=https://a.test/4">`, "")
+	})
+	a.fetcher.MaxRefresh = 1
+	submitURL(a, "https://a.test/1")
+	if want := "a.test/1 |a.test/2 sid=1|b.test/3 |a.test/4 sid=1"; strings.Join(got, "|") != want {
+		t.Errorf("got %q (%s)", strings.Join(got, "|"), a.status)
+	}
+}
+
+// 別のサイトからの POST と、別のサイトの画像には Cookie を付けない。
+func TestCookieCrossSite(t *testing.T) {
+	var got []string
+	f := NewFetcher()
+	f.Client.Transport = roundTripFunc51(func(r *http.Request) (*http.Response, error) {
+		got = append(got, r.Method+" "+r.Header.Get("Cookie"))
+		ct := "text/html"
+		if r.URL.Path == "/i.png" {
+			ct = "image/png"
+		}
+		resp := response54(200, ct, "", "")
+		resp.Header.Set("Set-Cookie", "new=1")
+		resp.Request = r
+		return resp, nil
+	})
+	check := func(name, want string) {
+		t.Helper()
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+		got = nil
+	}
+	reset := func() {
+		f.cookies = newCookieJar("")
+		receive(t, f.cookies, "https://bank.test/", "sid=1; Path=/")
+	}
+	reset()
+	_, _ = f.FetchPost("https://bank.test/pay", "", "https://evil.test")
+	check("別サイトからの POST", "POST ")
+	if !strings.Contains(f.cookies.header(cookieURL(t, "https://bank.test/")), "new=1") {
+		t.Error("応答の Cookie を受け取っていない")
+	}
+	reset()
+	_, _ = f.FetchPost("https://bank.test/pay", "", "https://bank.test")
+	check("同じサイトの POST", "POST sid=1")
+	_, _ = f.FetchPost("https://bank.test/pay", "", "")
+	check("送信元の分からない POST", "POST ")
+	reset()
+	_, _ = f.Fetch("https://bank.test/")
+	check("リンク", "GET sid=1")
+	reset()
+	_, _ = f.FetchImage(context.Background(), "https://bank.test/i.png", cookieURL(t, "https://evil.test/"))
+	check("別サイトの画像", "GET ")
+	if h := f.cookies.header(cookieURL(t, "https://bank.test/")); h != "sid=1" {
+		t.Errorf("別サイトの画像の Cookie を受け取った: %q", h)
+	}
+	_, _ = f.FetchImage(context.Background(), "https://bank.test/i.png", cookieURL(t, "https://bank.test/"))
+	check("同じサイトの画像", "GET sid=1")
+}
