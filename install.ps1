@@ -95,6 +95,15 @@
     }
     Write-Host "$installed を $exe にインストールしました。"
 
+    # 新しい端末では、全ユーザー用の PATH がユーザーの PATH より先に調べられる
+    foreach ($entry in [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') {
+        if (-not $entry) { continue }
+        $other = $entry.TrimEnd('\') + '\kt-browser.exe'
+        if ($other -ne $exe -and (Test-Path -LiteralPath $other)) {
+            Write-Host "注意: 新しい端末では、別の kt-browser が先に見つかります: $other"
+        }
+    }
+
     if ($env:KTB_NO_MODIFY_PATH -eq '1') {
         Write-Host "必要なら $dir を PATH に追加してください。"
         return

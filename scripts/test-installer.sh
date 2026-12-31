@@ -56,6 +56,27 @@ if command -v bash >/dev/null 2>&1; then
   done
 fi
 
+# 2か所に入れたとき、片方を消してももう片方の設定は残る
+export HOME="$work/two" SHELL=/bin/sh
+mkdir -p "$HOME"
+sh "$root/install.sh"
+KTB_INSTALL_DIR="$HOME/other" sh "$root/install.sh"
+KTB_INSTALL_DIR="$HOME/other" sh "$root/uninstall.sh"
+grep -q "'$HOME/.local/bin'" "$HOME/.profile" || fail "別の場所の設定を消した"
+if grep -q "$HOME/other" "$HOME/.profile"; then fail "設定が残っている"; fi
+
+# .zshenv の中だけで設定した ZDOTDIR に従う
+if command -v zsh >/dev/null 2>&1; then
+  export HOME="$work/zdotdir" SHELL=/bin/zsh
+  mkdir -p "$HOME/z"
+  echo "ZDOTDIR='$HOME/z'" >"$HOME/.zshenv"
+  sh "$root/install.sh"
+  found=$(zsh -ic 'command -v kt-browser' </dev/null 2>/dev/null) || true
+  [ "$found" = "$HOME/.local/bin/kt-browser" ] || fail "ZDOTDIR: PATH から見つからない"
+  sh "$root/uninstall.sh"
+  [ ! -s "$HOME/z/.zshrc" ] || fail "ZDOTDIR: 設定が残っている"
+fi
+
 # 同じ名前のディレクトリがあれば中止する
 export HOME="$work/dir"
 mkdir -p "$HOME/.local/bin/kt-browser"

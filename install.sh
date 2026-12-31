@@ -66,16 +66,35 @@ sha256_of() {
   fi
 }
 
-# 目印で囲んだ部分だけを消す。終わりの目印がなければ、利用者の設定を巻き込まないよう何も消さない。
+# remove_block 設定ファイル: 目印で囲んだ部分のうち、$dir のものだけを消す（別の場所にも入れていることがある）。
+# 戻り値は、消したら 0、該当がなければ 1、目印の対応が崩れていれば 2。
+# 崩れているときは、利用者の設定を巻き込まないよう何も変えない。
 # mv ではなく cat で書き戻すのは、dotfiles へのシンボリックリンクと権限を保つため。
 remove_block() {
-  awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
-    !inside && $0 == b { inside = 1; held = $0; next }
-    inside && $0 == e { inside = 0; next }
+  result=0
+  KTB_DIR="'$dir'" awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
+    $0 == b { if (inside) exit; inside = 1; held = $0; next }
+    inside && $0 == e {
+      inside = 0
+      if (index(held, ENVIRON["KTB_DIR"])) removed = 1
+      else print held "\n" $0
+      next
+    }
     inside { held = held "\n" $0; next }
     { print }
-    END { if (inside) print held }' "$1" >"$tmp/rc"
-  cat "$tmp/rc" >"$1"
+    END { exit inside ? 2 : (removed ? 0 : 1) }' "$1" >"$tmp/rc" || result=$?
+  if [ "$result" = 0 ]; then cat "$tmp/rc" >"$1"; fi
+  return "$result"
+}
+
+# .zshenv の中で export せずに設定した ZDOTDIR は sh から見えないので、zsh 自身に聞く
+zsh_dir() {
+  # shellcheck disable=SC2016 # zsh に展開させる
+  d=$(zsh -c 'print -r -- "${ZDOTDIR:-$HOME}"' </dev/null 2>/dev/null | tail -n 1) || true
+  case "$d" in
+    /*) printf '%s\n' "$d" ;;
+    *) printf '%s\n' "${ZDOTDIR:-$HOME}" ;;
+  esac
 }
 
 add_to_path() {
@@ -95,7 +114,7 @@ add_to_path() {
   # 複数の設定ファイルから読まれても、PATH に重ねて追加しない
   line="case \":\$PATH:\" in *:'$dir':*) ;; *) export PATH='$dir':\"\$PATH\" ;; esac"
   case "$(basename "${SHELL:-sh}")" in
-    zsh) write_rc "${ZDOTDIR:-$HOME}/.zshrc" ;;
+    zsh) write_rc "$(zsh_dir)/.zshrc" ;;
     bash)
       # 通常の端末は .bashrc を、ログインシェル（SSH や macOS の端末）は次のうち最初にあるものを読む。
       # .bash_profile を新しく作ると既存の .profile が読まれなくなるので、いまあるものに書く
@@ -117,10 +136,11 @@ add_to_path() {
 write_rc() {
   mkdir -p "$(dirname "$1")"
   if [ -f "$1" ]; then
-    remove_block "$1"
+    result=0
+    remove_block "$1" || result=$?
     # 終わりの目印がない古い設定に追記すると、アンインストールのときに
     # 新しい目印までの間にある利用者の設定も消えてしまう
-    if grep -qxF "$MARK_BEGIN" "$1"; then
+    if [ "$result" = 2 ]; then
       say "注意: $1 の kt-browser の設定は形が変わっているため、変更しませんでした。"
       say "  「${MARK_BEGIN}」の行を削除して、$dir を PATH に追加してください。"
       return
@@ -141,6 +161,7 @@ main() {
     /*) ;;
     *) die "KTB_INSTALL_DIR は絶対パスで指定してください" ;;
   esac
+  dir="${dir%/}"
 
   # mv はディレクトリの中へ移動して成功してしまう
   [ ! -d "$dir/$CMD" ] || die "$dir/$CMD というディレクトリがあるため、インストールできません"

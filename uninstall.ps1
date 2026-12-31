@@ -14,7 +14,7 @@
     if ($dir.EndsWith(':')) { $dir += '\' }
     $exe = Join-Path $dir 'kt-browser.exe'
 
-    if (Test-Path -LiteralPath $exe) {
+    if (Test-Path -LiteralPath $exe -PathType Leaf) {
         try {
             Remove-Item -LiteralPath $exe -Force
         } catch {

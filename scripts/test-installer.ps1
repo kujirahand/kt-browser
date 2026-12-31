@@ -47,6 +47,7 @@ try {
         $env:KTB_INSTALL_DIR = $good
         New-Item -ItemType Directory -Path $exe -Force | Out-Null
         if ((Invoke-Script $shell 'install.ps1') -eq 0) { throw "${shell}: フォルダーの中に入れた" }
+        if ((Invoke-Script $shell 'uninstall.ps1') -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw "${shell}: 利用者のフォルダーを消した" }
         Remove-Item -LiteralPath $env:KTB_INSTALL_DIR -Recurse -Force
 
         # 改ざんされた配布ファイルは入れない

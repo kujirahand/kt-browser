@@ -12,19 +12,43 @@ MARK_END="# <<< kt-browser <<<"
 
 say() { printf '%s\n' "$*"; }
 
-# install.sh の remove_block と同じ処理
+# 次の2つは install.sh と同じ処理
+
+# remove_block 設定ファイル: 目印で囲んだ部分のうち、$dir のものだけを消す（別の場所にも入れていることがある）。
+# 戻り値は、消したら 0、該当がなければ 1、目印の対応が崩れていれば 2。
+# 崩れているときは、利用者の設定を巻き込まないよう何も変えない。
+# mv ではなく cat で書き戻すのは、dotfiles へのシンボリックリンクと権限を保つため。
 remove_block() {
-  awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
-    !inside && $0 == b { inside = 1; held = $0; next }
-    inside && $0 == e { inside = 0; next }
+  result=0
+  KTB_DIR="'$dir'" awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
+    $0 == b { if (inside) exit; inside = 1; held = $0; next }
+    inside && $0 == e {
+      inside = 0
+      if (index(held, ENVIRON["KTB_DIR"])) removed = 1
+      else print held "\n" $0
+      next
+    }
     inside { held = held "\n" $0; next }
     { print }
-    END { if (inside) print held }' "$1" >"$tmp/rc"
-  cat "$tmp/rc" >"$1"
+    END { exit inside ? 2 : (removed ? 0 : 1) }' "$1" >"$tmp/rc" || result=$?
+  if [ "$result" = 0 ]; then cat "$tmp/rc" >"$1"; fi
+  return "$result"
+}
+
+# .zshenv の中で export せずに設定した ZDOTDIR は sh から見えないので、zsh 自身に聞く
+zsh_dir() {
+  # shellcheck disable=SC2016 # zsh に展開させる
+  d=$(zsh -c 'print -r -- "${ZDOTDIR:-$HOME}"' </dev/null 2>/dev/null | tail -n 1) || true
+  case "$d" in
+    /*) printf '%s\n' "$d" ;;
+    *) printf '%s\n' "${ZDOTDIR:-$HOME}" ;;
+  esac
 }
 
 main() {
-  bin="${KTB_INSTALL_DIR:-${HOME:?HOME が設定されていません}/.local/bin}/$CMD"
+  dir="${KTB_INSTALL_DIR:-${HOME:?HOME が設定されていません}/.local/bin}"
+  dir="${dir%/}"
+  bin="$dir/$CMD"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 1' HUP INT TERM
@@ -38,16 +62,18 @@ main() {
 
   # インストール後にシェルを変えていても残らないよう、書き込む可能性のあるファイルをすべて調べる
   fish="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/kt-browser.fish"
-  for rc in "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" \
+  last=""
+  for rc in "$(zsh_dir)/.zshrc" "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" \
     "$HOME/.bash_login" "$HOME/.profile" "$fish"; do
-    if [ -f "$rc" ] && grep -qxF "$MARK_BEGIN" "$rc"; then
-      remove_block "$rc"
-      if grep -qxF "$MARK_BEGIN" "$rc"; then
-        say "注意: $rc の kt-browser の設定は形が変わっているため、手で削除してください。"
-      else
-        say "$rc から PATH の設定を削除しました。"
-      fi
-    fi
+    # ZDOTDIR がなければ .zshrc は同じものが2回続く
+    if [ ! -f "$rc" ] || [ "$rc" = "$last" ]; then continue; fi
+    last="$rc"
+    result=0
+    remove_block "$rc" || result=$?
+    case "$result" in
+      0) say "$rc から PATH の設定を削除しました。" ;;
+      2) say "注意: $rc の kt-browser の設定は形が変わっているため、手で削除してください。" ;;
+    esac
   done
   # fish 用のファイルはインストーラーが作ったものなので、空になったら消す
   if [ -f "$fish" ] && [ ! -s "$fish" ]; then rm -f "$fish"; fi
