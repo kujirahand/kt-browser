@@ -55,7 +55,7 @@ func run(args []string) int {
 			return 2
 		}
 		var err error
-		opts.StartURL, err = core.NormalizeInput(fs.Arg(0), nil)
+		opts.Start, err = core.ResolveInput(fs.Arg(0), nil)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
 			return 2
