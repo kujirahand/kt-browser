@@ -187,6 +187,8 @@ In other terminals the page is shown as text only, and images are not fetched.
   and changing a multiple select are not supported. Fields outside a `<form>` are used only when they name a form with
   the `form` attribute.
 - A form that could not be read completely (over 500 fields on a page, or over 1,000 options in a select) cannot be submitted.
+  Neither can a malformed form in a table when KTB cannot tell which fields belong to it, for example because an SVG on
+  the page contains input fields.
 - A textarea is edited on a single line, with line breaks shown as `↵`. You cannot enter new line breaks.
 - Jumping to in-page anchors (`#...`) is not supported yet.
 - Long lines in `<pre>` are not wrapped; horizontal scrolling is not supported,

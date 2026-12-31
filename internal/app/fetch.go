@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
@@ -268,20 +267,26 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 }
 
 // sameOrigin は a と b のスキーム・ホスト・ポートが同じなら true を返す。"https://h.test:443" と "https://h.test" は同じとみなす。
-// "https://İ.test"（U+0130）は小文字にすると "i.test" になるが、実際には別のホストに接続するので、
-// ASCII 以外の文字を含むホスト名は、そのままの文字で比べる。
 func sameOrigin(a, b *url.URL) bool {
-	if !isASCII(a.Host) || !isASCII(b.Host) {
-		return a.Scheme == b.Scheme && a.Host == b.Host
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		return map[string]string{"http": "80", "https": "443"}[u.Scheme]
 	}
-	x, y := url.URL{Scheme: a.Scheme, Host: a.Host}, url.URL{Scheme: b.Scheme, Host: b.Host}
-	normalizeRefreshHost(&x)
-	normalizeRefreshHost(&y)
-	return x == y
+	return a.Scheme == b.Scheme && sameHost(a.Hostname(), b.Hostname()) && port(a) == port(b)
 }
 
-func isASCII(s string) bool {
-	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
+// sameHost は ASCII の英字だけ、大文字と小文字を区別せずに比べる。"İ.test"（U+0130）は小文字にすると "i.test" に
+// なるが、実際には別のホストに接続するので、同じとみなさない。
+func sameHost(a, b string) bool {
+	lower := func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}
+	return strings.Map(lower, a) == strings.Map(lower, b)
 }
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。

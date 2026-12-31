@@ -164,6 +164,8 @@ func TestSameOrigin(t *testing.T) {
 	}{
 		{"https://i.test/", "https://\u0130.test/", false}, // 小文字にすると同じになる別のホスト
 		{"https://日本.test/a", "https://日本.test/b", true},
+		{"https://日本.test/", "https://日本.test:443/", true},
+		{"https://h.test/", "https://h.test:8443/", false},
 		{"https://H.test/", "https://h.test:443/", true},
 		{"http://h.test/", "https://h.test/", false},
 	} {
