@@ -89,8 +89,9 @@ func (s *cookieSet) remove(k cookieKey) {
 }
 
 // prune は期限切れのものと、上限を超えたものを消す。受け取ったばかりの updates と https 用の Cookie をなるべく残し、
-// 他を古い順に消す。ログイン Cookie が、大量の細かい Cookie や http の応答に押し出されないようにするため。
-func (s *cookieSet) prune(now time.Time, updates ...cookieUpdate) {
+// 他を古い順に消す。
+// 件数の制限で消したものがあれば true を返す。ログイン Cookie が、大量の細かい Cookie や http の応答に押し出されないようにするため。
+func (s *cookieSet) prune(now time.Time, updates ...cookieUpdate) bool {
 	recent := make(map[cookieKey]bool)
 	for _, up := range updates {
 		recent[up.key] = !up.insecure
@@ -110,12 +111,15 @@ func (s *cookieSet) prune(now time.Time, updates ...cookieUpdate) {
 			perDomain[k.domain]++
 		}
 	}
+	evicted := false
 	s.order = slices.DeleteFunc(s.order, func(k cookieKey) bool {
 		if !keep[k] {
+			evicted = evicted || !s.data[k].expired(now)
 			delete(s.data, k)
 		}
 		return !keep[k]
 	})
+	return evicted
 }
 
 // cookieUpdate は受け取った1つの Cookie（期限切れなら削除の指示）。
@@ -598,7 +602,8 @@ func (j *cookieJar) save(updates []cookieUpdate) error {
 			changed = changed || existed != exists || old != d
 		}
 	}
-	merged.prune(now, updates...)
+	// 保存待ちのものも、受け取ったときと同じように優先して残す
+	changed = merged.prune(now, slices.Concat(j.pending, updates)...) || changed
 	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
 		if err := replaceCookieFile(path, &merged); err != nil {
 			return err
