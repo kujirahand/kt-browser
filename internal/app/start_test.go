@@ -76,7 +76,7 @@ func TestStartPage(t *testing.T) {
 		t.Errorf("url = %q, sent = %v, status = %q", a.res.FinalURL, tr.sent, a.status)
 	}
 	a.forward()
-	if a.onStartPage() || len(tr.sent) != 2 {
+	if a.onStartPage() || len(tr.sent) != 1 {
 		t.Errorf("url = %q, sent = %v", a.res.FinalURL, tr.sent)
 	}
 }

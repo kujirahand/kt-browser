@@ -149,10 +149,16 @@ func (a *App) resetImages() {
 // requestImages は表示中のページの、まだ取得していない画像を取得し始める。
 // 表示モードを切り替えると画像が増えることがあるが、1ページでの取得数は core.MaxImages までとする。
 func (a *App) requestImages() {
+	a.requestImagesWith(false)
+}
+
+func (a *App) requestImagesWith(reload bool) {
 	if !a.imagesEnabled() || a.page == nil {
 		return
 	}
+	usePNG := a.gfx.protocol == protocolKitty
 	var urls []string
+	cachedHit := false
 	for _, img := range a.page.Images {
 		if _, ok := a.requested[img.URL]; ok || len(a.requested) >= core.MaxImages {
 			continue
@@ -160,15 +166,36 @@ func (a *App) requestImages() {
 		if a.requested == nil {
 			a.requested = make(map[string]int)
 		}
-		a.requested[img.URL] = firstImageID + len(a.requested)
+		id := firstImageID + len(a.requested)
+		a.requested[img.URL] = id
+		if !reload {
+			// 開くたびに変わる画像（人間か確認する画面など）を使い回さないよう、期限を確かめる
+			key := a.fetcher.imageCacheKey(img.URL, a.currentURL())
+			var cached *loadedImage
+			if a.fetcher.cache.isFresh(true, key) {
+				cached = a.imageCache.get(key, usePNG)
+			}
+			if cached != nil {
+				if a.images == nil {
+					a.images = make(map[string]*loadedImage)
+				}
+				cached.id = id
+				a.images[img.URL] = cached
+				cachedHit = true
+				continue
+			}
+		}
 		urls = append(urls, img.URL)
+	}
+	if cachedHit {
+		a.layoutImages()
 	}
 	if len(urls) == 0 {
 		return
 	}
 	if a.loader == nil {
 		s := a.screen
-		a.loader = newImageLoader(a.fetcher, a.currentURL(), a.gfx.protocol == protocolKitty, func() {
+		a.loader = newImageLoader(a.fetcher, a.imageCache, a.currentURL(), usePNG, reload, func() {
 			_ = s.PostEvent(tcell.NewEventInterrupt(nil))
 		})
 	}

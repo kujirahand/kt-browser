@@ -71,7 +71,7 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 |
 
 This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,
 set the same value when uninstalling.
-Saved [cookies](#cookies) and the [configuration file](#display-language) are not removed.
+Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#display-language) are not removed.
 
 ## Build and run
 
@@ -96,6 +96,7 @@ Usage (the command is named `kt-browser` when installed with the installer):
 ```text
 ktb [options] [URL or search words]
 
+  -no-cache, --no-cache     do not use the cache
   -no-images, --no-images   start with images off (they are not fetched)
   -version, --version       show the version
   -h, --help                show help
@@ -176,6 +177,7 @@ return to the page you were reading.
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
 | `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |
 | `:submit`, `:submit N` | Submit the first (Nth) form of the page |
+| `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
 
 ## Main content and tables
@@ -213,7 +215,7 @@ its number (e.g. `f` `1`), click it, or type a command such as `:F1`.
 - To set a select with `:fill`, give the value or the label of an item.
 - `:submit` submits the form as if its first submit button was pressed, or refuses if that button is disabled. Forms are counted from the top of the page in
   the current view mode, including those scrolled off the screen.
-- Values you enter are kept when you change the view mode or the screen width, and are lost when you open another page.
+- Values you enter are kept when you change the view mode or the screen width, and are lost when you open another page (going back or forward restores non-password values).
 - Reloading a page opened with POST fetches the same URL with GET instead of submitting again.
 
 To protect passwords and other secrets:
@@ -247,6 +249,18 @@ redirects).
   overwrite the specified file if it is not a cookie file.
 
 There is no feature to list or edit cookies.
+
+## Cache
+
+KTB caches pages and images in memory and on disk so pages open right away.
+
+- Going back and forward keeps recent pages in memory (up to 16 pages or 32 MB in total) together with their rendered view, restoring the page, scroll position and non-password form inputs at once without network requests.
+- Opening the same URL again reuses the cached response without connecting while it is fresh according to `Cache-Control` or `Expires` (5 minutes for pages and 1 hour for images when unspecified). Once expired, if `ETag` or `Last-Modified` is present, KTB sends a conditional request and skips downloading the body on `304 Not Modified`.
+- Decoded and scaled images are also cached in memory so, while they are fresh, revisiting pages with the same images neither re-fetches nor re-decodes them.
+- Reloading with `Ctrl+R` (`:reload`) bypasses the cache, fetches the latest response from the server and updates the cache. Submitting a form with POST also invalidates cached pages for that origin.
+- Disk cache files are stored in the standard user cache directory (`~/Library/Caches/ktb` on macOS, `~/.cache/ktb` on Linux, `%LOCALAPPDATA%\ktb` on Windows, with `0700` / `0600` permissions), up to 500 entries or 64 MB. Set `KTB_CACHE_DIR` to change the directory.
+- Responses with `Cache-Control: no-store` are never cached, not even for going back and forward. Responses that moved to another URL through a redirect or meta refresh are not cached either. Responses involving cookies, authentication or `Cache-Control: private`, and those for URLs you confirmed sending, are kept only in memory for the current session and are never written to disk.
+- Run `:clear-cache` to delete all memory and disk cache entries, or start with `--no-cache` to disable caching completely.
 
 ## Images
 

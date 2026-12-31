@@ -62,7 +62,8 @@ go test -race ./... -count=1
 | `internal/app/anchor.go` | ページ内リンクの移動 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |
 | `internal/app/cookies.go` | Cookie の受け取り・送信・保存（`lock_*.go` は保存ファイルのロック） |
-| `internal/app/image.go` | 画像の復号・縮小と、裏での並行取得 |
+| `internal/app/cache.go` | ページと画像の HTTP キャッシュ（メモリ・ディスク・条件付きリクエスト） |
+| `internal/app/image.go` | 画像の復号・縮小・復号済みキャッシュと、裏での並行取得 |
 | `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
 | `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
 | `internal/app/pageimages.go` | 画像の配置、本文の行と画面の行の変換、画像の描画と消去 |
@@ -147,6 +148,16 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - 値はログイン情報なので、画面・エラーに出さない
 - `NewFetcher` の Jar はメモリ上だけで、保存ファイルを使うのは `Run` だけ。テストから利用者の Cookie を読み書きしない
 - 保存ファイルは Python 版の ktb と共用する。期限のない Cookie の期限は、`0` ではなく空にする（Python 版は `0` を期限切れとみなす）
+
+#### キャッシュ
+
+- ディスクに書くのは、公開の応答だけ。Cookie・認証を使った応答、`private` の応答、`FetchApproved` で取得した URL は、メモリにだけ置く。
+  Cookie の値は、索引にもそのまま使わない（`cookieScopeKey` でハッシュにする）
+- キャッシュから返すときも `checkFetchURL` を通す。送信の承認がない URL を、キャッシュにあるからといって表示しない
+- リダイレクトや meta refresh で別の URL に移った応答は保存しない。期限や ETag が元の URL のものではないため
+- 保存できない応答を受け取ったら、同じ URL の古い応答を消す（`httpCache.store`）
+- POST の後は、メモリに読み込んでいないディスク上のものも含めて、送信先のページのキャッシュを消す
+- `NewFetcher` と `newApp` はディスクを使わない。保存先を使うのは `Run` だけ。テストから利用者のキャッシュを読み書きしない
 
 ### 信頼できない HTML に備える
 

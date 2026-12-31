@@ -89,12 +89,20 @@ func TestAnchorOnLoadAndReload(t *testing.T) {
 	if len(*sent) != n+1 || !strings.Contains(topLine(a), "SECTION") {
 		t.Errorf("再読込: %d 回, %q", len(*sent)-n, topLine(a))
 	}
-	// 別のページから戻ったときは読み直す
+	// 別のページから戻ったときは、スナップショットから通信せずに復元でき、--no-cache なら読み直す
 	submitURL(a, "https://other.test/")
 	n = len(*sent)
 	a.back()
+	if len(*sent) != n || a.res.FinalURL != "https://h.test/#sec" {
+		t.Errorf("戻る（キャッシュあり）: %d 回, %s", len(*sent)-n, a.res.FinalURL)
+	}
+	a.forward()
+	a.noCache = true
+	a.fetcher.cache = nil
+	n = len(*sent)
+	a.back()
 	if len(*sent) != n+1 || a.res.FinalURL != "https://h.test/#sec" {
-		t.Errorf("戻る: %d 回, %s", len(*sent)-n, a.res.FinalURL)
+		t.Errorf("戻る（キャッシュなし）: %d 回, %s", len(*sent)-n, a.res.FinalURL)
 	}
 }
 
@@ -113,13 +121,28 @@ func TestAnchorResizeKeepsURL(t *testing.T) {
 }
 
 func TestAnchorReloadedPageIsNewDocument(t *testing.T) {
+	body := anchorPage()
 	a, _, sent := newConfirmApp(t, 80, 24, func(r *http.Request) *http.Response {
-		return response54(200, "text/html; charset=utf-8", anchorPage(), "")
+		return response54(200, "text/html; charset=utf-8", body, "")
 	})
 	submitURL(a, "https://h.test/")
 	a.follow(1)
+	body = strings.Replace(body, "SECTION", "UPDATED", 1)
 	a.reload()
+	if !strings.Contains(topLine(a), "UPDATED") {
+		t.Fatalf("reload 後 = %q", topLine(a))
+	}
 	n := len(*sent)
+	a.back()
+	// moveInPage で読み直した後のページ内の先頭へスクロールするだけにならず、履歴の前のページとして扱う
+	if a.res.FinalURL != "https://h.test/" {
+		t.Errorf("FinalURL = %s", a.res.FinalURL)
+	}
+	// キャッシュなしならサーバーへ再取得に行くことも確かめる
+	a.forward()
+	a.noCache = true
+	a.fetcher.cache = nil
+	n = len(*sent)
 	a.back()
 	if len(*sent) != n+1 {
 		t.Error("読み直す前のページへ、読み直した後の内容のまま戻った")

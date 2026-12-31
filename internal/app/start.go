@@ -152,6 +152,7 @@ func helpPage() *Result {
 		{":F1", i18n.T("フォームの欄 F1 の操作")},
 		{":fill F1 python", i18n.T("フォームの欄 F1 に値を入れる")},
 		{":submit, :submit 2", i18n.T("最初の（2番目の）フォームを送信")},
+		{":clear-cache", i18n.T("保存したキャッシュをすべて消去")},
 		{":q, :quit", i18n.T("終了")},
 	})
 	heading(i18n.T("入力中のキー"))

@@ -98,8 +98,14 @@ func TestReview54ApprovalOnlyForUserAction(t *testing.T) {
 		if r.URL.Path == "/page" {
 			return response54(200, "text/html", `<a href="`+raw+`">x</a>`, "")
 		}
-		return nil
+		return &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{"Content-Type": {"text/plain"}, "Cache-Control": {"no-store"}},
+			Body:       http.NoBody,
+		}
 	})
+	a.noCache = true // 戻る・再入力が毎回通信して送信関門を通ることを確かめる
+	a.fetcher.cache = nil
 	submitURL(a, raw)
 	pressRune(a, 'y')
 	submitURL(a, "https://z.test/page")

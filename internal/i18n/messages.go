@@ -189,6 +189,21 @@ var messages = map[string][3]string{
 		"已关闭图片",
 		"이미지를 껐습니다",
 	},
+	"保存したキャッシュをすべて消去": {
+		"Clear all saved cache entries",
+		"清除所有已保存的缓存",
+		"저장된 캐시를 모두 지우기",
+	},
+	"キャッシュを消去しました": {
+		"Cleared the cache",
+		"已清除缓存",
+		"캐시를 지웠습니다",
+	},
+	"キャッシュの消去に失敗しました: %v": {
+		"Could not clear the cache: %v",
+		"无法清除缓存: %v",
+		"캐시를 지우지 못했습니다: %v",
+	},
 
 	// 送信の確認
 	"画面の%sが足りず確認できないため送信しません": {
@@ -604,6 +619,11 @@ var messages = map[string][3]string{
 		"Do not fetch or display images (toggle with Ctrl+G while running)",
 		"不获取也不显示图片（启动后可用 Ctrl+G 切换）",
 		"이미지를 가져오거나 표시하지 않습니다 (실행 중 Ctrl+G로 전환)",
+	},
+	"キャッシュを使わない": {
+		"Do not use the cache",
+		"不使用缓存",
+		"캐시를 사용하지 않습니다",
 	},
 	"オプションが不正です": {
 		"Invalid option",

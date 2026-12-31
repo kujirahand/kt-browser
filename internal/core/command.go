@@ -26,6 +26,8 @@ const (
 	CmdFill
 	// CmdSubmit はフォームを送信する。
 	CmdSubmit
+	// CmdClearCache は保存したキャッシュを消去する。
+	CmdClearCache
 	// CmdHelp はキーとコマンドの一覧を表示する。
 	CmdHelp
 )
@@ -68,6 +70,8 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdReload)
 	case "toggle":
 		return noArgs(CmdToggle)
+	case "clear-cache":
+		return noArgs(CmdClearCache)
 	case "help":
 		return noArgs(CmdHelp)
 	case "open", "o":

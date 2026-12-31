@@ -5,6 +5,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -57,6 +59,8 @@ type Result struct {
 	ContentType string
 	StatusCode  int
 	Body        []byte // UTF-8 にデコード済みの本文
+
+	noStore bool // Cache-Control: no-store の応答。「戻る」のためにも残さない
 }
 
 // IsHTML は本文が HTML なら true、プレーンテキストなら false を返す。
@@ -72,10 +76,12 @@ type Fetcher struct {
 	MaxRefresh         int
 	parseRefreshTarget func(*Result) (string, bool)
 	cookies            *cookieJar // nil なら Cookie を使わない
+	cache              *httpCache // nil ならキャッシュを使わない
 }
 
 // NewFetcher は既定の設定の Fetcher を作る。リダイレクトは http.Client の標準動作に任せる。
 // 期限は Fetch 全体にかけるので、http.Client 側にはタイムアウトを設定しない。
+// キャッシュは App（newApp / Run）側で有効にし、単体の NewFetcher は毎回通信する。
 func NewFetcher() *Fetcher {
 	return &Fetcher{
 		Client:             &http.Client{},
@@ -87,10 +93,20 @@ func NewFetcher() *Fetcher {
 	}
 }
 
-// Fetch は rawurl を GET で取得する。HTML 内の meta refresh は最大 MaxRefresh 回まで追従する。
-// 追従を含めた全体に Timeout の期限をかける。
+// Fetch は rawurl を GET で取得する。有効なキャッシュがあれば通信せずに返す。
+// HTML 内の meta refresh は最大 MaxRefresh 回まで追従し、全体に Timeout の期限をかける。
 func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, "", nil)
+	return f.fetch(rawurl, "", nil, false)
+}
+
+// FetchReload はキャッシュを使わずにサーバーから最新の内容を取得し、キャッシュを更新する。
+func (f *Fetcher) FetchReload(rawurl string) (*Result, error) {
+	return f.fetch(rawurl, "", nil, true)
+}
+
+// FetchApprovedReload は利用者が送信を認めた rawurl を、キャッシュを使わずに再取得する。
+func (f *Fetcher) FetchApprovedReload(rawurl string) (*Result, error) {
+	return f.fetch(rawurl, canonicalURL(rawurl), nil, true)
 }
 
 // postForm は POST で送信するフォームの内容。
@@ -102,16 +118,38 @@ type postForm struct {
 }
 
 // FetchPost はフォームの内容を rawurl へ POST して、返ってきたページを取得する。origin は送信元のページのオリジン。
-// 応答の meta refresh は GET で追従する。
+// 応答の meta refresh は GET で追従する。送信先のオリジンのページキャッシュは破棄する。
 func (f *Fetcher) FetchPost(rawurl, body, origin string) (*Result, error) {
-	return f.fetch(rawurl, "", &postForm{body: body, origin: origin})
+	f.cache.invalidateHost(rawurl)
+	res, err := f.fetch(rawurl, "", &postForm{body: body, origin: origin}, true)
+	if err == nil && res != nil {
+		f.cache.invalidateHost(res.FinalURL)
+	}
+	return res, err
 }
 
 // FetchApproved は、認証情報を含む可能性を承知で利用者が送信を認めた rawurl を取得する。
 // 送信関門を通すのは rawurl への最初の要求だけで、リダイレクトや meta refresh の先は、rawurl に戻るものも含めて
 // Fetch と同じく検査する。
 func (f *Fetcher) FetchApproved(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, canonicalURL(rawurl), nil)
+	return f.fetch(rawurl, canonicalURL(rawurl), nil, false)
+}
+
+// cookieScopeKey は画像などを要求するときに、Cookie を送る条件（同じサイトか否か）を区別する文字を返す。
+// Cookie の値はログイン情報で、":" も含みうるので、そのままではなくハッシュにする。
+func (f *Fetcher) cookieScopeKey(rawurl string, rule cookieRule) string {
+	u, err := url.Parse(rawurl)
+	if err != nil || f.cookies == nil {
+		return ""
+	}
+	if rule.image && !sameSite(rule.site, u) {
+		return "nocookie:"
+	}
+	if h := f.cookies.header(u); h != "" {
+		sum := sha256.Sum256([]byte(h))
+		return "cookie:" + hex.EncodeToString(sum[:]) + ":"
+	}
+	return ""
 }
 
 // canonicalURL は送信関門が見る形（url.URL.String）に揃えた rawurl を返す。
@@ -122,7 +160,43 @@ func canonicalURL(rawurl string) string {
 	return rawurl
 }
 
-func (f *Fetcher) fetch(rawurl, approved string, post *postForm) (*Result, error) {
+// checkFetchURL は通信前に URL のスキーム・形式・送信関門を検査する。
+// キャッシュから返すときもここを通すことで、未承認の URL や不正な URL を通信時と同じ条件で遮断する。
+func checkFetchURL(rawurl, approved string) (*url.URL, error) {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return nil, i18n.Error("URLが不正です")
+	}
+	if !core.IsNavigableScheme(u.Scheme) {
+		return nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
+	}
+	if core.ValidateURL(u) != nil {
+		return nil, i18n.Error("URLが不正です")
+	}
+	if approved == "" || u.String() != approved {
+		if err := core.CheckURLCredentials(u, false); err != nil {
+			return nil, err
+		}
+	}
+	return u, nil
+}
+
+func (f *Fetcher) fetch(rawurl, approved string, post *postForm, reload bool) (*Result, error) {
+	scope := f.cookieScopeKey(rawurl, pageCookies(post))
+	if post == nil && !reload && f.cache != nil {
+		if _, err := checkFetchURL(rawurl, approved); err != nil {
+			return nil, err
+		}
+		if cached := f.cache.lookup(false, scope+rawurl); cached != nil && cached.fresh(f.cache.now()) {
+			return &Result{
+				FinalURL:    inheritFragment(cached.FinalURL, rawurl),
+				ContentType: cached.ContentType,
+				StatusCode:  cached.StatusCode,
+				Body:        cached.Body,
+			}, nil
+		}
+	}
+
 	timeout := f.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -130,15 +204,34 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm) (*Result, error
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	var reval *cacheEntry
+	if post == nil && !reload && f.cache != nil {
+		if cached := f.cache.lookup(false, scope+rawurl); cached != nil && cached.canRevalidate() {
+			reval = cached
+		}
+	}
+
 	// 本文を読み終えた直後に期限が切れた場合も、取得には成功しているので get はエラーにならない。
 	// 期限内に終わらなかった Fetch を成功にしないよう、各 get の後と最後に期限を確かめる。
-	res, err := f.get(ctx, rawurl, approved, post)
+	res, respHdr, usedCookie, notMod, err := f.get(ctx, rawurl, approved, post, reval)
 	if err == nil {
 		err = ctx.Err()
 	}
 	if err != nil {
 		return nil, err
 	}
+	if notMod && reval != nil {
+		updated := f.cache.refresh304(false, scope+rawurl, reval, respHdr, usedCookie)
+		return &Result{
+			FinalURL:    inheritFragment(updated.FinalURL, rawurl),
+			ContentType: updated.ContentType,
+			StatusCode:  updated.StatusCode,
+			Body:        updated.Body,
+			noStore:     parseCacheControl(respHdr.Values("Cache-Control")).noStore,
+		}, nil
+	}
+
+	refreshed := false
 	for i := 0; i < f.MaxRefresh; i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -153,7 +246,8 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm) (*Result, error
 		if !ok {
 			break
 		}
-		res, err = f.get(ctx, next, "", nil)
+		refreshed = true
+		res, _, _, _, err = f.get(ctx, next, "", nil, nil)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -164,6 +258,20 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm) (*Result, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	switch {
+	case post != nil || f.cache == nil:
+	case refreshed:
+		// 応答は meta refresh の先のもので、元の URL の期限・Cookie・ETag とは関係がない
+		f.cache.delete(false, scope+rawurl)
+	default:
+		f.cache.store(false, scope+rawurl, cacheEntry{
+			Private:     approved != "", // 認証情報を含むかもしれない URL をディスクに残さない
+			FinalURL:    withoutFragment(res.FinalURL),
+			ContentType: res.ContentType,
+			StatusCode:  res.StatusCode,
+			Body:        res.Body,
+		}, respHdr, usedCookie)
+	}
 	return res, nil
 }
 
@@ -173,9 +281,9 @@ const (
 )
 
 // request は rawurl へ GET（post があれば POST）を送り、応答と送信関門の記録を返す。ページと画像のすべての通信はここを通す。
-// approved は利用者が送信を認めた URL（なければ空）。リダイレクト先に元の URL を
-// Referer で渡さない。応答の本文は呼び出し側が閉じる。
-func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, post *postForm, cookies cookieRule) (*http.Response, *requestTrackingTransport, error) {
+// approved は利用者が送信を認めた URL（なければ空）。reval があれば条件付きリクエストのヘッダーを付ける。
+// リダイレクト先に元の URL を Referer で渡さない。応答の本文は呼び出し側が閉じる。
+func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, post *postForm, cookies cookieRule, reval *cacheEntry) (*http.Response, *requestTrackingTransport, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, nil, i18n.Error("URLが不正です")
@@ -197,6 +305,14 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", accept)
+	if reval != nil && post == nil {
+		if reval.ETag != "" {
+			req.Header.Set("If-None-Match", reval.ETag)
+		}
+		if reval.LastModified != "" {
+			req.Header.Set("If-Modified-Since", reval.LastModified)
+		}
+	}
 	if post != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if post.origin != "" {
@@ -222,6 +338,9 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 		// http.Client は直前の URL をフラグメントごと Referer に入れる。送信しないはずの
 		// "https://h.test/#user:secret@host" や、利用者が元の送信先に限って認めた URL を、リダイレクト先に渡さない。
 		req.Header.Del("Referer")
+		// リダイレクト先が別のリソースに変わっていることがあるので、元の URL の ETag は引き継がない
+		req.Header.Del("If-None-Match")
+		req.Header.Del("If-Modified-Since")
 		if err := core.ValidateURL(req.URL); err != nil {
 			return err
 		}
@@ -293,23 +412,27 @@ func sameHost(a, b string) bool {
 }
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
-func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postForm) (*Result, error) {
-	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept, post, pageCookies(post))
+func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postForm, reval *cacheEntry) (*Result, http.Header, bool, bool, error) {
+	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept, post, pageCookies(post), reval)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, false, err
 	}
 	defer resp.Body.Close()
 
+	if reval != nil && resp.StatusCode == http.StatusNotModified {
+		return nil, resp.Header, tracker.usedCookie, true, nil
+	}
+
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" && !isSupportedType(ct) {
-		return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+		return nil, nil, false, false, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
 	}
 	limit := f.MaxBodySize
 	if limit <= 0 {
 		limit = DefaultMaxBodySize
 	}
 	if resp.ContentLength > limit {
-		return nil, i18n.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
+		return nil, nil, false, false, i18n.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
 	}
 	// デコード後がほとんど空になる本文（状態切り替えのエスケープ列だけなど）でも受信量が際限なく
 	// 増えないよう、受信した生のバイト数にも上限をかける。上限を1バイト超えて読めたら大きすぎる
@@ -320,20 +443,20 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 		head, _ := raw.Peek(512)
 		ct = mediaType(http.DetectContentType(head))
 		if !isSupportedType(ct) {
-			return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+			return nil, nil, false, false, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
 		}
 	}
 	decoded, err := decodeBody(raw, ct)
 	if err != nil {
-		return nil, i18n.Errorf("本文の読み込みに失敗しました: %w", err)
+		return nil, nil, false, false, i18n.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 	body, err := io.ReadAll(io.LimitReader(decoded, limit+1))
 	// 生の本文を上限で打ち切ったことによるデコードの失敗より、大きすぎることを優先して報告する
 	if rawBody.N <= 0 || int64(len(body)) > limit {
-		return nil, i18n.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
+		return nil, nil, false, false, i18n.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
 	}
 	if err != nil {
-		return nil, i18n.Errorf("本文の読み込みに失敗しました: %w", err)
+		return nil, nil, false, false, i18n.Errorf("本文の読み込みに失敗しました: %w", err)
 	}
 
 	finalURL := tracker.lastURL
@@ -342,20 +465,59 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 	}
 	final, err := url.Parse(finalURL)
 	if err != nil || core.ValidateURL(final) != nil {
-		return nil, i18n.Error("最終URLが不正です")
+		return nil, nil, false, false, i18n.Error("最終URLが不正です")
 	}
 	return &Result{
 		FinalURL:    finalURL,
 		ContentType: ct,
 		StatusCode:  resp.StatusCode,
 		Body:        body,
-	}, nil
+		noStore:     parseCacheControl(resp.Header.Values("Cache-Control")).noStore,
+	}, resp.Header, tracker.usedCookie, false, nil
 }
 
-// FetchImage は画像を取得して、復号前のバイト列を返す。
+// imageCacheKey は、page に載っている画像 rawurl をキャッシュから引くための文字列を返す。
+func (f *Fetcher) imageCacheKey(rawurl string, page *url.URL) string {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return rawurl
+	}
+	u.User = nil
+	return f.cookieScopeKey(u.String(), cookieRule{site: page, image: true}) + u.String()
+}
+
+// FetchImage は画像を取得して、復号前のバイト列を返す。有効なキャッシュがあれば通信せずに返す。
 // ページへの送信を利用者が認めていても、画像には引き継がず必ず送信関門で検査する。
 // 閲覧先と関係のないサイトに利用者を追跡させないよう、画像を載せている page と同じサイトとだけ Cookie をやり取りする。
 func (f *Fetcher) FetchImage(ctx context.Context, rawurl string, page *url.URL) ([]byte, error) {
+	return f.fetchImage(ctx, rawurl, page, false)
+}
+
+func (f *Fetcher) fetchImage(ctx context.Context, rawurl string, page *url.URL, reload bool) ([]byte, error) {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return nil, i18n.Error("URLが不正です")
+	}
+	u.User = nil // ページが指定した認証情報を、利用者の操作なしに送らない
+	cleanURL := u.String()
+
+	if _, err := checkFetchURL(cleanURL, ""); err != nil {
+		return nil, err
+	}
+	rule := cookieRule{site: page, image: true}
+	scope := f.cookieScopeKey(cleanURL, rule)
+	var reval *cacheEntry
+	if !reload && f.cache != nil {
+		if cached := f.cache.lookup(true, scope+cleanURL); cached != nil {
+			if cached.fresh(f.cache.now()) {
+				return cached.Body, nil
+			}
+			if cached.canRevalidate() {
+				reval = cached
+			}
+		}
+	}
+
 	timeout := f.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -363,20 +525,20 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string, page *url.URL) 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	u, err := url.Parse(rawurl)
-	if err != nil {
-		return nil, i18n.Error("URLが不正です")
-	}
-	u.User = nil // ページが指定した認証情報を、利用者の操作なしに送らない
-	resp, _, err := f.request(ctx, u.String(), "", imageAccept, nil, cookieRule{site: page, image: true})
+	resp, tracker, err := f.request(ctx, cleanURL, "", imageAccept, nil, rule, reval)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if reval != nil && resp.StatusCode == http.StatusNotModified {
+		updated := f.cache.refresh304(true, scope+cleanURL, reval, resp.Header, tracker.usedCookie)
+		return updated.Body, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	if ct := resp.Header.Get("Content-Type"); ct != "" && !isImageType(ct) {
+	ct := resp.Header.Get("Content-Type")
+	if ct != "" && !isImageType(ct) {
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
 	}
 	limit := f.MaxBodySize
@@ -393,13 +555,22 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string, page *url.URL) 
 	if err != nil {
 		return nil, err
 	}
+	if f.cache != nil {
+		f.cache.store(true, scope+cleanURL, cacheEntry{
+			FinalURL:    tracker.lastURL,
+			ContentType: ct,
+			StatusCode:  resp.StatusCode,
+			Body:        body,
+		}, resp.Header, tracker.usedCookie)
+	}
 	return body, nil
 }
 
 type requestTrackingTransport struct {
-	transport http.RoundTripper
-	lastURL   string
-	approved  string // 利用者が送信を認めた URL。最初の要求だけは検査せずに通す
+	transport  http.RoundTripper
+	lastURL    string
+	approved   string // 利用者が送信を認めた URL。最初の要求だけは検査せずに通す
+	usedCookie bool   // 要求に Cookie や認証情報を付けたか、応答で Set-Cookie を受け取った
 
 	jar  *cookieJar
 	rule cookieRule
@@ -442,9 +613,16 @@ func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response,
 			return nil, err
 		}
 	}
+	if req.URL.User != nil || req.Header.Get("Authorization") != "" {
+		t.usedCookie = true
+	}
 	t.lastURL = req.URL.String()
 	if t.jar == nil {
-		return t.transport.RoundTrip(req)
+		resp, err := t.transport.RoundTrip(req)
+		if err == nil && resp != nil && len(resp.Header.Values("Set-Cookie")) > 0 {
+			t.usedCookie = true
+		}
+		return resp, err
 	}
 	// Cookie はリダイレクトのたびに、その URL のものを付け直す。http.Client が次の要求へ引き継がないよう、
 	// 元の req ではなく写しに付ける
@@ -452,10 +630,16 @@ func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response,
 	if header := t.jar.header(req.URL); send && header != "" {
 		req = req.Clone(req.Context())
 		req.Header.Set("Cookie", header)
+		t.usedCookie = true
 	}
 	resp, err := t.transport.RoundTrip(req)
-	if err == nil && resp != nil && receive {
-		t.jar.receive(req.URL, resp.Header)
+	if err == nil && resp != nil {
+		if len(resp.Header.Values("Set-Cookie")) > 0 {
+			t.usedCookie = true
+		}
+		if receive {
+			t.jar.receive(req.URL, resp.Header)
+		}
 	}
 	return resp, err
 }

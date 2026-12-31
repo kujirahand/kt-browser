@@ -454,6 +454,8 @@ func TestHistoryFollowsFinalURL(t *testing.T) {
 	defer srv.Close()
 
 	a, _ := newTestApp(t, 80, 24)
+	a.noCache = true // 戻る・進むでサーバーから再取得したときのリダイレクト追従を確かめる
+	a.fetcher.cache = nil
 	current := func() string {
 		u, _ := a.history.Current()
 		return strings.TrimPrefix(u, srv.URL)
