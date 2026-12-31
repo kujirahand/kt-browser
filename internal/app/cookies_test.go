@@ -222,8 +222,9 @@ func TestCookiePendingSecure(t *testing.T) {
 	receive(t, j, "http://a.test/", "sid=plain; Path=/")
 	receive(t, j, "https://b.test/", "sid=old; Secure; Path=/")
 	for i := range maxCookiesPerDomain { // b.test の sid が件数の制限で消える
-		receive(t, j, "https://b.test/", fmt.Sprintf("c%d=1; Path=/", i))
+		receive(t, j, "https://b.test/", fmt.Sprintf("c%d=1; Secure; Path=/", i))
 	}
+	receive(t, j, "https://b.test/", "c0=; Max-Age=0; Path=/") // http の Cookie が入る余地を作る
 	receive(t, j, "http://b.test/", "sid=new; Path=/")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -248,8 +249,9 @@ func TestCookiePendingRejected(t *testing.T) {
 	receive(t, j, "https://a.test/", "sid=login; Secure; Path=/")
 	receive(t, j, "http://a.test/account", "sid=shadow; Path=/account")
 	for i := range maxCookiesPerDomain {
-		receive(t, j, "https://a.test/", fmt.Sprintf("c%d=1; Path=/", i))
+		receive(t, j, "https://a.test/", fmt.Sprintf("c%d=1; Secure; Path=/", i))
 	}
+	receive(t, j, "https://a.test/", "c0=; Max-Age=0; Path=/") // http の Cookie が入る余地を作る
 	receive(t, j, "http://a.test/", "sid=plain; Path=/")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -376,6 +378,47 @@ func TestCookieReissuedAfterRetry(t *testing.T) {
 	receive(t, j, "https://a.test/", "sid=new; Secure; Path=/")
 	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "sid=new") || !strings.Contains(got, "extra=1") {
 		t.Errorf("got %q", got)
+	}
+}
+
+// 件数の制限では、保存の再試行や http の応答と重なっても、https 用のログイン Cookie を残す。
+func TestCookieEvictionKeepsSecure(t *testing.T) {
+	setup := func(t *testing.T) (string, *cookieJar) {
+		path := filepath.Join(t.TempDir(), "cookies.txt")
+		j := newCookieJar(path)
+		now := time.Now()
+		lines := []string{"sid=login; Secure; Path=/"}
+		for i := 1; i < maxCookiesPerDomain-1; i++ {
+			lines = append(lines, fmt.Sprintf("c%d=1; Path=/", i))
+		}
+		receive(t, j, "https://a.test/", lines...)
+		j.retryAt = now.Add(time.Second)
+		receive(t, j, "https://a.test/", "extra=1; Path=/")
+		receive(t, newCookieJar(path), "https://a.test/", "c99=1; Path=/")
+		j.now = func() time.Time { return now.Add(2 * time.Second) }
+		return path, j
+	}
+	for _, tt := range []struct {
+		url   string
+		lines []string
+	}{
+		{"http://a.test/", []string{"c99=; Max-Age=0; Path=/", "sid=attacker; Path=/"}},
+		{"https://a.test/", []string{"c99=; Max-Age=0; Path=/"}},
+	} {
+		path, j := setup(t)
+		receive(t, j, tt.url, tt.lines...)
+		if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "sid=login") || !strings.Contains(got, "extra=1") {
+			t.Errorf("%s: got %q", tt.url, got)
+		}
+	}
+	path, j := setup(t)
+	var flood []string
+	for i := range maxSetCookies {
+		flood = append(flood, fmt.Sprintf("z%d=1; Path=/", i))
+	}
+	receive(t, j, "http://a.test/", flood...)
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "sid=login") {
+		t.Errorf("http の応答に押し出された: %q", got)
 	}
 }
 
