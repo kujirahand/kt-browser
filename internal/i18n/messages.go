@@ -4,25 +4,15 @@ package i18n
 // 原文は i18n.T などの引数と同じでなければならない（messages_test.go で確かめる）。
 var messages = map[string][3]string{
 	// 画面
-	"[●] 再読込": {
-		"[●] Reload",
-		"[●] 刷新",
-		"[●] 새로고침",
-	},
 	"[←] 戻る": {
 		"[←] Back",
 		"[←] 后退",
 		"[←] 뒤로",
 	},
-	"[→] 進む": {
-		"[→] Forward",
-		"[→] 前进",
-		"[→] 앞으로",
-	},
-	"[i] URL/検索語句入力": {
-		"[i] URL/search",
-		"[i] 输入网址/搜索词",
-		"[i] URL/검색어 입력",
+	"[i] URL入力": {
+		"[i] Enter URL",
+		"[i] 输入网址",
+		"[i] URL 입력",
 	},
 	"[:] コマンド": {
 		"[:] Command",
@@ -49,10 +39,10 @@ var messages = map[string][3]string{
 		"[图片关]",
 		"[이미지 끔]",
 	},
-	"URLを入力してください": {
-		"Enter a URL",
-		"请输入网址",
-		"URL을 입력하세요",
+	"URLか検索語句を入力してください": {
+		"Enter a URL or search words",
+		"请输入网址或搜索词",
+		"URL이나 검색어를 입력하세요",
 	},
 	"読み込み中: %s": {
 		"Loading: %s",
@@ -639,5 +629,107 @@ var messages = map[string][3]string{
 		"Cannot initialize the terminal (run ktb in a terminal): %w",
 		"无法初始化终端（请在终端中运行）: %w",
 		"터미널을 초기화할 수 없습니다 (터미널에서 실행하세요): %w",
+	},
+
+	// 起動画面
+	"Enter で検索、Esc で取り消し": {
+		"Enter to search, Esc to cancel",
+		"按 Enter 搜索，按 Esc 取消",
+		"Enter로 검색, Esc로 취소",
+	},
+	"DuckDuckGo で検索": {
+		"Search DuckDuckGo",
+		"用 DuckDuckGo 搜索",
+		"DuckDuckGo 검색",
+	},
+	"検索": {
+		"Search",
+		"搜索",
+		"검색",
+	},
+	"使い方": {
+		"How to use",
+		"使用方法",
+		"사용법",
+	},
+	"画面の上の欄に URL か検索語句を入力して Enter を押すと、ページを開きます。": {
+		"Type a URL or search words in the line at the top and press Enter to open a page.",
+		"在屏幕上方的输入栏中输入网址或搜索词，按 Enter 即可打开页面。",
+		"화면 위쪽 입력란에 URL이나 검색어를 입력하고 Enter를 누르면 페이지가 열립니다.",
+	},
+	"Esc を押すと欄を閉じ、下のキーを使えます。i を押すと、また入力できます。": {
+		"Press Esc to close that line and use the keys below. Press i to type again.",
+		"按 Esc 关闭输入栏后，可以使用下面的按键。按 i 可再次输入。",
+		"Esc를 누르면 입력란이 닫히고 아래 키를 쓸 수 있습니다. i를 누르면 다시 입력할 수 있습니다.",
+	},
+	"検索ボックスは、クリックするか :F1 と入力しても使えます。": {
+		"You can also use the search box: click it or type :F1.",
+		"也可以使用搜索框：点击它或输入 :F1。",
+		"검색창은 클릭하거나 :F1을 입력해서 쓸 수도 있습니다.",
+	},
+	"リンクは、クリックするか番号（例: 01）を入力すると開きます。": {
+		"To open a link, click it or type its number (e.g. 01).",
+		"点击链接或输入其编号（例如 01）即可打开。",
+		"링크는 클릭하거나 번호(예: 01)를 입력하면 열립니다.",
+	},
+	"キー": {
+		"Key",
+		"按键",
+		"키",
+	},
+	"動作": {
+		"Action",
+		"功能",
+		"동작",
+	},
+	"URL・検索語句の入力": {
+		"Enter a URL or search words",
+		"输入网址或搜索词",
+		"URL 또는 검색어 입력",
+	},
+	"戻る / 進む": {
+		"Back / forward",
+		"后退 / 前进",
+		"뒤로 / 앞으로",
+	},
+	"1行スクロール": {
+		"Scroll one line",
+		"滚动一行",
+		"한 줄 스크롤",
+	},
+	"1画面スクロール": {
+		"Scroll one screen",
+		"滚动一屏",
+		"한 화면 스크롤",
+	},
+	"再読込": {
+		"Reload",
+		"刷新",
+		"새로고침",
+	},
+	"本文のみ / ページ全体の切り替え": {
+		"Toggle main content only / full page",
+		"切换仅正文 / 整个页面",
+		"본문만 / 페이지 전체 전환",
+	},
+	"画像の ON / OFF の切り替え": {
+		"Turn images on / off",
+		"打开 / 关闭图片",
+		"이미지 켜기 / 끄기",
+	},
+	"コマンドの入力": {
+		"Enter a command",
+		"输入命令",
+		"명령 입력",
+	},
+	"終了": {
+		"Quit",
+		"退出",
+		"종료",
+	},
+	"詳しい説明": {
+		"Documentation",
+		"详细说明",
+		"자세한 설명",
 	},
 }

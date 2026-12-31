@@ -94,6 +94,9 @@ func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
 	a.editing, a.editLabel = ref, fmt.Sprintf("[F%d]%s", number, f.DisplayName())
 	a.input, a.cursor = value, len(value)
 	a.setStatus(i18n.T("Enter で確定、Esc で取り消し"))
+	if a.onStartPage() {
+		a.setStatus(i18n.T("Enter で検索、Esc で取り消し"))
+	}
 }
 
 func (a *App) commitField(text string) {
@@ -105,6 +108,10 @@ func (a *App) commitField(text string) {
 	a.formValues.Set(a.page.Forms, ref, core.FieldValue{Text: text})
 	a.setStatus("")
 	a.rerender()
+	// 起動画面の欄は検索ボックスだけなので、送信ボタンを押さなくても検索する
+	if a.onStartPage() && strings.TrimSpace(text) != "" {
+		a.submit(core.FieldRef{Form: ref.Form, Field: -1})
+	}
 }
 
 // fillField は ":fill F1 値" を実行する。値には秘密が含まれうるので、メッセージに出さない。

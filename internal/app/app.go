@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,8 +19,9 @@ import (
 
 // Options は起動時の設定。
 type Options struct {
-	Start    core.Target // 最初に開く移動先（URL が空なら URL 入力から始める）
+	Start    core.Target // 最初に開く移動先（URL が空なら起動画面を出し、URL 入力から始める）
 	NoImages bool        // 画像を OFF にして始める
+	Docs     fs.FS       // 起動画面から開く README
 	graphics graphics    // 端末に画像を表示する方法（Run が端末に問い合わせて決める）
 }
 
@@ -53,7 +55,7 @@ const maxInputRunes = 4096
 // MaxInputRunes は入力欄と同じ長さ上限で、起動引数の URL にも適用する。
 const MaxInputRunes = maxInputRunes
 
-var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "submit", "q"}
+var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "fill", "submit", "q"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -66,6 +68,7 @@ type App struct {
 	screen   tcell.Screen
 	fetcher  *Fetcher
 	history  core.History
+	docs     fs.FS
 	noImages bool // 画像を OFF にしている（端末が対応していないときは gfx が nil）
 	pageImages
 
@@ -120,7 +123,7 @@ func Run(opts Options) error {
 }
 
 func newApp(s tcell.Screen, opts Options) *App {
-	a := &App{screen: s, fetcher: NewFetcher(), noImages: opts.NoImages, contentOnly: true}
+	a := &App{screen: s, fetcher: NewFetcher(), docs: opts.Docs, noImages: opts.NoImages, contentOnly: true}
 	a.gfx = opts.graphics.setup(s)
 	return a
 }
@@ -129,7 +132,7 @@ func (a *App) run(start core.Target) {
 	if start.URL != "" {
 		a.visit(start)
 	} else {
-		a.enterURLMode()
+		a.showStartPage()
 	}
 	for !a.quit {
 		if !a.statusErr { // ページのエラーを隠さず、消えてから知らせる
@@ -182,7 +185,13 @@ func (a *App) currentURL() *url.URL {
 // openInput は利用者の入力 text を開く。認証情報を含むかもしれなければ、送信する前に確認する。
 // 空の入力なら何もせず入力モードを抜ける。
 func (a *App) openInput(text string) error {
-	target, err := core.ResolveInput(text, a.currentURL())
+	base := a.currentURL()
+	if base != nil {
+		if _, ok := builtinName(base.String()); ok {
+			base = nil // 埋め込んだページは、利用者が入力した相対 URL の基準にならない
+		}
+	}
+	target, err := core.ResolveInput(text, base)
 	if err != nil {
 		return err
 	}
@@ -355,10 +364,13 @@ func (a *App) load(target string) bool {
 
 // loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
 func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool {
-	a.setStatus(i18n.T("読み込み中: %s", displayURL(target)))
-	a.draw() // 取得はブロッキングなので、先に状態を描画しておく
-
-	res, err := fetch(target)
+	res, builtin := a.builtinPage(target)
+	var err error
+	if !builtin {
+		a.setStatus(i18n.T("読み込み中: %s", displayURL(target)))
+		a.draw() // 取得はブロッキングなので、先に状態を描画しておく
+		res, err = fetch(target)
+	}
 	if err != nil {
 		a.setError(i18n.T("読み込み失敗: %s", redactURLPasswords(err.Error())))
 		return false
@@ -1046,8 +1058,11 @@ func (a *App) draw() {
 }
 
 func (a *App) topBarText() string {
-	if a.res == nil {
-		return "KTB | " + i18n.T("URLを入力してください")
+	if a.res == nil || a.onStartPage() {
+		return "kt-browser | " + i18n.T("URLか検索語句を入力してください")
+	}
+	if name, ok := builtinName(a.res.FinalURL); ok {
+		return "kt-browser | " + name
 	}
 	title := "KTB"
 	if a.page != nil && a.page.Title != "" {
@@ -1313,9 +1328,10 @@ func (a *App) drawCandidates(y, w int) {
 		}
 		x0 := x
 		x = a.drawText(x, y, w, "["+c+"]", styleCandidate)
-		if c == "open" {
+		// 引数の要るコマンドは、続きを入力できるようにする
+		if prefix, ok := map[string]string{"open": "open ", "fill": "fill F"}[c]; ok {
 			a.addHit(y, x0, x, func() {
-				a.input = []rune("open ")
+				a.input = []rune(prefix)
 				a.cursor = len(a.input)
 				a.inputTruncated = false
 			})
@@ -1350,10 +1366,8 @@ func (a *App) drawBottomBar(y, w int) {
 		enabled      bool
 		fn           func()
 	}{
-		{i18n.T("[●] 再読込"), "[●]", a.res != nil, a.reload},
 		{i18n.T("[←] 戻る"), "[←]", a.history.CanBack(), a.back},
-		{i18n.T("[→] 進む"), "[→]", a.history.CanForward(), a.forward},
-		{i18n.T("[i] URL/検索語句入力"), "[i]", true, a.enterURLMode},
+		{i18n.T("[i] URL入力"), "[i]", true, a.enterURLMode},
 		{i18n.T("[:] コマンド"), "[:]", true, a.enterCommandMode},
 		{i18n.T("[q] 終了"), "[q]", true, a.requestQuit},
 	}
