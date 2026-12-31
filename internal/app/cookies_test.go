@@ -282,6 +282,50 @@ func TestCookieFileLocked(t *testing.T) {
 	}
 }
 
+// 保存できない間に、ない Cookie の削除を大量に指示されても、保存待ちの Cookie は消えない。
+func TestCookiePendingDeletes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	j := newCookieJar(path)
+	j.retryAt = time.Now().Add(time.Hour)
+	receive(t, j, "https://a.test/", "sid=session; Path=/")
+	for i := 0; i <= maxCookies; i += maxSetCookies {
+		var lines []string
+		for n := range maxSetCookies {
+			lines = append(lines, fmt.Sprintf("d%d=; Max-Age=0; Path=/", i+n))
+		}
+		receive(t, j, "https://a.test/", lines...)
+	}
+	receive(t, j, "https://a.test/", "aux=1; Path=/")
+	if got := j.header(cookieURL(t, "https://a.test/")); got != "sid=session; aux=1" {
+		t.Errorf("メモリ上 = %q", got)
+	}
+}
+
+// 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
+func TestCookieHugeFilePerformance(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	j := newCookieJar(path)
+	j.retryAt = time.Now().Add(time.Hour)
+	for i := range 1000 {
+		receive(t, j, fmt.Sprintf("http://h%d.test/", i), "x=1; Path=/")
+	}
+	var b strings.Builder
+	b.WriteString(cookieFileHeader + "\n")
+	for i := range 300000 {
+		fmt.Fprintf(&b, "f%06d.test\tFALSE\t/\tTRUE\t\told\t1\n", i)
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	receive(t, j, "http://a.test/", "aux=1; Path=/")
+	d := time.Since(start)
+	t.Log(d)
+	if d > 5*time.Second {
+		t.Errorf("%v", d)
+	}
+}
+
 // 件数の制限と https 用の Cookie の保護は、メモリではなく最新のファイルに対して調べる。
 func TestCookieFileFreshState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
