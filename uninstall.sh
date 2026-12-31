@@ -26,7 +26,7 @@ detect_language() {
     printf '%s\n' "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"
     # LC_ALL=C などがあれば、LC_CTYPE は効かない
     [ -n "${LC_ALL:-}" ] || printf '%s\n' "${LC_CTYPE:-}"
-  } | LC_ALL=C sed -n -E "s/^[[:space:]]*$locale[[:space:]]*\$/\\1/p" | tr '[:upper:]' '[:lower:]' |
+  } | LC_ALL=C sed -n -E "s/^[[:space:]]*${locale}[[:space:]]*\$/\\1/p" | tr '[:upper:]' '[:lower:]' |
     sed -n -E '/^(en|ja|zh|ko)$/p' | sed -n 1p)
   [ "$found" != ja ] || japanese=1
 }
