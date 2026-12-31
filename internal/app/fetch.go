@@ -259,30 +259,8 @@ type requestTrackingTransport struct {
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	queryWithSpaces := ""
-	if req.URL.RawQuery != "" {
-		queryWithSpaces = strings.ReplaceAll(req.URL.RawQuery, "+", " ")
-	}
-	for _, path := range []string{req.URL.EscapedPath(), req.URL.Path} {
-		if core.ContainsDecodedCredentials(path) {
-			return nil, errors.New("認証情報を含むパスは使用できません")
-		}
-		// "/wiki/Special:Search?search=alice@example.com" のような通常の URL を拒否しないよう、
-		// パスとクエリをまたぐ検査は "/user:sec?ret@host" のような認証文脈の語があるときだけ行う
-		if queryWithSpaces != "" && core.HasAuthContextColon(path) && core.ContainsDecodedCredentials(path+"?"+queryWithSpaces) {
-			return nil, errors.New("認証情報を含むパス・クエリは使用できません")
-		}
-	}
-	for _, field := range strings.Split(req.URL.RawQuery, "&") {
-		for _, part := range strings.SplitN(field, "=", 2) {
-			decoded, err := url.QueryUnescape(part)
-			if err != nil {
-				decoded = part
-			}
-			if core.ContainsDecodedCredentials(decoded) {
-				return nil, errors.New("認証情報を含むクエリは使用できません")
-			}
-		}
+	if err := core.CheckURLCredentials(req.URL, false); err != nil {
+		return nil, err
 	}
 	t.lastURL = req.URL.String()
 	return t.transport.RoundTrip(req)
