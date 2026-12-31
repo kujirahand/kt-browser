@@ -109,8 +109,11 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 - 利用者の入力は `NormalizeInput` ではなく `ResolveInput` に渡す。`NormalizeInput` は `::` などの曖昧な形を黙って通す
 - 確認の既定は「送信しない」。確認の文言に入力の内容を出さない。確認を表示できない画面では送信しない
-- 承認は、その URL への要求だけに効かせる（`Fetcher.FetchApproved`）。リダイレクト先や meta refresh の先には
-  引き継がず、`Referer` でも渡さない
+- 承認は、利用者の操作（入力・再読込・戻る・進む）による、その URL への最初の要求だけに効かせる
+  （`Fetcher.FetchApproved`）。リンクから開くときや、リダイレクト・meta refresh の先には、同じ URL でも引き継がない
+- リダイレクト先に `Referer` を渡さない。フラグメントや承認した URL が別のサイトに漏れるため
+- ページ内のリンク `/bob:sec?r=et@host` は、確認せずに開ける。`/wiki/Special:Search?search=alice@example.com` と
+  同じ形で見分けられず、リンクの文字列は利用者の秘密ではなくページが用意したものなので、仕様とする
 
 ### 信頼できない HTML に備える
 

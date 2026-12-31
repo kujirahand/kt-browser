@@ -29,6 +29,8 @@ func TestResolveInput(t *testing.T) {
 		{"https://www.google.com/maps/place/Cafe:Bar/@35.6,139.7,15z?entry=ttu", pass},
 		{"https://web.archive.org/web/2020/https://medium.com/@user/post", pass},
 		{"/wiki/Help:Contents?page=1", pass},
+		{"https://en.cppreference.com/w/cpp/container/std::vector", pass},
+		{"https://example.com/std::vector?mail=alice@example.com", confirm}, // "/bob:sec?r=et@..." と同じ形
 		// 曖昧なので確認する
 		{"bob: my secret @example.com", confirm},
 		{"user:my secret@intranet", confirm},
@@ -46,6 +48,9 @@ func TestResolveInput(t *testing.T) {
 		{"https://h.test/bob:sec?ret@example.com", confirm},
 		{"https://h.test/bob:sec?r=et@example.com", confirm},
 		{"https://h.test/bob:sec#ret@example.com", confirm},
+		{"https://h.test/bob::secret%20%40intranet", confirm},
+		{"https://h.test/?q=bob::secret+%40intranet", confirm},
+		{"/bob::secret%20%40intranet", confirm},
 		// 明らかなので拒否する
 		{"lookup user:secret@example.com", reject},
 		{"docs/bob:secret/@example.com", reject},

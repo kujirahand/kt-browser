@@ -91,7 +91,8 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 }
 
 // FetchApproved は、認証情報を含む可能性を承知で利用者が送信を認めた rawurl を取得する。
-// 送信関門を通すのは rawurl そのものへの要求だけで、リダイレクトや meta refresh の先は Fetch と同じく検査する。
+// 送信関門を通すのは rawurl への最初の要求だけで、リダイレクトや meta refresh の先は、rawurl に戻るものも含めて
+// Fetch と同じく検査する。
 func (f *Fetcher) FetchApproved(rawurl string) (*Result, error) {
 	return f.fetch(rawurl, canonicalURL(rawurl))
 }
@@ -135,7 +136,7 @@ func (f *Fetcher) fetch(rawurl, approved string) (*Result, error) {
 		if !ok {
 			break
 		}
-		res, err = f.get(ctx, next, approved)
+		res, err = f.get(ctx, next, "")
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -155,9 +156,9 @@ const (
 )
 
 // request は rawurl へ GET を送り、応答と送信関門の記録を返す。ページと画像のすべての通信はここを通す。
-// approved は利用者が送信を認めた URL（なければ空）。keepReferer が false なら、リダイレクト先に
-// 元の URL を Referer で渡さない。応答の本文は呼び出し側が閉じる。
-func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, keepReferer bool) (*http.Response, *requestTrackingTransport, error) {
+// approved は利用者が送信を認めた URL（なければ空）。リダイレクト先に元の URL を
+// Referer で渡さない。応答の本文は呼び出し側が閉じる。
+func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string) (*http.Response, *requestTrackingTransport, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, nil, errors.New("URLが不正です")
@@ -190,10 +191,9 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 		}
 		req.URL.User = nil
 		req.Header.Del("Authorization")
-		if !keepReferer {
-			// 承認は元の送信先に限るので、承認した URL を Referer でリダイレクト先に渡さない。
-			req.Header.Del("Referer")
-		}
+		// http.Client は直前の URL をフラグメントごと Referer に入れる。送信しないはずの
+		// "https://h.test/#user:secret@host" や、利用者が元の送信先に限って認めた URL を、リダイレクト先に渡さない。
+		req.Header.Del("Referer")
 		if err := core.ValidateURL(req.URL); err != nil {
 			return err
 		}
@@ -234,7 +234,7 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
 func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, error) {
-	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept, approved == "")
+	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +307,7 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string) ([]byte, error)
 		return nil, errors.New("URLが不正です")
 	}
 	u.User = nil // ページが指定した認証情報を、利用者の操作なしに送らない
-	resp, _, err := f.request(ctx, u.String(), "", imageAccept, false)
+	resp, _, err := f.request(ctx, u.String(), "", imageAccept)
 	if err != nil {
 		return nil, err
 	}
@@ -338,11 +338,13 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string) ([]byte, error)
 type requestTrackingTransport struct {
 	transport http.RoundTripper
 	lastURL   string
-	approved  string // 利用者が送信を認めた URL。これだけは検査せずに通す
+	approved  string // 利用者が送信を認めた URL。最初の要求だけは検査せずに通す
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.approved == "" || req.URL.String() != t.approved {
+	approved := t.approved
+	t.approved = "" // 転送されて同じ URL に戻ってきた要求は、利用者の操作ではないので通さない
+	if approved == "" || req.URL.String() != approved {
 		if err := core.CheckURLCredentials(req.URL, false); err != nil {
 			return nil, err
 		}
