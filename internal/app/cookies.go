@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -264,12 +265,18 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		j.refresh(now)
 	}
 	for _, up := range updates {
+		_, existed := j.set.data[up.key]
 		if !j.set.apply(up, now) || j.path == "" {
 			continue // 拒否したものを保存待ちに入れると、後で状況が変わったときに保存してしまう
 		}
+		if !existed && up.data.expired(now) {
+			continue // ない Cookie の削除を大量に指示されても、保存待ちをあふれさせない
+		}
 		j.pending = slices.DeleteFunc(j.pending, func(p cookieUpdate) bool { return p.key == up.key })
 		if len(j.pending) >= maxCookies {
-			j.pending = j.pending[1:]
+			// 削除の指示から捨てる。覚えている Cookie は maxCookies 個までなので、その保存は失われない
+			drop := max(slices.IndexFunc(j.pending, func(p cookieUpdate) bool { return p.data.expired(now) }), 0)
+			j.pending = slices.Delete(j.pending, drop, drop+1)
 		}
 		j.pending = append(j.pending, up)
 	}
@@ -296,6 +303,7 @@ func (j *cookieJar) refresh(now time.Time) {
 	if err != nil {
 		return
 	}
+	set.prune(now) // 大きすぎるファイルでも、反映にかかる時間を抑える
 	for _, up := range j.pending {
 		set.apply(up, now)
 	}
@@ -559,6 +567,7 @@ func (j *cookieJar) save(updates []cookieUpdate) error {
 		return err
 	}
 	now, changed := j.now(), false
+	merged.prune(now) // 大きすぎるファイルでも、反映にかかる時間を抑える
 	for _, list := range [][]cookieUpdate{j.pending, updates} {
 		for _, up := range list {
 			old, existed := merged.data[up.key]
@@ -620,6 +629,11 @@ func replaceCookieFile(path string, set *cookieSet) error {
 	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), path)
+		for i := 0; err != nil && runtime.GOOS == "windows" && i < 10; i++ {
+			// Windows では、別の ktb がファイルを読んでいる間は置き換えられない
+			time.Sleep(20 * time.Millisecond)
+			err = os.Rename(tmp.Name(), path)
+		}
 	}
 	return err
 }
