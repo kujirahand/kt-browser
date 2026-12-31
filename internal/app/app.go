@@ -114,6 +114,7 @@ func Run(opts Options) error {
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	defer a.resetImages()                          // 終了後の端末に画像のデータを残さない（Fini より先に動く）
 	a.run(opts.Start)
+	a.fetcher.cookies.flush()
 	return nil
 }
 

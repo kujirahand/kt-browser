@@ -55,6 +55,9 @@ func TestCookieScope(t *testing.T) {
 		{"http://a.test/", "n=v; Secure", "https://a.test/", ""}, // http から https 用の Cookie は作れない
 		{"https://a.test/", "__Host-n=v; Secure; Path=/", "https://a.test/", "__Host-n=v"},
 		{"https://a.test/", "__Host-n=v; Secure; Path=/; Domain=a.test", "https://a.test/", ""},
+		{"https://a.test/login", "__Host-n=v; Secure", "https://a.test/", ""}, // Path=/ の明示が必要
+		{"https://i.test/", "n=v", "https://İ.test/", ""},                     // 小文字にすると同じになる別のホスト
+		{"http://a.test/", "n=v; Domain=a.test", "http://[fe80::1%25z.a.test]/", ""},
 		{"https://a.test/", "__Secure-n=v", "https://a.test/", ""},
 		{"https://a.test/", "n=v; Max-Age=60", "https://a.test/", "n=v"},
 		{"https://a.test/", "n=v; Max-Age=0", "https://a.test/", ""},
@@ -152,10 +155,72 @@ func TestCookieFileShared(t *testing.T) {
 	}
 }
 
+// 別の ktb が保存した Cookie に対しても、削除と Secure の保護が働く。
+func TestCookieFileSharedChecks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	a, b := newCookieJar(path), newCookieJar(path)
+	receive(t, a, "https://a.test/", "sid=secret; Secure", "del=1; Path=/")
+	receive(t, b, "http://a.test/", "sid=plain", "del=; Path=/; Max-Age=0")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "sid=secret" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestCookieExpiredSecureDoesNotBlock(t *testing.T) {
+	j := newCookieJar("")
+	now := time.Now()
+	receive(t, j, "https://a.test/", "sid=old; Secure; Max-Age=1")
+	j.now = func() time.Time { return now.Add(time.Minute) }
+	receive(t, j, "http://a.test/", "sid=new")
+	if got := j.header(cookieURL(t, "http://a.test/")); got != "sid=new" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// 保存できない間に受け取った Cookie も、後で保存する。
+func TestCookieSaveRetry(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cookies.txt")
+	if err := os.Mkdir(path, 0o700); err != nil { // フォルダーなので読めない
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "a=1")
+	receive(t, j, "https://a.test/", "b=2")
+	if got := j.header(cookieURL(t, "https://a.test/")); got != "a=1; b=2" {
+		t.Errorf("メモリ上 = %q", got)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	j.flush()
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "a=1; b=2" {
+		t.Errorf("保存 = %q", got)
+	}
+}
+
+func TestCookieFileSymlink(t *testing.T) {
+	dir := t.TempDir()
+	link, target := filepath.Join(dir, "cookies.txt"), filepath.Join(dir, "sub", "new.txt")
+	if err := os.Symlink(filepath.Join("sub", "new.txt"), link); err != nil {
+		t.Skip(err)
+	}
+	for _, line := range []string{"a=1", "b=2"} { // リンク先がまだないときと、あるとき
+		receive(t, newCookieJar(link), "https://a.test/", line)
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("リンクを置き換えた: %v, %v", info, err)
+		}
+	}
+	if got := newCookieJar(target).header(cookieURL(t, "https://a.test/")); got != "a=1; b=2" {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 別のファイルを間違えて指定しても、上書きしない。
 func TestCookieFileWrongFormat(t *testing.T) {
+	const memo = "# Netscape HTTP Cookie File の作業メモ\n"
 	path := filepath.Join(t.TempDir(), "notes.txt")
-	if err := os.WriteFile(path, []byte("大事なメモ\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(memo), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	j := newCookieJar(path)
@@ -163,7 +228,7 @@ func TestCookieFileWrongFormat(t *testing.T) {
 	if err := j.takeError(); err == nil {
 		t.Error("失敗を知らせていない")
 	}
-	if body, _ := os.ReadFile(path); string(body) != "大事なメモ\n" {
+	if body, _ := os.ReadFile(path); string(body) != memo {
 		t.Errorf("上書きした: %q", body)
 	}
 	if got := j.header(cookieURL(t, "https://a.test/")); got != "n=v" {

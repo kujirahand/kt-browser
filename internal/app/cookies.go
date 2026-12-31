@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
@@ -27,6 +28,9 @@ const (
 	maxCookieFileBytes  = 32 << 20 // 保存ファイルを読む上限
 
 	maxCookieAge = 400 * 24 * time.Hour // 期限の上限（RFC 6265bis）。何十年も先の期限を付けるサイトがある
+
+	maxPendingCookies   = 1000             // 保存できない間、覚えておく応答の数
+	cookieRetryInterval = 10 * time.Second // 保存に失敗したとき、次に試すまでの時間
 
 	cookieFileHeader = "# Netscape HTTP Cookie File"
 	httpOnlyPrefix   = "#HttpOnly_"
@@ -88,23 +92,31 @@ func (s *cookieSet) prune(now time.Time) {
 	s.order = order
 }
 
+// received は1つの応答で受け取った Set-Cookie。
+type received struct {
+	url   *url.URL
+	lines []string
+	at    time.Time
+}
+
 // cookieJar は Cookie を覚え、path があればファイルにも保存する。画像の取得と同時に使われるので mu で守る。
 type cookieJar struct {
-	mu     sync.Mutex
-	path   string // 空ならメモリ上だけで覚える
-	now    func() time.Time
-	set    cookieSet
-	dirty  map[cookieKey]bool // 受け取って変わったが、まだファイルに保存していない Cookie
-	err    error              // 保存や読み込みの失敗。画面に1回だけ出す
-	warned bool
+	mu      sync.Mutex
+	path    string // 空ならメモリ上だけで覚える
+	now     func() time.Time
+	set     cookieSet
+	pending []received // まだファイルに保存できていないもの
+	retryAt time.Time  // 保存に失敗したら、この時刻までは試さない
+	err     error      // 保存や読み込みの失敗。画面に1回だけ出す
+	warned  bool
 }
 
 func newCookieJar(path string) *cookieJar {
-	j := &cookieJar{path: path, now: time.Now, dirty: make(map[cookieKey]bool)}
+	j := &cookieJar{path: path, now: time.Now}
 	if path == "" {
 		return j
 	}
-	set, err := readCookieFile(path)
+	set, err := readCookieFile(resolveLink(path))
 	if err != nil {
 		j.fail(err)
 	}
@@ -147,16 +159,27 @@ func cookieHost(u *url.URL) string {
 	return asciiHost(u.Hostname())
 }
 
+// asciiHost は http.Transport が接続するホスト名と同じ名前にする。先に小文字にすると、"İ.test"（U+0130）が
+// 別のホスト "i.test" になってしまうので、元の文字のまま変換する。変換できなければ、接続もできないので空文字を返す。
 func asciiHost(host string) string {
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
-		return ascii
+	if strings.ContainsFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		ascii, err := idna.Lookup.ToASCII(host)
+		if err != nil {
+			return ""
+		}
+		host = ascii
 	}
-	return host
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// isIPHost は IP アドレスなら true を返す。"fe80::1%z.a.test" のようなゾーン付きの IPv6 は net.ParseIP が
+// 受け付けないので、ドメイン名に現れない ":" で見分ける。
+func isIPHost(host string) bool {
+	return strings.Contains(host, ":") || net.ParseIP(host) != nil
 }
 
 func domainMatch(host, domain string) bool {
-	return host == domain || (strings.HasSuffix(host, "."+domain) && net.ParseIP(host) == nil)
+	return host == domain || (strings.HasSuffix(host, "."+domain) && !isIPHost(host))
 }
 
 func pathMatch(path, cookiePath string) bool {
@@ -198,7 +221,7 @@ func (j *cookieJar) header(u *url.URL) string {
 	return b.String()
 }
 
-// receive は u からの応答の Set-Cookie を覚え、変わったら保存する。
+// receive は u からの応答の Set-Cookie を覚え、保存する。
 func (j *cookieJar) receive(u *url.URL, h http.Header) {
 	lines := h.Values("Set-Cookie")
 	if len(lines) == 0 {
@@ -206,39 +229,66 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	now := j.now()
-	for _, line := range lines {
+	r := received{u, lines, j.now()}
+	if j.path == "" {
+		j.set.apply(r)
+		return
+	}
+	j.pending = append(j.pending, r)
+	if len(j.pending) > maxPendingCookies {
+		j.pending = j.pending[1:]
+	}
+	if !j.now().Before(j.retryAt) {
+		err := j.save()
+		if err == nil {
+			return // 保存した内容をメモリにも取り込んだ
+		}
+		j.fail(err)
+		// 応答のたびに待たされないよう、しばらくはメモリ上だけで使う
+		j.retryAt = j.now().Add(cookieRetryInterval)
+	}
+	j.set.apply(r)
+}
+
+// flush は、まだ保存できていない Cookie をもう一度保存してみる。終了するときに呼ぶ。
+func (j *cookieJar) flush() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if len(j.pending) > 0 {
+		_ = j.save()
+	}
+}
+
+// apply は応答の Set-Cookie を反映し、変わったら true を返す。
+func (s *cookieSet) apply(r received) bool {
+	changed := false
+	for _, line := range r.lines {
 		c, err := http.ParseSetCookie(line)
 		if err != nil {
 			continue
 		}
-		k, d, ok := j.accept(u, c, now)
+		k, d, ok := s.accept(r.url, c, r.at)
 		if !ok {
 			continue
 		}
-		old, exists := j.set.data[k]
+		old, exists := s.data[k]
 		switch {
-		case d.expired(now):
-			j.set.remove(k)
-			if exists {
-				j.dirty[k] = true
-			}
+		case d.expired(r.at):
+			s.remove(k)
+			changed = changed || exists
 		case !exists || old != d:
-			j.set.set(k, d)
-			j.dirty[k] = true
+			s.set(k, d)
+			changed = true
 		}
 	}
-	if len(j.dirty) == 0 {
-		return
+	if changed {
+		s.prune(r.at)
 	}
-	j.set.prune(now)
-	if err := j.save(); err != nil {
-		j.fail(err)
-	}
+	return changed
 }
 
 // accept は受け取ってよい Cookie かどうかを調べる。
-func (j *cookieJar) accept(u *url.URL, c *http.Cookie, now time.Time) (cookieKey, cookieData, bool) {
+func (s *cookieSet) accept(u *url.URL, c *http.Cookie, now time.Time) (cookieKey, cookieData, bool) {
 	none := func() (cookieKey, cookieData, bool) { return cookieKey{}, cookieData{}, false }
 	value := c.Value
 	if c.Quoted {
@@ -248,12 +298,15 @@ func (j *cookieJar) accept(u *url.URL, c *http.Cookie, now time.Time) (cookieKey
 		return none()
 	}
 	host := cookieHost(u)
+	if host == "" {
+		return none()
+	}
 	k := cookieKey{domain: host, path: c.Path, name: c.Name, hostOnly: true}
 	if domain := strings.TrimPrefix(c.Domain, "."); domain != "" {
 		domain = asciiHost(domain)
 		suffix, _ := publicsuffix.PublicSuffix(domain)
 		switch {
-		case suffix == domain || net.ParseIP(host) != nil:
+		case suffix == domain || isIPHost(host):
 			// "co.uk" や "github.io" を指定して、他人のサイトにも送らせることはできない。
 			// サイト自身がその名前（localhost など）なら、そのホストだけのものとして受け取る
 			if domain != host {
@@ -282,7 +335,7 @@ func (j *cookieJar) accept(u *url.URL, c *http.Cookie, now time.Time) (cookieKey
 		// 「1970年1月1日」は削除の指示によく使われる。0 はセッション Cookie の印なので 1 にする
 		d.expires = min(max(c.Expires.Unix(), 1), now.Add(maxCookieAge).Unix())
 	}
-	if !safeCookiePrefix(k, d) {
+	if !safeCookiePrefix(k, d, c.Path) {
 		return none()
 	}
 	if u.Scheme != "https" {
@@ -290,8 +343,8 @@ func (j *cookieJar) accept(u *url.URL, c *http.Cookie, now time.Time) (cookieKey
 		if d.secure {
 			return none()
 		}
-		for other, od := range j.set.data {
-			if od.secure && other.name == k.name && (domainMatch(other.domain, k.domain) || domainMatch(k.domain, other.domain)) && pathMatch(k.path, other.path) {
+		for other, od := range s.data {
+			if od.secure && !od.expired(now) && other.name == k.name && (domainMatch(other.domain, k.domain) || domainMatch(k.domain, other.domain)) && pathMatch(k.path, other.path) {
 				return none()
 			}
 		}
@@ -300,13 +353,13 @@ func (j *cookieJar) accept(u *url.URL, c *http.Cookie, now time.Time) (cookieKey
 }
 
 // safeCookiePrefix は "__Secure-" "__Host-" で始まる名前の約束を満たすかどうかを返す。
-func safeCookiePrefix(k cookieKey, d cookieData) bool {
+func safeCookiePrefix(k cookieKey, d cookieData, explicitPath string) bool {
 	name := strings.ToLower(k.name)
 	switch {
 	case strings.HasPrefix(name, "__secure-"):
 		return d.secure
 	case strings.HasPrefix(name, "__host-"):
-		return d.secure && k.hostOnly && k.path == "/"
+		return d.secure && k.hostOnly && explicitPath == "/"
 	}
 	return true
 }
@@ -317,10 +370,10 @@ func sameSite(a, b *url.URL) bool {
 		return false
 	}
 	ha, hb := cookieHost(a), cookieHost(b)
-	if ha == hb {
+	if ha == hb && ha != "" {
 		return true
 	}
-	if net.ParseIP(ha) != nil || net.ParseIP(hb) != nil {
+	if ha == "" || hb == "" || isIPHost(ha) || isIPHost(hb) {
 		return false
 	}
 	sa, errA := publicsuffix.EffectiveTLDPlusOne(ha)
@@ -336,10 +389,17 @@ var errNotCookieFile = errors.New("Cookie の保存ファイルの形式が正�
 // 別のファイルを間違えて指定したときに上書きしないよう、形式が違えば errNotCookieFile を返す。
 func readCookieFile(path string) (cookieSet, error) {
 	var set cookieSet
-	f, err := os.Open(path)
+	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return set, nil
 	}
+	if err != nil {
+		return set, err
+	}
+	if !info.Mode().IsRegular() { // 名前付きパイプなどは、開くだけで止まってしまう
+		return set, errNotCookieFile
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return set, err
 	}
@@ -351,7 +411,8 @@ func readCookieFile(path string) (cookieSet, error) {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return set, nil
 	}
-	if len(body) > maxCookieFileBytes || !(bytes.HasPrefix(body, []byte("# Netscape HTTP Cookie File")) || bytes.HasPrefix(body, []byte("# HTTP Cookie File"))) {
+	first, _, _ := strings.Cut(string(body), "\n")
+	if first = strings.TrimRight(first, " \r"); len(body) > maxCookieFileBytes || (first != cookieFileHeader && first != "# HTTP Cookie File") {
 		return set, errNotCookieFile
 	}
 	for line := range strings.SplitSeq(string(body), "\n") {
@@ -411,17 +472,11 @@ func writeCookies(w io.Writer, set *cookieSet) error {
 	return b.Flush()
 }
 
-// save は、保存ファイルの最新の内容に自分が変えた Cookie を反映して書く。別の ktb が保存した Cookie を消さず、
-// 自分も使えるようにするため。同じ Cookie を両方が変えたら、後から受け取った方を残す。
+// save は、保存ファイルの最新の内容に、受け取った Set-Cookie を改めて反映して書く。別の ktb が保存した Cookie を
+// 消さず、自分も使えるようにするため。Secure の Cookie を http の応答で置き換えられないことなども、最新の内容に対して
+// 確かめる。同じ Cookie を両方が変えたら、後から受け取った方が残る。
 func (j *cookieJar) save() error {
-	if j.path == "" {
-		clear(j.dirty)
-		return nil
-	}
-	path := j.path
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real // リンクそのものを普通のファイルに置き換えない
-	}
+	path := resolveLink(j.path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -435,35 +490,49 @@ func (j *cookieJar) save() error {
 	if err != nil {
 		return err
 	}
-	for k := range j.dirty {
-		if _, ok := j.set.data[k]; !ok {
-			merged.remove(k)
-		}
-	}
-	for _, k := range j.set.order {
-		if j.dirty[k] {
-			merged.set(k, j.set.data[k])
-		}
+	changed := false
+	for _, r := range j.pending {
+		changed = merged.apply(r) || changed
 	}
 	merged.prune(j.now())
+	if changed {
+		if err := replaceCookieFile(path, &merged); err != nil {
+			return err
+		}
+	}
+	j.set, j.pending = merged, nil
+	return nil
+}
 
+// resolveLink は path がシンボリックリンクなら、リンク先のパスを返す。リンクそのものを普通のファイルに
+// 置き換えないため。リンク先のファイルがまだなくても（filepath.EvalSymlinks と違って）リンク先を返す。
+func resolveLink(path string) string {
+	for range 40 {
+		target, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = target
+	}
+	return path
+}
+
+func replaceCookieFile(path string, set *cookieSet) error {
 	// ログイン情報を含むので、自分だけが読める一時ファイル（権限 0600）に書いてから置き換える
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	err = writeCookies(tmp, &merged)
+	err = writeCookies(tmp, set)
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), path)
 	}
-	if err != nil {
-		return err
-	}
-	j.set = merged
-	clear(j.dirty)
-	return nil
+	return err
 }
