@@ -157,6 +157,22 @@ func TestFormPostHeaders(t *testing.T) {
 	}
 }
 
+func TestSameOrigin(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{"https://i.test/", "https://\u0130.test/", false}, // 小文字にすると同じになる別のホスト
+		{"https://日本.test/a", "https://日本.test/b", true},
+		{"https://H.test/", "https://h.test:443/", true},
+		{"http://h.test/", "https://h.test/", false},
+	} {
+		if got := sameOrigin(parseURLOr(tt.a, nil), parseURLOr(tt.b, nil)); got != tt.want {
+			t.Errorf("%s と %s: %v", tt.a, tt.b, got)
+		}
+	}
+}
+
 func TestFormPostDefaultPortRedirect(t *testing.T) {
 	a, _, sent := newFormApp(t, `<form method=post action="https://h.test:443/start"><input name=u value=1></form>`, func(r *http.Request) *http.Response {
 		if r.URL.Path == "/start" {
@@ -172,7 +188,7 @@ func TestFormPostDefaultPortRedirect(t *testing.T) {
 
 // 307 と 308 でも、フォームの内容を別のサイトや暗号化されない接続へ渡さない。
 func TestFormPostCrossOriginRedirect(t *testing.T) {
-	for _, location := range []string{"https://o.test/", "http://h.test/", "https://h.test:8443/"} {
+	for _, location := range []string{"https://o.test/", "https://\u0130.test/", "http://h.test/", "https://h.test:8443/"} {
 		for _, code := range []int{307, 308} {
 			a, _, sent := newFormApp(t, `<form method=post><input name=u value=1></form>`, func(*http.Request) *http.Response {
 				return response54(code, "text/html", "", location)

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
@@ -267,11 +268,20 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 }
 
 // sameOrigin は a と b のスキーム・ホスト・ポートが同じなら true を返す。"https://h.test:443" と "https://h.test" は同じとみなす。
+// "https://İ.test"（U+0130）は小文字にすると "i.test" になるが、実際には別のホストに接続するので、
+// ASCII 以外の文字を含むホスト名は、そのままの文字で比べる。
 func sameOrigin(a, b *url.URL) bool {
+	if !isASCII(a.Host) || !isASCII(b.Host) {
+		return a.Scheme == b.Scheme && a.Host == b.Host
+	}
 	x, y := url.URL{Scheme: a.Scheme, Host: a.Host}, url.URL{Scheme: b.Scheme, Host: b.Host}
 	normalizeRefreshHost(&x)
 	normalizeRefreshHost(&y)
 	return x == y
+}
+
+func isASCII(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。

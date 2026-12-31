@@ -27,7 +27,7 @@ type Form struct {
 	Action     *url.URL // 送信先（フラグメントなし）。使えない送信先なら nil
 	method     formMethod
 	Fields     []Field
-	Incomplete bool // 欄や選択肢が多すぎて一部を読み捨てたので、送信すると内容が欠ける
+	Incomplete bool // 欄や選択肢が多すぎるか HTML が崩れていて、一部を読み取れなかった。送信すると内容が欠ける
 }
 
 // Field はフォームの欄。Name と Value は送信するため生のまま持つので、画面に出すときは Text を使う。
@@ -264,7 +264,7 @@ type FormRequest struct {
 func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldRef) (FormRequest, error) {
 	form := &forms[ref.Form]
 	if form.Incomplete {
-		return FormRequest{}, errors.New("欄か選択肢が多すぎて読み切れなかったフォームは送信できません")
+		return FormRequest{}, errors.New("欄を正しく読み取れなかったフォームのため送信できません")
 	}
 	if ref.Field < 0 {
 		ref.Field = slices.IndexFunc(form.Fields, func(f Field) bool { return f.IsSubmit() })
@@ -425,6 +425,7 @@ type formCollector struct {
 
 	src          []byte
 	loose        map[int]int // 表の直下で中身がなくなったフォームの添字と、これから結び付ける欄の数
+	pageAction   *url.URL    // action を省略したフォームの送信先
 	resolveBytes int         // 送信先の解決に使った base と action のバイト数の累計
 }
 
@@ -439,6 +440,9 @@ func collectForms(src []byte, doc *html.Node, page, base *url.URL) ([]Form, map[
 		index: map[*html.Node]int{}, ids: map[string]int{}, refs: map[*html.Node]FieldRef{}, radios: map[radioGroup]int{}}
 	if base != nil && page != nil {
 		c.baseLen = len(base.String())
+	}
+	if page != nil {
+		c.pageAction = usableAction(*page)
 	}
 	c.addForms(doc, 0)
 	if len(c.forms) > 0 {
@@ -563,19 +567,23 @@ func (c *formCollector) looseFields() map[int]int {
 	counts, ok := countFormFields(c.src)
 	for n, i := range c.index {
 		if n.FirstChild == nil && n.Parent != nil && isTableContext(n.Parent.DataAtom) {
-			c.loose[i] = 0
-			if ok && len(counts) == len(c.forms) { // 数が合わなければ対応が分からないので、欄を結び付けない
+			if ok && len(counts) == len(c.forms) {
 				c.loose[i] = counts[i]
+			} else { // どの欄がフォームの中か分からないので、欠けた内容を送るより、送信しない
+				c.loose[i] = 0
+				c.forms[i].Incomplete = true
 			}
 		}
 	}
 	return c.loose
 }
 
-// countFormFields は HTML に現れるフォームの順に、中にある欄の数を返す。
+// countFormFields は HTML に現れるフォームの順に、中にある欄の数を返す。SVG や MathML の中では要素の扱いが変わり、
+// 閉じ忘れると終わりの位置も分からないので、その中にフォームや欄が現れたら false を返す。
 func countFormFields(src []byte) ([]int, bool) {
 	var counts []int
 	open := false
+	foreign := 0                   // 開いている svg と math の数
 	skipped := map[atom.Atom]int{} // 開いている template と datalist の数。中の欄は addFields も集めない
 	z := html.NewTokenizer(bytes.NewReader(src))
 	for {
@@ -589,6 +597,16 @@ func countFormFields(src []byte) ([]int, bool) {
 		name, more := z.TagName()
 		start := tt != html.EndTagToken
 		switch a := atom.Lookup(name); {
+		case a == atom.Svg || a == atom.Math:
+			if tt == html.StartTagToken {
+				foreign++
+			} else if !start {
+				foreign = max(foreign-1, 0)
+			}
+		case foreign > 0:
+			if a == atom.Form || a == atom.Input || a == atom.Textarea || a == atom.Select || a == atom.Button {
+				return nil, false
+			}
 		case (a == atom.Template || a == atom.Datalist) && start:
 			skipped[a]++
 		case a == atom.Template || a == atom.Datalist:
@@ -750,37 +768,39 @@ func nodeText(n *html.Node, limit int) string {
 // リンクと同じく、ページが指定した認証情報は使わず、認証情報らしいものを含む相対 URL は拒否する。
 func (c *formCollector) action(raw string) *url.URL {
 	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return c.pageAction // 長い URL のページにフォームが大量に並んでも、1度だけ調べる
+	}
 	if len(raw) > maxURLBytes || c.page == nil {
 		return nil
 	}
-	u := &url.URL{}
-	if raw == "" {
-		*u = *c.page // 文字列は共有されるので、数が多くてもメモリは増えない
-	} else {
-		ref, err := url.Parse(raw)
-		if err != nil {
-			return nil
-		}
-		u = ref
-		// "x" だけの action が大量に並ぶと、長い base の写しがその数だけ作られるので、リンクと同じ上限を設ける
-		c.resolveBytes += len(raw)
-		if !ref.IsAbs() {
-			c.resolveBytes += c.baseLen
-		}
-		if c.resolveBytes > maxResolveBytes {
-			return nil
-		}
-		if !ref.IsAbs() {
-			ref.User = nil
-			u = c.base.ResolveReference(ref)
-			if CheckURLCredentials(u, false) != nil {
-				return nil
-			}
-		}
-	}
-	u.User, u.Fragment, u.RawFragment = nil, "", ""
-	if ValidateURL(u) != nil || !IsNavigableScheme(u.Scheme) || len(u.String()) > maxURLBytes {
+	u, err := url.Parse(raw)
+	if err != nil {
 		return nil
 	}
-	return u
+	// "x" だけの action が大量に並ぶと、長い base の写しがその数だけ作られるので、リンクと同じ上限を設ける
+	c.resolveBytes += len(raw)
+	if !u.IsAbs() {
+		c.resolveBytes += c.baseLen
+	}
+	if c.resolveBytes > maxResolveBytes {
+		return nil
+	}
+	if !u.IsAbs() {
+		u.User = nil
+		u = c.base.ResolveReference(u)
+		if CheckURLCredentials(u, false) != nil {
+			return nil
+		}
+	}
+	return usableAction(*u)
+}
+
+// usableAction は認証情報とフラグメントを除いた送信先を返す。http・https として使えなければ nil を返す。
+func usableAction(u url.URL) *url.URL {
+	u.User, u.Fragment, u.RawFragment = nil, "", ""
+	if ValidateURL(&u) != nil || !IsNavigableScheme(u.Scheme) || len(u.String()) > maxURLBytes {
+		return nil
+	}
+	return &u
 }
