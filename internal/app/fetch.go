@@ -96,17 +96,17 @@ func NewFetcher() *Fetcher {
 // Fetch は rawurl を GET で取得する。有効なキャッシュがあれば通信せずに返す。
 // HTML 内の meta refresh は最大 MaxRefresh 回まで追従し、全体に Timeout の期限をかける。
 func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, "", nil, false)
+	return f.fetch(context.Background(), rawurl, "", nil, false)
 }
 
 // FetchReload はキャッシュを使わずにサーバーから最新の内容を取得し、キャッシュを更新する。
 func (f *Fetcher) FetchReload(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, "", nil, true)
+	return f.fetch(context.Background(), rawurl, "", nil, true)
 }
 
 // FetchApprovedReload は利用者が送信を認めた rawurl を、キャッシュを使わずに再取得する。
 func (f *Fetcher) FetchApprovedReload(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, canonicalURL(rawurl), nil, true)
+	return f.fetch(context.Background(), rawurl, canonicalURL(rawurl), nil, true)
 }
 
 // postForm は POST で送信するフォームの内容。
@@ -120,8 +120,12 @@ type postForm struct {
 // FetchPost はフォームの内容を rawurl へ POST して、返ってきたページを取得する。origin は送信元のページのオリジン。
 // 応答の meta refresh は GET で追従する。送信先のオリジンのページキャッシュは破棄する。
 func (f *Fetcher) FetchPost(rawurl, body, origin string) (*Result, error) {
+	return f.fetchPost(context.Background(), rawurl, body, origin)
+}
+
+func (f *Fetcher) fetchPost(ctx context.Context, rawurl, body, origin string) (*Result, error) {
 	f.cache.invalidateHost(rawurl)
-	res, err := f.fetch(rawurl, "", &postForm{body: body, origin: origin}, true)
+	res, err := f.fetch(ctx, rawurl, "", &postForm{body: body, origin: origin}, true)
 	if err == nil && res != nil {
 		f.cache.invalidateHost(res.FinalURL)
 	}
@@ -132,7 +136,7 @@ func (f *Fetcher) FetchPost(rawurl, body, origin string) (*Result, error) {
 // 送信関門を通すのは rawurl への最初の要求だけで、リダイレクトや meta refresh の先は、rawurl に戻るものも含めて
 // Fetch と同じく検査する。
 func (f *Fetcher) FetchApproved(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, canonicalURL(rawurl), nil, false)
+	return f.fetch(context.Background(), rawurl, canonicalURL(rawurl), nil, false)
 }
 
 // cookieScopeKey は画像などを要求するときに、Cookie を送る条件（同じサイトか否か）を区別する文字を返す。
@@ -181,7 +185,8 @@ func checkFetchURL(rawurl, approved string) (*url.URL, error) {
 	return u, nil
 }
 
-func (f *Fetcher) fetch(rawurl, approved string, post *postForm, reload bool) (*Result, error) {
+// fetch は ctx が取り消されたら中止する。その場合はキャッシュに保存しない。
+func (f *Fetcher) fetch(ctx context.Context, rawurl, approved string, post *postForm, reload bool) (*Result, error) {
 	scope := f.cookieScopeKey(rawurl, pageCookies(post))
 	if post == nil && !reload && f.cache != nil {
 		if _, err := checkFetchURL(rawurl, approved); err != nil {
@@ -201,7 +206,7 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm, reload bool) (*
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	var reval *cacheEntry

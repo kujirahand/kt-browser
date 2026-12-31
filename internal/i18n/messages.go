@@ -44,10 +44,20 @@ var messages = map[string][3]string{
 		"请输入网址或搜索词",
 		"URL이나 검색어를 입력하세요",
 	},
-	"読み込み中: %s": {
-		"Loading: %s",
-		"正在加载: %s",
-		"불러오는 중: %s",
+	"読み込み中（Esc で中止）: %s": {
+		"Loading (Esc to cancel): %s",
+		"加载中（按 Esc 中止）：%s",
+		"불러오는 중 (Esc로 중지): %s",
+	},
+	"読み込みを中止しました": {
+		"Loading canceled",
+		"已中止加载",
+		"불러오기를 중지했습니다",
+	},
+	"待つのを中止しました（送信はサーバーに届いている場合があります）": {
+		"Stopped waiting (the server may have received the form)",
+		"已停止等待（表单可能已送达服务器）",
+		"기다리기를 중지했습니다 (서버에 전송되었을 수 있습니다)",
 	},
 	"読み込み失敗: %s": {
 		"Could not load: %s",
