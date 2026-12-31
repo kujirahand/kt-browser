@@ -473,6 +473,26 @@ func TestCookieEvictionPrefersLatest(t *testing.T) {
 	}
 }
 
+// http で置き換えた Cookie は、保存待ちの古い値が https のものでも、https 用の Cookie を押し出さない。
+func TestCookieEvictionInsecureOverPending(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	j := newCookieJar(path)
+	now := time.Now()
+	var lines []string
+	for i := range maxCookiesPerDomain - 1 {
+		lines = append(lines, fmt.Sprintf("s%d=1; Secure; Path=/", i))
+	}
+	receive(t, j, "https://a.test/", lines...)
+	j.retryAt = now.Add(time.Second)
+	receive(t, j, "https://a.test/", "pref=old; Path=/")
+	receive(t, newCookieJar(path), "https://a.test/", "last=1; Secure; Path=/")
+	j.now = func() time.Time { return now.Add(2 * time.Second) }
+	receive(t, j, "http://a.test/", "pref=new; Path=/")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "s0=1") || strings.Contains(got, "pref") {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
