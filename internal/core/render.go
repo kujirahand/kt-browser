@@ -35,6 +35,8 @@ const (
 	maxRenderCells  = 50000000 // 再描画全体で追加するセル数の上限
 	maxRenderWork   = 50000000 // 再描画全体のノード・文字・URL解決の処理量上限
 	maxRenderPasses = 1000     // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
+
+	maxFallbackTitleBytes = 4096 // フォールバック描画で <title> から取り込むバイト数の上限
 )
 
 // Page は描画済みのページ。
@@ -42,6 +44,9 @@ type Page struct {
 	Title string
 	Lines []Line
 	Links []Link
+
+	// Simplified は、HTML パーサーが失敗したためリンクなしの簡易表示になっていることを示す。
+	Simplified bool
 }
 
 // Line は表示1行分のテキストと、その行に含まれるリンク範囲。
@@ -121,6 +126,9 @@ type renderer struct {
 //
 // 行数・表示幅などの上限で番号ラベルが画面に出なかったリンクは、番号入力で開けてしまわないよう
 // 通常テキストとして描き直す（番号は表示されるリンクだけで振り直す）。
+//
+// 要素の入れ子が深すぎるなど HTML パーサーが解析に失敗した場合（入力の読み込みエラーを除く）は、
+// トークナイザーでテキストだけを取り出してリンクなしで表示する。
 func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, error) {
 	return renderWithCellBudget(r, base, contentOnly, width, maxRenderCells)
 }
@@ -130,9 +138,15 @@ func renderWithCellBudget(r io.Reader, base *url.URL, contentOnly bool, width, c
 }
 
 func renderWithBudgets(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget, workBudget int) (*Page, error) {
-	doc, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(false))
+	// パーサーが失敗したときに読み直せるよう、先に全体を読む。読み込みエラーはここで返るので、
+	// 以降のエラーは入れ子の上限超過などパーサー内部のものに限られる。
+	src, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
+	}
+	doc, err := html.ParseWithOptions(bytes.NewReader(src), html.ParseOptionEnableScripting(false))
+	if err != nil {
+		return renderTokensFallback(bytes.NewReader(src), contentOnly, width, workBudget)
 	}
 	base = documentBase(doc, base)
 	baseLen := 0

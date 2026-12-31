@@ -210,6 +210,9 @@ func (a *App) load(target string) bool {
 	}
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
 	a.setStatus("")
+	if page.Simplified {
+		a.setStatus("入れ子が深いため簡易表示（リンク不可）")
+	}
 	if res.StatusCode >= 400 {
 		a.setError(fmt.Sprintf("HTTP %d %s", res.StatusCode, http.StatusText(res.StatusCode)))
 	}
