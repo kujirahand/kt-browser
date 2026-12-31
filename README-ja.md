@@ -253,7 +253,7 @@ Cookie の一覧表示や編集の機能はありません。
 見つかった対応言語を使います。どれにもなければ英語です。
 
 1. 設定ファイルの `language`
-2. 環境変数 `LANGUAGE`、`LC_ALL`、`LC_MESSAGES`、`LANG`（この順）
+2. 環境変数 `LANGUAGE`、`LC_ALL`、`LC_MESSAGES`、`LANG`、`LC_CTYPE`（この順）
 3. Windows の表示言語（Windows のみ）
 
 設定ファイルは `~/.config/ktb/config.toml` です。環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/ktb/config.toml` を使います。

@@ -6,6 +6,7 @@ package i18n
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -63,14 +64,18 @@ type Error string
 
 func (e Error) Error() string { return lookup(string(e)) }
 
-// normalize は "ja_JP.UTF-8" や "zh-Hans-CN" を "ja"・"zh" にする。"C" や対応していない言語なら空文字を返す。
+// 主言語、"_" か "-" で区切った地域など、".UTF-8" のような文字コード、"@modifier"
+var localeName = regexp.MustCompile(`^([A-Za-z]{2,3})(?:[_-][A-Za-z0-9]+)*(?:\.[A-Za-z0-9_-]+)?(?:@[A-Za-z0-9_-]+)?$`)
+
+// normalize は "ja_JP.UTF-8" や "zh-Hans-CN" を "ja"・"zh" にする。"C" や対応していない言語、
+// "ja_JP:ko_KR" のようにロケール名でない値なら空文字を返す。
 func normalize(value string) string {
-	value = strings.TrimSpace(value)
-	if i := strings.IndexAny(value, "_-.@"); i >= 0 {
-		value = value[:i]
+	m := localeName.FindStringSubmatch(strings.TrimSpace(value))
+	if m == nil {
+		return ""
 	}
-	if value = strings.ToLower(value); slices.Contains(languages, value) {
-		return value
+	if code := strings.ToLower(m[1]); slices.Contains(languages, code) {
+		return code
 	}
 	return ""
 }

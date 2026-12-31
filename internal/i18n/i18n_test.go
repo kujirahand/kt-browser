@@ -140,6 +140,10 @@ func TestDetect(t *testing.T) {
 		{"別の表は見ない", "[uix]\nlanguage = \"ja\"", map[string]string{"LANG": "ko_KR"}, "ko"},
 		{"対応していない言語は無視", "[ui]\nlanguage = \"fr\"", map[string]string{"LANG": "zh_CN.UTF-8"}, "zh"},
 		{"壊れた設定は無視", "[ui]\nlanguage = \"ja", map[string]string{"LANG": "ko"}, "ko"},
+		{"複数行の文字列の中は見ない", "[other]\nnotes = '''\n[ui]\nlanguage = \"ko\"\n'''\n" + ja, nil, "ja"},
+		{"1行で終わる三重引用符", "a = \"\"\"x\"\"\"\n" + ja, nil, "ja"},
+		{"LC_ALLは一覧ではない", "", map[string]string{"LC_ALL": "ja_JP.UTF-8:ko_KR.UTF-8", "LANG": "ko_KR.UTF-8"}, "ko"},
+		{"LC_CTYPEだけ", "", map[string]string{"LC_CTYPE": "ja_JP.UTF-8"}, "ja"},
 		{"LANGUAGEは一覧", "", map[string]string{"LANGUAGE": "fr:ja:en", "LC_ALL": "ko"}, "ja"},
 		{"LC_ALLはLANGより優先", "", map[string]string{"LC_ALL": "zh_TW", "LANG": "ja_JP"}, "zh"},
 		{"Cは飛ばす", "", map[string]string{"LC_ALL": "C.UTF-8", "LANG": "ja_JP@x"}, "ja"},
@@ -149,7 +153,7 @@ func TestDetect(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("KTB_CONFIG_FILE", path)
-			for _, name := range []string{"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"} {
+			for _, name := range []string{"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"} {
 				t.Setenv(name, tt.env[name])
 			}
 			if got := Detect(); got != tt.want {

@@ -261,7 +261,7 @@ Messages, buttons and the help text are shown in English (`en`), Japanese (`ja`)
 the first of these that names a supported language, and English if none does:
 
 1. `language` in the configuration file
-2. The environment variables `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`, in this order
+2. The environment variables `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` and `LC_CTYPE`, in this order
 3. The display language of Windows (on Windows only)
 
 The configuration file is `~/.config/ktb/config.toml`, or `$XDG_CONFIG_HOME/ktb/config.toml` if `XDG_CONFIG_HOME` is set. To use

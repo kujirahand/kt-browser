@@ -20,7 +20,7 @@ func Detect() string {
 			return lang
 		}
 	}
-	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"} {
 		if lang := normalize(os.Getenv(name)); lang != "" {
 			return lang
 		}
@@ -69,9 +69,23 @@ func readConfig(path string) string {
 // configLanguage は TOML の [ui] にある language の値を返す。設定は1項目だけなので、TOML のライブラリを
 // 依存に加えず、1行に書かれた文字列だけを読む。
 func configLanguage(src string) string {
-	table := ""
+	table, multiline := "", ""
 	for line := range strings.SplitSeq(strings.TrimPrefix(src, "\ufeff"), "\n") {
+		if multiline != "" { // 複数行の文字列の中にある "[ui]" などは設定ではない
+			if strings.Contains(line, multiline) {
+				multiline = ""
+			}
+			continue
+		}
 		line = strings.TrimSpace(line)
+		if _, value, ok := strings.Cut(line, "="); ok {
+			value = strings.TrimSpace(value)
+			for _, quote := range []string{`"""`, "'''"} {
+				if rest, ok := strings.CutPrefix(value, quote); ok && !strings.Contains(rest, quote) {
+					multiline = quote
+				}
+			}
+		}
 		if rest, ok := strings.CutPrefix(line, "["); ok {
 			name, _, _ := strings.Cut(rest, "]")
 			table = strings.TrimSpace(name)

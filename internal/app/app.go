@@ -278,6 +278,15 @@ func (a *App) confirmShort() string {
 	return i18n.T("送信する？ (y/N)")
 }
 
+// confirmWidth は確認に必要な桁数を返す。訳が短い言語でも、日本語で確認できない幅では送信しない。
+func (a *App) confirmWidth() int {
+	least := 16
+	if a.pendingPost != nil && a.pendingPost.insecure {
+		least = 22
+	}
+	return max(core.DisplayWidth(a.confirmShort()), least)
+}
+
 // open はリンク先などの新しいページへ移動し、成功したら履歴に追加する。リンクはページが用意したものなので、
 // 利用者が送信を認めた URL と同じでも、送信関門の検査を省かない。
 func (a *App) open(target string) {
@@ -671,14 +680,14 @@ func (a *App) inputFits(m mode) bool {
 	case modeCommand:
 		return h > 3 && w >= 4
 	case modeConfirm:
-		return h > 2 && w >= core.DisplayWidth(a.confirmShort())
+		return h > 2 && w >= a.confirmWidth()
 	}
 	return true
 }
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if ((m == modeURL || m == modeField) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < core.DisplayWidth(a.confirmShort())) {
+	if ((m == modeURL || m == modeField) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) {
 		return i18n.T("幅")
 	}
 	return i18n.T("高さ")
