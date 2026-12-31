@@ -126,8 +126,8 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | --- | --- |
 | `Ctrl+Q`, `q` | Quit |
 | `Ctrl+L`, `i` | Enter a URL or search words |
-| `Ctrl+P`, `←` | Back |
-| `Ctrl+N`, `→` | Forward |
+| `Ctrl+P`, `b`, `←` | Back |
+| `Ctrl+N`, `n`, `→` | Forward |
 | `Ctrl+R` | Reload |
 | `Ctrl+T` | Toggle main content only / full page |
 | `Ctrl+G`, `Ctrl+I` | Turn images on / off |
