@@ -250,7 +250,8 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 			continue
 		}
 		// メモリの内容は古いことがあるので、反映できるかどうかは、保存するときに最新のファイルに対して調べる
-		if up.insecure && slices.ContainsFunc(j.pending, func(p cookieUpdate) bool {
+		// メモリから件数の制限で消えた後なら、http の Cookie もメモリに入っているので、保存する
+		if up.insecure && j.set.data[up.key].secure && slices.ContainsFunc(j.pending, func(p cookieUpdate) bool {
 			return p.key == up.key && p.data.secure && !p.data.expired(now)
 		}) {
 			continue // 保存待ちの https 用の Cookie を、http の応答で押し出させない
