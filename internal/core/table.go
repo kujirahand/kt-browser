@@ -30,9 +30,10 @@ type tableCell struct {
 }
 
 type tableRow struct {
-	cells []tableCell
-	head  bool // <thead> の中
-	plain bool // 「列名: 値」の形でも、セルを1行につなげて出す
+	cells  []tableCell
+	head   bool // <thead> の中
+	hidden int  // この行の前にある、列名としてだけ出す行の本文の文字数
+	plain  bool // 「列名: 値」の形でも、セルを1行につなげて出す
 }
 
 // tableData は列幅を決めるためにためておく表。
@@ -451,10 +452,14 @@ func (rd *renderer) emitAligned(t *tableData, widths []int) {
 func (rd *renderer) emitRecords(t *tableData) {
 	names := map[int][]cell{}
 	var body []tableRow
-	hidden := 0 // 列名としてだけ出す行の本文の文字数
+	hidden := 0
+	add := func(row tableRow) {
+		row.hidden, hidden = hidden, 0
+		body = append(body, row)
+	}
 	for _, row := range t.rows[:t.header] {
 		if isTitleRow(row, t.columns) {
-			body = append(body, row)
+			add(row)
 			continue
 		}
 		if slices.ContainsFunc(row.cells, func(c tableCell) bool {
@@ -462,7 +467,7 @@ func (rd *renderer) emitRecords(t *tableData) {
 		}) {
 			// 並べ替えのリンクや検索の欄。列名からは番号を除くので、操作できるよう行のままでも出す
 			row.plain = true
-			body = append(body, row)
+			add(row)
 		} else {
 			for _, c := range row.cells {
 				hidden += textCells(c.runs)
@@ -485,14 +490,16 @@ func (rd *renderer) emitRecords(t *tableData) {
 			}
 		}
 	}
-	body = append(body, t.rows[t.header:]...)
-	if hidden > 0 { // 画像の切り替えで表の形が変わっても、本文の位置を数え違えないようにする
-		rd.countChars(len(rd.lines), hidden)
+	for _, row := range t.rows[t.header:] {
+		add(row)
 	}
 	rest := rd.indent + "  "
 	for i, row := range body {
 		if i > 0 {
 			rd.lines = append(rd.lines, Line{})
+		}
+		if row.hidden > 0 { // 画像の切り替えで表の形が変わっても、本文の位置を数え違えないようにする
+			rd.countChars(len(rd.lines), row.hidden)
 		}
 		if row.plain {
 			rd.emitJoinedRow(row)

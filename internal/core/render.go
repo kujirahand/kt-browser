@@ -294,16 +294,22 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 		Forms: forms, Fields: rd.shownFields(lines)}, nil
 }
 
-// shownFields は番号を付けた欄を返す。行数の上限や <pre> の右端で切れて画面に出ない欄は、
+// shownFields は番号を付けた欄を返す。行数の上限や <pre> の右端で切れて、番号が画面に出ない欄は、
 // 見えないまま番号で操作できないよう Form を -1 にする。
 func (rd *renderer) shownFields(lines []Line) []FieldRef {
 	fields := make([]FieldRef, len(rd.fields))
 	for i := range fields {
 		fields[i].Form = -1
 	}
+	shown := make([]int, len(rd.fields)) // 画面に出る桁数
 	for _, line := range lines {
 		for _, sp := range line.Fields {
-			if rd.width <= 0 || sp.Start < rd.width {
+			end := sp.End
+			if rd.width > 0 {
+				end = min(end, rd.width)
+			}
+			shown[sp.Index-1] += max(end-sp.Start, 0)
+			if shown[sp.Index-1] >= len(fmt.Sprintf("[F%d]", sp.Index)) {
 				fields[sp.Index-1] = rd.fields[sp.Index-1]
 			}
 		}

@@ -157,6 +157,36 @@ func TestTableChars(t *testing.T) {
 	}
 }
 
+// 列名の行のうち、リンクのある行だけを出すときも、各行の前にある文字数は表の形によらない。
+func TestTableCharsOrder(t *testing.T) {
+	const src = `<table><thead><tr><th><a href=/a>A</a><th>X<tr><th><a href=/b>B</a><th>Y<tr><th>LongName<th>Z</thead><tr><td>x<td>y<img alt="abcdefghijklmnopqrstuvwxyz"></table>`
+	for _, images := range []bool{false, true} {
+		page, err := RenderPage(strings.NewReader(src), mustURL(t, "https://h.test/"), RenderOptions{Width: 20, Images: images})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := 0
+		for i, l := range page.Lines {
+			if strings.HasPrefix(l.Text, "[02]B") {
+				break
+			}
+			before += page.Chars[i]
+		}
+		if before != 2 {
+			t.Errorf("images=%v: B の前 = %d 文字\n%s", images, before, pageText(page))
+		}
+	}
+}
+
+// 表示量の上限で番号が途中で切れた欄は、操作できない。
+func TestFieldNumberCut(t *testing.T) {
+	src := strings.Repeat("<p>"+strings.Repeat("x", 500000)+"</p>", 3) + "<p>" + strings.Repeat("x", 499998) + "</p><form><input name=q></form>"
+	page := renderWidth(t, src, 80)
+	if n := len(page.Lines); !strings.HasSuffix(page.Lines[n-1].Text, "[F") || page.Fields[0].Form >= 0 {
+		t.Errorf("last = %q, fields = %v", page.Lines[n-1].Text, page.Fields)
+	}
+}
+
 func FuzzTable(f *testing.F) {
 	f.Add("<table><tr><td rowspan=0 colspan=3>a<th>b<table><tr><td><a href=x>c", 20)
 	f.Add("<table><thead><tr><th colspan=2>a<tr><td><input><td rowspan=2>b<tr>", 0)
