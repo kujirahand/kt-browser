@@ -111,11 +111,14 @@ terminal is available it prints an error and exits with status 1.
 ```text
 Title | https://example.com/               <- top bar
 ...page text, links shown as 01link...     <- body
-[←] Back  [i] Enter URL  [:] Command  [q] Quit [Main only] status
+[←] Back  [i] Enter URL  [:] Command  [q] Quit [Main only] status      35%
 ```
 
 Headings (`<h1>` to `<h6>`) are shown in bold on a colored band across the screen: magenta for `<h1>`, teal for `<h2>`
 and gray for `<h3>` and below. The number of leading `#` marks is the level (`## Heading` for `<h2>`).
+
+The right end of the bottom bar shows your position in the page (`0%` at the top, `100%` at the bottom). It is hidden
+when the page fits on one screen or when the status leaves no room.
 
 Bottom bar buttons and links in the body can be clicked with the mouse. The
 bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
@@ -126,6 +129,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | --- | --- |
 | `Ctrl+Q`, `q` | Quit |
 | `Ctrl+L`, `i` | Enter a URL or search words |
+| `u` | Edit the URL of the current page and open it. A URL that contains credentials such as a password cannot be edited |
 | `Ctrl+P`, `b`, `←` | Back |
 | `Ctrl+N`, `n`, `→` | Forward |
 | `Ctrl+R` | Reload |

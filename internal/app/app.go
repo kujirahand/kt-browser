@@ -950,6 +950,30 @@ func (a *App) enterURLMode() {
 	a.enterInput(modeURL)
 }
 
+// editURL は、表示中のページの URL を入れて URL の入力欄を開く。
+func (a *App) editURL() {
+	var current string
+	if a.res != nil {
+		if _, builtin := builtinName(a.res.FinalURL); !builtin {
+			current = a.res.FinalURL
+		}
+	}
+	if displayURL(current) != current {
+		// そのまま出すとパスワードが見え、伏字にすると "****" を本物の値として送ってしまう
+		a.setError(i18n.T("認証情報を含む URL は編集できません"))
+		return
+	}
+	text := []rune(current)
+	if len(text) > maxInputRunes {
+		a.setError(i18n.T("入力は %d 文字までです", maxInputRunes))
+		return
+	}
+	a.enterInput(modeURL)
+	if a.mode == modeURL {
+		a.input, a.cursor = text, len(text)
+	}
+}
+
 func (a *App) enterCommandMode() {
 	a.enterInput(modeCommand)
 }
@@ -1142,6 +1166,8 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.enterCommandMode()
 		case 'i':
 			a.enterURLMode()
+		case 'u':
+			a.editURL()
 		case 'f', 'F':
 			a.startFieldNumber()
 		case 'q':
@@ -1644,7 +1670,8 @@ func (a *App) drawBottomBar(y, w int) {
 			a.setStatus("")
 		})
 		x = a.drawText(x, y, w, " ", styleBar)
-		a.drawModeLabel(x, y, w)
+		x = a.drawModeLabel(x, y, w)
+		a.drawPosition(x, y, w)
 		return
 	}
 	buttons := []struct {
@@ -1686,7 +1713,21 @@ func (a *App) drawBottomBar(y, w int) {
 	x = a.drawModeLabel(x, y, w)
 	if a.status != "" {
 		x = a.drawText(x, y, w, " ", styleBar)
-		a.drawStatus(x, y, w)
+		x = a.drawStatus(x, y, w)
+	}
+	a.drawPosition(x, y, w)
+}
+
+// drawPosition は読んでいる位置を "35%" のように右端に描く。x より左は描画済みで、空きがなければ描かない。
+// 1画面に収まるページでは、どこを読んでいるかは明らかなので描かない。
+func (a *App) drawPosition(x, y, w int) {
+	last := a.rowCount() - a.bodyHeight() // 末尾まで進めたときの scroll
+	if a.page == nil || last <= 0 {
+		return
+	}
+	text := fmt.Sprintf("%d%%", a.scroll*100/last)
+	if left := w - len(text); left > x {
+		a.drawText(left, y, w, text, styleBar)
 	}
 }
 
