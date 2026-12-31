@@ -1026,6 +1026,41 @@ var messages = map[string][3]string{
 		"显示链接 01 的网址而不打开",
 		"링크 01의 URL을 열지 않고 표시",
 	},
+	":%s にはリンク番号を指定してください（例: :%s 1）": {
+		":%s takes a link number (e.g. :%s 1)",
+		":%s 需要指定链接编号（例如 :%s 1）",
+		":%s에는 링크 번호를 지정하세요 (예: :%s 1)",
+	},
+	"この環境では、ほかのブラウザを起動できません": {
+		"another browser cannot be started in this environment",
+		"在此环境中无法启动其他浏览器",
+		"이 환경에서는 다른 브라우저를 실행할 수 없습니다",
+	},
+	"KTB に組み込まれたページは、ほかのブラウザで開けません": {
+		"Pages built into KTB cannot be opened in another browser",
+		"无法在其他浏览器中打开 KTB 内置页面",
+		"KTB에 내장된 페이지는 다른 브라우저에서 열 수 없습니다",
+	},
+	"認証情報を含む可能性がある URL は、ほかのブラウザで開けません": {
+		"Cannot open a URL that may contain credentials in another browser",
+		"无法在其他浏览器中打开可能包含凭据的网址",
+		"인증 정보가 포함되었을 수 있는 URL은 다른 브라우저에서 열 수 없습니다",
+	},
+	"ブラウザで開けません: %v": {
+		"Cannot open in the browser: %v",
+		"无法在浏览器中打开：%v",
+		"브라우저에서 열 수 없습니다: %v",
+	},
+	"ブラウザで開きました: %s": {
+		"Opened in the browser: %s",
+		"已在浏览器中打开：%s",
+		"브라우저에서 열었습니다: %s",
+	},
+	"表示中のページ（リンク 01）を、OS の既定のブラウザで開く": {
+		"Open this page (link 01) in the default browser of the OS",
+		"在系统默认浏览器中打开当前页面（链接 01）",
+		"현재 페이지(링크 01)를 OS 기본 브라우저에서 열기",
+	},
 	"ページ内検索": {
 		"Find in page",
 		"页内查找",

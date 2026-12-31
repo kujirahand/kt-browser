@@ -209,6 +209,15 @@ page](#find-in-page) shows one. Move the cursor to where you want to start and p
   SSH, it uses the copy feature of the terminal (OSC 52), which works only in terminals that support it, up to about 74 KB.
 - To use the selection of the terminal itself, hold `Shift` or `Option` while dragging in most terminals.
 
+## Open in another browser
+
+Pages that need JavaScript, PDFs and others that KTB cannot show can be opened in the default browser of the OS. Type `:browser`
+for the current page, or `:browser 12` for link 12.
+
+- KTB uses `open` on macOS, `rundll32` on Windows and `xdg-open` on Linux.
+- It does not work over SSH or on Linux without a display. Copy the URL with `:copy` instead.
+- URLs that may contain credentials cannot be opened. Cookies in KTB are not passed on.
+
 ## Bookmarks
 
 `:bookmark` adds the current page to the bookmarks. You can add a memo, as in `:bookmark read later`.
@@ -274,6 +283,7 @@ return to the page you were reading.
 | `:unbookmark`, `:unbookmark N` | Remove the bookmark of the current page (of link N) |
 | `:url N` | Show the URL of link N at the bottom of the screen without opening it |
 | `:copy`, `:copy N` | [Copy](#select-and-copy) the URL of the current page (of link N) |
+| `:browser`, `:browser N` | Open the current page (link N) in [another browser](#open-in-another-browser). Same as `:external` |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
 
