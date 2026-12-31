@@ -136,7 +136,11 @@ func closing(s, quote string) int {
 		if s[i] == '\\' && quote[0] == '"' {
 			i++ // "\"" のような、文字列の中の引用符
 		} else if strings.HasPrefix(s[i:], quote) {
-			return i + len(quote)
+			end := i + len(quote)
+			for n := 0; len(quote) == 3 && n < 2 && end < len(s) && s[end] == quote[0]; n++ {
+				end++ // 三重引用符の文字列は、最後に引用符を2つまで含められる
+			}
+			return end
 		}
 	}
 	return -1

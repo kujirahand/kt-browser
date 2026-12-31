@@ -144,6 +144,7 @@ func TestDetect(t *testing.T) {
 		{"配列の中の複数行文字列", "notes = [\"\"\"\n[ui]\nlanguage = \"ko\"\n\"\"\"]\n" + ja, nil, "ja"},
 		{"1行の文字列の中の三重引用符", "a = '\"\"\"'\nb = \"\\\"'''\\\"\" # \"\"\"\n" + ja, nil, "ja"},
 		{"閉じた行でまた開く", "a = ['''\nx''', \"\"\"\n[ui]\nlanguage = 'ko'\n\"\"\"]\n" + ja, nil, "ja"},
+		{"引用符で終わる複数行文字列", "a = \"\"\"note\"\"\"\" # \" and \"\"\"\nb = '''x''''' # '''\n" + ja, nil, "ja"},
 		{"1行で終わる三重引用符", "a = \"\"\"x\"\"\"\n" + ja, nil, "ja"},
 		{"LC_ALLは一覧ではない", "", map[string]string{"LC_ALL": "ja_JP.UTF-8:ko_KR.UTF-8", "LANG": "ko_KR.UTF-8"}, "ko"},
 		{"コメントの中の三重引用符", "[other]\n# notes = \"\"\"\n" + ja, nil, "ja"},

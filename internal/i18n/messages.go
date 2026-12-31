@@ -232,7 +232,7 @@ var messages = map[string][3]string{
 		"로그인 정보가 포함되어 있을 수 있습니다. %s(으)로 보낼까요? (y/N)",
 	},
 	"認証情報の可能性あり。送信しますか？ (y/N)": {
-		"May contain login information. Send? (y/N)",
+		"May contain login info. Send? (y/N)",
 		"可能包含登录信息。发送吗？ (y/N)",
 		"로그인 정보일 수 있습니다. 보낼까요? (y/N)",
 	},
