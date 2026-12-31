@@ -149,3 +149,32 @@ func TestParseFrontPage(t *testing.T) {
 		t.Errorf("list = %v, %v", list, err)
 	}
 }
+
+func TestParseCursorMode(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want bool
+		bad  bool
+	}{
+		{"", false, false},
+		{"[ui]\nlanguage = \"ja\"\n", false, false},
+		{"[ui]\ncursor_mode = true\n", true, false},
+		{"[ui]\ncursor_mode = false\n", false, false},
+		{"[ui]\ncursor_mode = true # comment\n", true, false},
+		{"[ui]\nCursor_Mode = true\n", true, false},
+		{"ui.cursor_mode = true\n", true, false},
+		{"[other]\ncursor_mode = true\n", false, false},
+		{"[ui]\ncursor_mode = \"true\"\n", false, true},
+		{"[ui]\ncursor_mode = true extra\n", false, true},
+		{"[ui]\ncursor_mode = 1\n", false, true},
+		{"[ui\n", false, true},
+	} {
+		if got, err := ParseCursorMode(c.src); got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: %v, %v", c.src, got, err)
+		}
+	}
+	// cursor_mode の誤りで、ブックマークまで使えなくしない
+	if list, err := ParseBookmarks("[ui]\ncursor_mode = 1\n[bookmark]\n0 = {\"url\" = \"https://b.test/\"}\n"); err != nil || len(list) != 1 {
+		t.Errorf("list = %v, %v", list, err)
+	}
+}

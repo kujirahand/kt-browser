@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -334,5 +335,243 @@ func TestCursorModeMouse(t *testing.T) {
 	pressKey(a, tcell.KeyEscape)
 	if a.selecting() == nil || a.sel.active {
 		t.Error("カーソルモードに戻らない")
+	}
+}
+
+// カーソルモードでリンクの上にあるとき Enter を押すとリンクへ移動し、リンク以外では移動しない。
+func TestCursorModeEnterLink(t *testing.T) {
+	const body = `<p>abc <a href="/first">日本語リンク</a> <a href="/second">second</a>` +
+		`<p><a href="#target">jump</a>` +
+		`<p>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9<br>10<br>11<br>12<p id="target">end`
+
+	// リンク以外の文字の上で Enter を押しても移動せず、カーソルモードのまま
+	a, _, copied := newSelectApp(t, body)
+	startURL := a.res.FinalURL
+	pressRune(a, 'a')
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || a.selecting() == nil || a.sel.active || *copied != "" {
+		t.Fatalf("リンク外で Enter: url = %q, sel = %+v, copied = %q", a.res.FinalURL, a.sel, *copied)
+	}
+
+	// 全角文字を含むリンクのテキストの上で Enter を押すと移動し、カーソルモードを終える
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 7 { // "abc 01日" の「本」の位置
+		pressRune(a, 'l')
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/first" || a.selecting() != nil {
+		t.Errorf("リンク上で Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// リンク番号の上で Enter を押しても移動する（同じ行の2つ目のリンク）
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 13 { // "abc 01日本語リンク 0" の位置
+		pressRune(a, 'l')
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/second" || a.selecting() != nil {
+		t.Errorf("リンク番号上で Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// 選択中（v の後）にリンクの上で Enter を押したときは、移動せずにコピーする
+	a, _, copied = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 6 { // "abc 01" の次の「日」
+		pressRune(a, 'l')
+	}
+	pressRune(a, 'v')
+	pressRune(a, 'l')
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || *copied != "日本" || a.selecting() != nil {
+		t.Errorf("選択中に Enter: url = %q, copied = %q, sel = %+v", a.res.FinalURL, *copied, a.sel)
+	}
+
+	// 選択を Esc でやめてカーソルモードに戻った後、リンクの上で Enter を押すと移動する
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 6 {
+		pressRune(a, 'l')
+	}
+	pressRune(a, 'v')
+	pressKey(a, tcell.KeyEscape)
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/first" || a.selecting() != nil {
+		t.Errorf("選択解除後に Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// ページ内リンク（#target）の上で Enter を押すとアンカーへ移動し、カーソルモードを終える
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	pressRune(a, 'j')
+	pressRune(a, 'j') // "<p><a href="#target">jump</a>" の行
+	pressKey(a, tcell.KeyEnter)
+	if !strings.HasSuffix(a.res.FinalURL, "#target") || a.selecting() != nil || a.scroll == 0 {
+		t.Errorf("ページ内リンクで Enter: url = %q, scroll = %d, sel = %+v", a.res.FinalURL, a.scroll, a.sel)
+	}
+
+	// カーソルの行をマウスホイールで画面外へ送ると、カーソルが見えないので Enter で開かない
+	a, s, _ := newSelectApp(t, `<p><a href="/top">top</a>`+numbered(30, 1))
+	startURL = a.res.FinalURL
+	pressRune(a, 'a')
+	mouse(a, 0, 1, tcell.WheelDown)
+	a.draw()
+	if _, _, visible := s.GetCursor(); visible {
+		t.Fatal("画面外のカーソルが表示されている")
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || a.selecting() == nil {
+		t.Errorf("画面外のリンクを開いた: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// <pre> の折り返しを無効にし、リンク末尾の全角文字が画面幅（40桁）で切れて右端が空白になった位置では開かない
+	// "01"(2桁) + "a"×37(37桁) = 39桁。続く "あ"(2桁) は描かれず、右端の39桁目は空白になる
+	a, s, _ = newSelectApp(t, `<pre><a href="/clipped">`+strings.Repeat("a", 37)+`あ</a></pre>`)
+	startURL = a.res.FinalURL
+	pressRune(a, 'w')
+	pressRune(a, 'a')
+	pressKey(a, tcell.KeyEnd)
+	a.draw()
+	if x, _, visible := s.GetCursor(); !visible || x != 39 {
+		t.Fatalf("カーソル位置 = %d, visible = %v", x, visible)
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || a.selecting() == nil {
+		t.Errorf("画面端で切れたリンクを開いた: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+}
+
+// a キーでカーソルモードとページモードを切り替えられること（選択中の a は無視する）。
+func TestCursorModeToggle(t *testing.T) {
+	a, _, _ := newSelectApp(t, "<p>abcde")
+	pressRune(a, 'a')
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("カーソルモードに入れない: sel = %+v", a.sel)
+	}
+	pressRune(a, 'a')
+	if a.selecting() != nil {
+		t.Errorf("a キーでページモードに戻らない: sel = %+v", a.sel)
+	}
+	// 選択中の a は何もしない
+	pressRune(a, 'a')
+	pressRune(a, 'v')
+	pressRune(a, 'a')
+	if a.selecting() == nil || !a.sel.active {
+		t.Errorf("選択中の a で状態が変わった: sel = %+v", a.sel)
+	}
+
+	// 下部バーの [a] ボタンクリックでも切り替えられ、カーソルモード中は [a]カーソルON と表示する
+	a, s := newFindApp(t, 110, 12, "<main><p>abcde</main>")
+	a.draw()
+	if bar := rowText(s, 11, 110); !strings.HasPrefix(bar, "[←]戻る [i]URL [a]カーソル [:]コマンド [q]終了 ") {
+		t.Fatalf("通常時の下部バー: %q", bar)
+	}
+	a.click(bottomButtonX("[a]カーソル"), 11)
+	a.draw()
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("[a] クリックでカーソルモードに入れない: sel = %+v", a.sel)
+	}
+	if bar := rowText(s, 11, 110); !strings.HasPrefix(bar, "[←]戻る [i]URL [a]カーソルON [:]コマンド [q]終了 ") {
+		t.Errorf("カーソルモード時の下部バー: %q", bar)
+	}
+	a.click(bottomButtonX("[a]カーソル"), 11)
+	a.draw()
+	if a.selecting() != nil {
+		t.Errorf("[a] クリックでページモードに戻らない: sel = %+v", a.sel)
+	}
+	if bar := rowText(s, 11, 110); !strings.HasPrefix(bar, "[←]戻る [i]URL [a]カーソル [:]コマンド [q]終了 ") {
+		t.Errorf("終了後の下部バー: %q", bar)
+	}
+}
+
+// カーソルモードでフォームの欄の上にあるとき Enter を押すと、その欄を操作できる。
+func TestCursorModeEnterField(t *testing.T) {
+	const body = `<form action="/search"><p><input name="q"><p><input type="checkbox" name="ok" value="1">同意<p><select name="s"><option value="a">A</option><option value="b">B</option></select><p><button type="submit">検索</button></form>`
+
+	// テキスト入力欄の上で Enter → 編集モード（modeField）に入る
+	a, s, _ := newSelectApp(t, body)
+	pressRune(a, 'a')
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeField || a.selecting() != nil {
+		t.Fatalf("テキスト欄で Enter: mode = %v, sel = %+v", a.mode, a.sel)
+	}
+	typeKeys(a, "golang")
+	if a.mode != modeView || !strings.Contains(bodyText(a), "F1q: golang") {
+		t.Errorf("入力後: mode = %v, body = %q", a.mode, bodyText(a))
+	}
+
+	// チェックボックスと select の上で Enter → 値を切り替え、カーソルモードを保つ
+	pressRune(a, 'a')
+	pressRune(a, 'j')
+	pressRune(a, 'j') // F2[ ] ok の行
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeView || a.selecting() == nil || a.sel.active || !strings.Contains(bodyText(a), "F2[x]") {
+		t.Errorf("チェックボックスで Enter: mode = %v, sel = %+v, body = %q", a.mode, a.sel, bodyText(a))
+	}
+	pressRune(a, 'j')
+	pressRune(a, 'j') // F3s: A の行
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeView || a.selecting() == nil || a.sel.active || !strings.Contains(bodyText(a), "F3s: B") {
+		t.Errorf("select で Enter: mode = %v, sel = %+v, body = %q", a.mode, a.sel, bodyText(a))
+	}
+
+	// 送信ボタンの上で Enter → フォームを送信して移動し、カーソルモードを終える
+	pressRune(a, 'j')
+	pressRune(a, 'j') // F4[検索] の行
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/search?q=golang&ok=1&s=b" || a.selecting() != nil {
+		t.Errorf("送信ボタンで Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// カーソルの行をマウスホイールで画面外へ送ると、欄の上でも Enter で操作しない
+	a, s, _ = newSelectApp(t, `<form><p><input name="q"></form>`+numbered(30, 1))
+	pressRune(a, 'a')
+	mouse(a, 0, 1, tcell.WheelDown)
+	a.draw()
+	if _, _, visible := s.GetCursor(); visible {
+		t.Fatal("画面外のカーソルが表示されている")
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeView || a.selecting() == nil {
+		t.Errorf("画面外の欄を操作した: mode = %v, sel = %+v", a.mode, a.sel)
+	}
+}
+
+// 設定ファイルの [ui] cursor_mode = true で、ページを開いたときにカーソルモードで始まる。
+func TestDefaultCursorMode(t *testing.T) {
+	a, _, _ := newSelectApp(t, `<p><a href="/next">next</a>`)
+	cfg := filepath.Join(t.TempDir(), "config.toml")
+	writeFile(t, cfg, "[ui]\ncursor_mode = true\n")
+	a.bookmarks.path = cfg
+	a.loadCursorMode()
+	if !a.defaultCursorMode {
+		t.Fatal("cursor_mode = true を読み込めない")
+	}
+	// 別のページへ移動するとカーソルモードで始まる
+	a.open("https://h.test/next")
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("遷移後にカーソルモードにならない: sel = %+v", a.sel)
+	}
+	// a キーでページモードに切り替えられる
+	pressRune(a, 'a')
+	if a.selecting() != nil {
+		t.Fatalf("ページモードに切り替えられない: sel = %+v", a.sel)
+	}
+	// 戻る（スナップショット復元）でもカーソルモードで始まる
+	a.back()
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("戻るでカーソルモードにならない: sel = %+v", a.sel)
+	}
+	// 不正な値では既定の false のままにする
+	a.defaultCursorMode = false
+	writeFile(t, cfg, "[ui]\ncursor_mode = 1\n")
+	a.loadCursorMode()
+	if a.defaultCursorMode {
+		t.Error("不正な cursor_mode を true にした")
 	}
 }

@@ -4,25 +4,35 @@ package i18n
 // 原文は i18n.T などの引数と同じでなければならない（messages_test.go で確かめる）。
 var messages = map[string][3]string{
 	// 画面
-	"[←] 戻る": {
-		"[←] Back",
-		"[←] 后退",
-		"[←] 뒤로",
+	"[←]戻る": {
+		"[←]Back",
+		"[←]后退",
+		"[←]뒤로",
 	},
-	"[i] URL入力": {
-		"[i] Enter URL",
-		"[i] 输入网址",
-		"[i] URL 입력",
+	"[i]URL": {
+		"[i]URL",
+		"[i]网址",
+		"[i]URL",
 	},
-	"[:] コマンド": {
-		"[:] Command",
-		"[:] 命令",
-		"[:] 명령",
+	"[a]カーソル": {
+		"[a]Cursor",
+		"[a]光标",
+		"[a]커서",
 	},
-	"[q] 終了": {
-		"[q] Quit",
-		"[q] 退出",
-		"[q] 종료",
+	"[a]カーソルON": {
+		"[a]Cursor ON",
+		"[a]光标开",
+		"[a]커서ON",
+	},
+	"[:]コマンド": {
+		"[:]Cmd",
+		"[:]命令",
+		"[:]명령",
+	},
+	"[q]終了": {
+		"[q]Quit",
+		"[q]退出",
+		"[q]종료",
 	},
 	"[ページ全体]": {
 		"[Full page]",
@@ -787,6 +797,11 @@ var messages = map[string][3]string{
 		"请将 FrontPage 的值用引号括起来写在一行内",
 		"FrontPage 값은 따옴표로 묶어 한 줄에 쓰세요",
 	},
+	"cursor_mode の値は true か false を書いてください": {
+		"Write true or false for cursor_mode",
+		"请为 cursor_mode 填写 true 或 false",
+		"cursor_mode 값은 true 또는 false로 쓰세요",
+	},
 	"Enter で検索、Esc で取り消し": {
 		"Enter to search, Esc to cancel",
 		"按 Enter 搜索，按 Esc 取消",
@@ -946,20 +961,20 @@ var messages = map[string][3]string{
 		"选择中（y 复制 / v 字符 / V 行 / Esc 结束）",
 		"선택 중 (y 복사 / v 문자 / V 줄 / Esc 종료)",
 	},
-	"カーソルモード（v 文字を選択 / V 行を選択 / Esc 終了）": {
-		"Cursor mode (v select characters / V select lines / Esc end)",
-		"光标模式（v 选择字符 / V 选择行 / Esc 结束）",
-		"커서 모드 (v 문자 선택 / V 줄 선택 / Esc 종료)",
+	"カーソルモード（v 文字 / V 行 / Enter 開く / Esc 終了）": {
+		"Cursor mode (v characters / V lines / Enter open / Esc end)",
+		"光标模式（v 字符 / V 行 / Enter 打开 / Esc 结束）",
+		"커서 모드 (v 문자 / V 줄 / Enter 열기 / Esc 종료)",
 	},
 	"カーソルモードを終了しました": {
 		"Cursor mode ended",
 		"已退出光标模式",
 		"커서 모드를 종료했습니다",
 	},
-	"カーソルモード（v / V で選択を始める）": {
-		"Cursor mode (v / V to start selecting)",
-		"光标模式（按 v / V 开始选择）",
-		"커서 모드 (v / V로 선택 시작)",
+	"カーソルモードの切り替え（v / V で選択、リンクや欄で Enter）": {
+		"Toggle cursor mode (v / V to select, Enter on a link or field)",
+		"切换光标模式（按 v / V 选择，在链接或栏位上按 Enter）",
+		"커서 모드 전환 (v / V로 선택, 링크나 입력란에서 Enter)",
 	},
 	"選択をやめました": {
 		"Selection ended",

@@ -115,7 +115,7 @@ terminal is available it prints an error and exits with status 1.
 ```text
 Title | https://example.com/               <- top bar
 ...page text, links shown as 01link...     <- body
-[←] Back  [i] Enter URL  [:] Command  [q] Quit [Main only] status      35%
+[←]Back [i]URL [a]Cursor [:]Cmd [q]Quit [Main only] status         35%
 ```
 
 Headings (`<h1>` to `<h6>`) are shown in bold on a colored band across the screen: magenta for `<h1>`, teal for `<h2>`
@@ -148,7 +148,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
 | `/` | [Find in page](#find-in-page) |
-| `a` | [Cursor mode](#select-and-copy): move the cursor to where the selection should start |
+| `a` | Toggle [cursor mode](#select-and-copy): move the cursor to choose where to start selecting, or press `Enter` on a link or form field to open or operate it |
 | `v` / `V` | Start [selecting](#select-and-copy) characters / lines |
 | `:` or `：` | Command mode |
 | mouse wheel | Scroll |
@@ -212,7 +212,9 @@ If you skip `a` and press `v` or `V`, the selection starts right away at the pos
 | `Space`, `PageDown` / `PageUp` | Move one screen |
 | `v` / `V` | Start selecting characters / lines, or switch between them. If already in that mode, restart from the cursor |
 | `o` | Move the other end |
-| `y`, `Enter` | Copy |
+| `y` | Copy |
+| `Enter` | Copy while selecting; in cursor mode on a link or form field, open the link or operate the field |
+| `a` | Leave cursor mode (when not selecting) |
 | `Esc`, `q` | End the selection. If you started with `a`, this returns to cursor mode; press it again to leave |
 
 - Lines wrapped to the screen width are joined without a line break. Link and field numbers and control characters are left out.
@@ -428,6 +430,7 @@ bookmark.
 [ui]
 language = "en"
 FrontPage = "https://example.com"
+cursor_mode = false
 
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
@@ -437,6 +440,7 @@ FrontPage = "https://example.com"
 | --- | --- |
 | `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
 | `FrontPage` in `[ui]` | [Front page](#front-page): a URL or a Markdown file |
+| `cursor_mode` in `[ui]` | Set to `true` to start pages in [cursor mode](#select-and-copy) (default `false`) |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
 - If the environment variable `XDG_CONFIG_HOME` is set, KTB uses `$XDG_CONFIG_HOME/kt-browser/config.toml`. To use another file,
