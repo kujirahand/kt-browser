@@ -652,10 +652,10 @@ var messages = map[string][3]string{
 		"使用方法",
 		"사용법",
 	},
-	"検索ボックスは、クリックするか :F1 と入力すると使えます。Enter で検索します。": {
-		"To use the search box, click it or type :F1. Press Enter to search.",
-		"点击搜索框或输入 :F1 即可使用，按 Enter 搜索。",
-		"검색창은 클릭하거나 :F1을 입력해서 쓸 수 있습니다. Enter를 누르면 검색합니다.",
+	"検索ボックスは、クリックするか f 1 の順にキーを押すと使えます。Enter で検索します。": {
+		"To use the search box, click it or press f then 1. Press Enter to search.",
+		"点击搜索框或依次按 f、1 即可使用，按 Enter 搜索。",
+		"검색창은 클릭하거나 f, 1을 차례로 눌러서 쓸 수 있습니다. Enter를 누르면 검색합니다.",
 	},
 	"i を押すと、URL か検索語句を入力してページを開けます。Esc で取り消します。": {
 		"Press i to type a URL or search words and open a page. Esc cancels.",
@@ -726,5 +726,32 @@ var messages = map[string][3]string{
 		"Documentation",
 		"详细说明",
 		"자세한 설명",
+	},
+	"フォームの欄 F1 の操作": {
+		"Operate form field F1",
+		"操作表单栏 F1",
+		"폼 항목 F1 조작",
+	},
+
+	// f キーでの欄の指定
+	"このページに入力できる欄はありません": {
+		"This page has no form fields",
+		"此页面没有可输入的表单栏",
+		"이 페이지에는 입력할 수 있는 항목이 없습니다",
+	},
+	"欄の番号: %s_": {
+		"Field number: %s_",
+		"表单栏编号: %s_",
+		"항목 번호: %s_",
+	},
+	"欄の番号: %s_（Enter で確定）": {
+		"Field number: %s_ (Enter to accept)",
+		"表单栏编号: %s_（按 Enter 确定）",
+		"항목 번호: %s_ (Enter로 확정)",
+	},
+	"欄の番号の入力を取り消しました": {
+		"Field number canceled",
+		"已取消输入表单栏编号",
+		"항목 번호 입력을 취소했습니다",
 	},
 }

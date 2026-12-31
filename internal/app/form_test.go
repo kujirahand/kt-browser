@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -66,7 +67,7 @@ func TestFormGet(t *testing.T) {
 	a, s, sent := newFormApp(t, `<form action=/s><input name=q><input type=checkbox name=c><button>Go</button></form>`, nil)
 	command(a, "fill F1 日本 go")
 	command(a, "F2")
-	if text := screenText(a, s); !strings.Contains(text, "go [F2][x] c [F3][Go]") {
+	if text := screenText(a, s); !strings.Contains(text, "go F2[x] c F3[Go]") {
 		t.Fatalf("screen = %s", text)
 	}
 	a.toggle() // 表示を切り替えても値が残る
@@ -75,7 +76,7 @@ func TestFormGet(t *testing.T) {
 	if got := strings.Join(*sent, "\n"); got != "GET https://h.test/s?q=%E6%97%A5%E6%9C%AC+go&c=on " {
 		t.Fatalf("sent = %q (%s)", got, a.status)
 	}
-	if text := screenText(a, s); !strings.Contains(text, "[F1]q: ____ [F2][ ] c") {
+	if text := screenText(a, s); !strings.Contains(text, "F1q: ____ F2[ ] c") {
 		t.Errorf("前のページの値が残っている: %s", text)
 	}
 	a.back()
@@ -92,17 +93,17 @@ func TestFormPasswordHidden(t *testing.T) {
 	}
 	// 欄をクリックして編集する
 	a.draw()
-	x := strings.Index(rowText(s, 1, 80), "[F2]")
+	x := strings.Index(rowText(s, 1, 80), "F2")
 	a.handleMouse(tcell.NewEventMouse(x+1, 1, tcell.Button1, tcell.ModNone))
 	if a.mode != modeField {
 		t.Fatalf("mode = %v", a.mode)
 	}
 	typeText(a, "hunter2")
-	if text := screenText(a, s); strings.Contains(text, "hunter") || !strings.Contains(text, "[F2]p: ●●●●●●●") {
+	if text := screenText(a, s); strings.Contains(text, "hunter") || !strings.Contains(text, "F2 p: ●●●●●●●") {
 		t.Fatalf("編集行 = %s", text)
 	}
 	pressKey(a, tcell.KeyEnter)
-	if text := screenText(a, s); strings.Contains(text, "hunter") || !strings.Contains(text, "[F2]p: ●●●●●●●") {
+	if text := screenText(a, s); strings.Contains(text, "hunter") || !strings.Contains(text, "F2p: ●●●●●●●") {
 		t.Fatalf("本文 = %s", text)
 	}
 	command(a, "submit")
@@ -290,5 +291,106 @@ func TestFormErrors(t *testing.T) {
 	}
 	if len(*sent) != 0 || a.formValues != nil {
 		t.Errorf("sent = %q, values = %v", *sent, a.formValues)
+	}
+}
+
+// f に続けて番号を押すと、欄をクリックしたのと同じ操作になる。
+func TestFieldNumberKey(t *testing.T) {
+	key := func(a *App, keys string) {
+		for _, r := range keys {
+			if r == '\n' {
+				a.handleKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+			} else {
+				a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+			}
+		}
+	}
+	for _, tt := range []struct {
+		name   string
+		fields int
+		keys   string
+		label  string // 編集中になる欄。空なら編集しない
+		status string // 編集しないときの状態欄の一部
+	}{
+		{"1桁で決まる", 3, "f2", "F2 n2", ""},
+		{"大文字と全角の数字", 3, "F３", "F3 n3", ""},
+		{"2桁目を待つ", 12, "f1", "", "F1_（Enter で確定）"},
+		{"Enterで確定", 12, "f1\n", "F1 n1", ""},
+		{"2桁", 12, "f12", "F12 n12", ""},
+		{"続きの番号がなければ待たない", 12, "f2", "F2 n2", ""},
+		{"ない番号", 3, "f7", "", "F7 はありません"},
+		{"0", 3, "f0", "", "F0 はありません"},
+		{"番号の前のEnterは取り消し", 3, "f\n", "", "欄の番号の入力を取り消しました"},
+		{"ほかのキーは取り消し", 3, "fq", "", "欄の番号の入力を取り消しました"},
+		{"欄のないページ", 0, "f", "", "欄はありません"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			b.WriteString("<p>x</p><form>")
+			for i := 1; i <= tt.fields; i++ {
+				fmt.Fprintf(&b, "<p><input name=n%d></p>", i)
+			}
+			a, _ := newTestApp(t, 80, 24)
+			a.res = htmlResult("https://h.test/", b.String()+"</form>")
+			a.rerender()
+			key(a, tt.keys)
+			if a.quit {
+				t.Fatal("終了した")
+			}
+			if tt.label != "" {
+				if a.mode != modeField || a.editLabel != tt.label || a.digits != "" {
+					t.Errorf("mode = %v, label = %q, digits = %q", a.mode, a.editLabel, a.digits)
+				}
+			} else if a.mode != modeView || !strings.Contains(a.status, tt.status) {
+				t.Errorf("mode = %v, status = %q", a.mode, a.status)
+			}
+		})
+	}
+
+	// 表示量の上限などで後半の欄が画面に出なかったときは、表示されている最大の番号だけで続きを待つかを決める
+	t.Run("画面に出なかった欄は数えない", func(t *testing.T) {
+		a, _ := newTestApp(t, 80, 24)
+		var b strings.Builder
+		b.WriteString("<form>")
+		for i := 1; i <= 12; i++ {
+			fmt.Fprintf(&b, "<p><input name=n%d></p>", i)
+		}
+		a.res = htmlResult("https://h.test/", b.String()+"</form>")
+		a.rerender()
+		for i := 5; i < len(a.page.Fields); i++ {
+			a.page.Fields[i].Form = -1
+		}
+		key(a, "f1")
+		if a.mode != modeField || a.editLabel != "F1 n1" {
+			t.Errorf("mode = %v, label = %q, status = %q", a.mode, a.editLabel, a.status)
+		}
+
+		for i := range a.page.Fields {
+			a.page.Fields[i].Form = -1
+		}
+		a.leaveInput()
+		key(a, "f")
+		if a.digits != "" || !strings.Contains(a.status, "欄はありません") {
+			t.Errorf("digits = %q, status = %q", a.digits, a.status)
+		}
+	})
+}
+
+// 欄の番号はリンク番号と同じ色で出し、値が番号と同じ文字で始まっても、値には色を付けない。
+func TestFieldLabelStyle(t *testing.T) {
+	a, s := newTestApp(t, 20, 6)
+	a.res = htmlResult("https://h.test/", `<form><input name=q value="aaaaaaaaaaaa F1x"></form>`)
+	a.rerender()
+	a.draw()
+	if first, second := rowText(s, 1, 20), rowText(s, 2, 20); !strings.HasPrefix(first, "F1q: a") || !strings.HasPrefix(second, "F1x") {
+		t.Fatalf("rows = %q, %q", first, second)
+	}
+	for _, tt := range []struct {
+		x, y int
+		want tcell.Style
+	}{{0, 1, styleLinkLabel}, {1, 1, styleLinkLabel}, {2, 1, styleField}, {0, 2, styleField}} {
+		if _, _, style, _ := s.GetContent(tt.x, tt.y); style != tt.want {
+			t.Errorf("(%d, %d) のスタイルが違う", tt.x, tt.y)
+		}
 	}
 }

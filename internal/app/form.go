@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -24,6 +25,37 @@ func (a *App) field(number int) (core.FieldRef, *core.Field, bool) {
 	}
 	a.setError(i18n.T("欄の番号 F%d はありません", number))
 	return core.FieldRef{}, nil, false
+}
+
+// startFieldNumber は f キーで、欄の番号の入力を始める。
+func (a *App) startFieldNumber() {
+	if a.page == nil || a.page.MaxField() == 0 {
+		a.setError(i18n.T("このページに入力できる欄はありません"))
+		return
+	}
+	a.digits = "F"
+	a.setStatus(i18n.T("欄の番号: %s_", a.digits))
+}
+
+// handleFieldNumberKey は f に続くキーを処理する。欄の番号は "F1" のように桁をそろえずに表示するので、
+// 桁数では終わりが分からない。続きの番号がありえなければすぐに操作し、12個の欄がある画面の "1" のように
+// 10〜12 とも取れるときは、次の数字か Enter を待つ。
+func (a *App) handleFieldNumberKey(ev *tcell.EventKey) {
+	d, isDigit := digitOf(ev)
+	if !isDigit && (ev.Key() != tcell.KeyEnter || a.digits == "F") {
+		a.cancelDigits()
+		return
+	}
+	if isDigit {
+		a.digits += string(d)
+	}
+	n, _ := strconv.Atoi(a.digits[1:]) // 欄の数より大きくなる前に操作するので、桁あふれしない
+	if isDigit && n > 0 && n*10 <= a.page.MaxField() {
+		a.setStatus(i18n.T("欄の番号: %s_（Enter で確定）", a.digits))
+		return
+	}
+	a.setStatus("")
+	a.activateField(n)
 }
 
 // activateField は欄をクリックしたとき（":F1" と入力したとき）の操作をする。
@@ -91,7 +123,7 @@ func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
 	if a.mode != modeField {
 		return
 	}
-	a.editing, a.editLabel = ref, fmt.Sprintf("[F%d]%s", number, f.DisplayName())
+	a.editing, a.editLabel = ref, fmt.Sprintf("F%d %s", number, f.DisplayName())
 	a.input, a.cursor = value, len(value)
 	a.setStatus(i18n.T("Enter で確定、Esc で取り消し"))
 	if a.onStartPage() {

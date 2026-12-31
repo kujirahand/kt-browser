@@ -170,9 +170,14 @@ func (f *Field) DisplayName() string {
 	return displayField(f.Type)
 }
 
-// Text は番号 number の欄を画面に出す文字列を返す。例: "[F1]q: ____"、"[F2][x] agree"、"[F3][送信]"。
+// fieldLabel は欄の番号の表示を返す。番号であることは色で分かるので、リンク番号と同じく括弧は付けない。
+func fieldLabel(number int) string {
+	return fmt.Sprintf("F%d", number)
+}
+
+// Text は番号 number の欄を画面に出す文字列を返す。例: "F1q: ____"、"F2[x] agree"、"F3[送信]"。
 func (f *Field) Text(number int, v FormValues, ref FieldRef) string {
-	tag := fmt.Sprintf("[F%d]", number)
+	tag := fieldLabel(number)
 	mark := func(on bool, yes, no string) string {
 		if on {
 			return yes

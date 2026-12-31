@@ -56,7 +56,7 @@ func TestStartPage(t *testing.T) {
 		t.Errorf("上部バー = %q", got)
 	}
 	text := bodyText(a)
-	search, usage, readme := strings.Index(text, "[F1]q: ____ [F2][検索]"), strings.Index(text, "使い方"), strings.Index(text, "01README (日本語)")
+	search, usage, readme := strings.Index(text, "F1q: ____ F2[検索]"), strings.Index(text, "使い方"), strings.Index(text, "01README (日本語)")
 	if search < 0 || usage < search || readme < usage {
 		t.Errorf("検索ボックス・使い方・README の順に並んでいない:\n%s", text)
 	}
@@ -186,7 +186,7 @@ func TestCommandCandidates(t *testing.T) {
 		t.Fatalf("mode = %v, input = %q", a.mode, string(a.input))
 	}
 	typeKeys(a, "1 go")
-	if a.statusErr || !strings.Contains(bodyText(a), "[F1]q: go") || len(tr.sent) != 0 {
+	if a.statusErr || !strings.Contains(bodyText(a), "F1q: go") || len(tr.sent) != 0 {
 		t.Errorf("status = %q, sent = %v", a.status, tr.sent)
 	}
 }

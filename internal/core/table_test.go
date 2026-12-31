@@ -43,7 +43,7 @@ func TestTable(t *testing.T) {
 		{"rowspanはtbodyをまたがない", `<table><tr><th>区分<th>値<tbody><tr><td rowspan=0>旧<td>1<tbody><tr><td>新<td>12345678901234567890</table>`, 16,
 			"区分: 旧\n値: 1\n\n区分: 新\n値:\n  12345678901234\n  567890"},
 		{"列名の行の欄", `<form><table><tr><th><input name=q value=abc><th>値<tr><td>abcdefghijklmnop<td>1</table></form>`, 18,
-			"[F1]q: abc | 値\n\n列1:\n  abcdefghijklmnop\n値: 1"},
+			"F1q: abc | 値\n\n列1:\n  abcdefghijklmnop\n値: 1"},
 		{"列名がなく収まらない表", `<table><tr><td>aaaaaaaa<td>bbbbbbbb<td>cccccccc</table>`, 20, "aaaaaaaa | bbbbbbbb\n| cccccccc"},
 		{"引用符の中の表", `<ul><li><table><tr><td>a<td>b<tr><td>cc<td>d</table></ul>`, 40, "- a  | b\n  cc | d"},
 		{"表の中に表がある配置用の表", `<table><tr><td><p>左</p><td><table><tr><td>a<td>b</table></table>`, 40, "左\n\na | b"},
@@ -77,7 +77,7 @@ func TestTableLinksAndFields(t *testing.T) {
 				}
 			}
 			for _, sp := range l.Fields {
-				if label := fmt.Sprintf("[F%d]", sp.Index); strings.HasPrefix(cutColumns(l.Text, sp.Start, sp.End), label) {
+				if label := fmt.Sprintf("F%d", sp.Index); strings.HasPrefix(cutColumns(l.Text, sp.Start, sp.End), label) {
 					seen[label] = true
 				}
 			}
@@ -98,7 +98,7 @@ func TestContentRoot(t *testing.T) {
 		"role=main":          {`<div>広告</div><div role=main><p>本文</p></div>`, "本文"},
 		"mainをrole=mainより優先": {`<div role=main>x</div><main>本文</main>`, "本文"},
 		"formの中のmain":        {`<form><div>広告</div><main>本文</main></form>`, "本文"},
-		"欄だけのmain":           {`<p>外</p><form><main><input name=q></main></form>`, "[F1]q: ____"},
+		"欄だけのmain":           {`<p>外</p><form><main><input name=q></main></form>`, "F1q: ____"},
 		"フォームに属さない欄だけのrole=main": {`<div role=main><input name=q></div><p>本文</p>`, "本文"},
 		"articleには絞らない":          {`<p>前</p><article>記事</article>`, "前\n記事"},
 		"headerの見出しは残す":          {`<main><header><div><h1>題名</h1></div><p>日付</p><nav><h2>目次</h2></nav></header><p>本文</p></main>`, "# 題名\n\n本文"},
@@ -187,10 +187,20 @@ func TestTableCharsOrder(t *testing.T) {
 
 // 表示量の上限で番号が途中で切れた欄は、操作できない。
 func TestFieldNumberCut(t *testing.T) {
-	src := strings.Repeat("<p>"+strings.Repeat("x", 500000)+"</p>", 3) + "<p>" + strings.Repeat("x", 499998) + "</p><form><input name=q></form>"
+	src := strings.Repeat("<p>"+strings.Repeat("x", 500000)+"</p>", 3) + "<p>" + strings.Repeat("x", 499999) + "</p><form><input name=q></form>"
 	page := renderWidth(t, src, 80)
-	if n := len(page.Lines); !strings.HasSuffix(page.Lines[n-1].Text, "[F") || page.Fields[0].Form >= 0 {
-		t.Errorf("last = %q, fields = %v", page.Lines[n-1].Text, page.Fields)
+	if n := len(page.Lines); !strings.HasSuffix(page.Lines[n-1].Text, "F") || page.Fields[0].Form >= 0 || page.MaxField() != 0 {
+		t.Errorf("last = %q, fields = %v, maxField = %d", page.Lines[n-1].Text, page.Fields, page.MaxField())
+	}
+	// 行末の残り1桁に番号が来るときは、番号の途中で折り返さずに次の行へ送る
+	wrapped := renderWidth(t, "<form>xx<input name=q></form>", 3)
+	if _, ok := wrapped.Field(1); !ok || len(wrapped.Lines) < 2 || !strings.HasPrefix(wrapped.Lines[1].Text, "F1") {
+		t.Errorf("wrapped = %v, fields = %v", wrapped.Lines, wrapped.Fields)
+	}
+	// 画面幅が番号より狭くて番号が2行に分かれた欄は、操作できない
+	narrow := renderWidth(t, "<form><input name=q></form>", 1)
+	if _, ok := narrow.Field(1); ok || narrow.MaxField() != 0 {
+		t.Errorf("narrow fields = %v, maxField = %d", narrow.Fields, narrow.MaxField())
 	}
 }
 

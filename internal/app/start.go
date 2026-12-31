@@ -70,7 +70,7 @@ func startPage() *Result {
 		text(strings.TrimSuffix(core.SearchURLPrefix, "?q=")), text(i18n.T("DuckDuckGo で検索")), text(i18n.T("検索")))
 	fmt.Fprintf(&b, "<h2>%s</h2><ul>", text(i18n.T("使い方")))
 	for _, s := range []string{
-		i18n.T("検索ボックスは、クリックするか :F1 と入力すると使えます。Enter で検索します。"),
+		i18n.T("検索ボックスは、クリックするか f 1 の順にキーを押すと使えます。Enter で検索します。"),
 		i18n.T("i を押すと、URL か検索語句を入力してページを開けます。Esc で取り消します。"),
 		i18n.T("リンクは、クリックするか番号（例: 01）を入力すると開きます。"),
 	} {
@@ -79,6 +79,7 @@ func startPage() *Result {
 	fmt.Fprintf(&b, "</ul><table><tr><th>%s</th><th>%s</th></tr>", text(i18n.T("キー")), text(i18n.T("動作")))
 	for _, row := range [][2]string{
 		{"i, Ctrl+L", i18n.T("URL・検索語句の入力")},
+		{"f 1", i18n.T("フォームの欄 F1 の操作")},
 		{"← / →", i18n.T("戻る / 進む")},
 		{"j / k, ↓ / ↑", i18n.T("1行スクロール")},
 		{"l / h, PageDown / PageUp", i18n.T("1画面スクロール")},

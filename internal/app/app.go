@@ -45,7 +45,7 @@ var (
 	styleLinkLabel   = tcell.StyleDefault.Background(tcell.ColorOlive).Foreground(tcell.ColorWhite).Bold(true)
 	stylePrompt      = tcell.StyleDefault.Bold(true)
 	styleField       = tcell.StyleDefault.Underline(true)
-	styleFieldLabel  = tcell.StyleDefault.Background(tcell.ColorTeal).Foreground(tcell.ColorWhite).Bold(true)
+	styleFieldLabel  = styleLinkLabel
 	styleCandidate   = tcell.StyleDefault.Foreground(tcell.ColorTeal)
 )
 
@@ -85,7 +85,7 @@ type App struct {
 	pending        core.Target     // modeConfirm で確認中の移動先
 	pendingPost    *postForm       // modeConfirm で確認中の送信が POST なら、その内容
 	approved       map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
-	digits         string          // 入力途中のリンク番号（空なら入力なし）
+	digits         string          // 入力途中のリンク番号か、"F1" のような欄の番号（空なら入力なし）
 
 	formValues core.FormValues // 表示中のページの欄に入れた値
 	editing    core.FieldRef   // modeField で編集中の欄
@@ -408,8 +408,7 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 func (a *App) resize() {
 	a.invalidateImages()
 	if a.digits != "" {
-		a.digits = ""
-		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
+		a.cancelDigits()
 	}
 	if a.mode != modeView && !a.inputFits(a.mode) {
 		dimension := a.inputMissingDimension(a.mode)
@@ -737,8 +736,7 @@ func (a *App) inputMissingDimension(m mode) string {
 // 入力欄を描けない高さなら、見えないまま入力を受け付けないよう入力モードに入らない。
 func (a *App) enterInput(m mode) {
 	if a.digits != "" {
-		a.digits = ""
-		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
+		a.cancelDigits()
 	}
 	if !a.inputFits(m) {
 		a.setError(i18n.T("画面の%sが足りないため入力欄を表示できません", a.inputMissingDimension(m)))
@@ -828,7 +826,7 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		case a.mode == modeField:
 			a.setStatus(i18n.T("欄の編集を取り消しました"))
 		case a.digits != "":
-			a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
+			a.cancelDigits()
 		}
 		a.leaveInput()
 		return
@@ -843,11 +841,12 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 
 func (a *App) handleViewKey(ev *tcell.EventKey) {
 	if a.digits != "" {
-		if d, ok := digitOf(ev); ok {
+		if strings.HasPrefix(a.digits, "F") {
+			a.handleFieldNumberKey(ev)
+		} else if d, ok := digitOf(ev); ok {
 			a.inputDigit(d)
 		} else {
-			a.digits = ""
-			a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
+			a.cancelDigits()
 		}
 		return
 	}
@@ -888,10 +887,22 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.enterCommandMode()
 		case 'i':
 			a.enterURLMode()
+		case 'f', 'F':
+			a.startFieldNumber()
 		case 'q':
 			a.requestQuit()
 		}
 	}
+}
+
+// cancelDigits はリンクや欄の番号の入力をやめる。
+func (a *App) cancelDigits() {
+	if strings.HasPrefix(a.digits, "F") {
+		a.setStatus(i18n.T("欄の番号の入力を取り消しました"))
+	} else {
+		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
+	}
+	a.digits = ""
 }
 
 // inputDigit はリンク番号の数字を1つ受け取り、画面の番号と同じ桁数がそろったらリンクを開く。
@@ -1232,7 +1243,7 @@ func (a *App) drawLine(y, w int, line core.Line) {
 	fieldLabelEnd := -1
 	span := 0      // 次に描画する可能性のあるリンク範囲
 	labelEnd := -1 // リンク番号部分の終わりの桁
-	for i, r := range line.Text {
+	for _, r := range line.Text {
 		if core.RuneWidth(r) == 0 {
 			// 結合文字は直前のセルのスタイルを引き継ぐ。
 			if !rw.put(r, text) {
@@ -1257,9 +1268,7 @@ func (a *App) drawLine(y, w int, line core.Line) {
 		inField := field < len(line.Fields) && col >= line.Fields[field].Start
 		if inField && col == line.Fields[field].Start {
 			sp := line.Fields[field]
-			if label := fmt.Sprintf("[F%d]", sp.Index); strings.HasPrefix(line.Text[i:], label) {
-				fieldLabelEnd = col + len(label)
-			}
+			fieldLabelEnd = col + sp.Label
 		}
 		style := text
 		switch {

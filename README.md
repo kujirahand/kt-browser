@@ -102,7 +102,7 @@ ktb [options] [URL or search words]
 ```
 
 If no URL is given, KTB shows a start page with a search box, a short guide and links to the READMEs
-(built into KTB, so they open without a connection). In the search box (`[F1]`), `Enter` searches right away. Going back returns to the start page. KTB needs a terminal; when no
+(built into KTB, so they open without a connection). In the search box (`F1`), `Enter` searches right away. Going back returns to the start page. KTB needs a terminal; when no
 terminal is available it prints an error and exits with status 1.
 
 ## Screen
@@ -135,6 +135,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
 | `Home` / `End` | Top / bottom of the page |
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
+| `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
 | `:` or `：` | Command mode |
 | mouse wheel | Scroll |
 
@@ -194,16 +195,16 @@ Tables are shown with aligned columns.
 
 ## Forms
 
-Fields inside a `<form>` are shown with numbers such as `[F1]` and `[F2]`. Click a field, or type a command such as
-`:F1`, to operate it.
+Fields inside a `<form>` are shown with numbers such as `F1` and `F2`. To operate a field, press `f` and then
+its number (e.g. `f` `1`), click it, or type a command such as `:F1`.
 
 | Display | Field | When operated |
 | --- | --- | --- |
-| `[F1]q: ____` | Text, password, textarea and so on | Opens an edit line at the bottom (`Enter` to accept, `Esc` to cancel) |
-| `[F2][x] name` | Checkbox | Toggles it |
-| `[F3](●) name=value` | Radio button | Selects it |
-| `[F4]name: item` | Select | Switches to the next item |
-| `[F5][Submit]` | Submit button | Submits the form |
+| `F1q: ____` | Text, password, textarea and so on | Opens an edit line at the bottom (`Enter` to accept, `Esc` to cancel) |
+| `F2[x] name` | Checkbox | Toggles it |
+| `F3(●) name=value` | Radio button | Selects it |
+| `F4name: item` | Select | Switches to the next item |
+| `F5[Submit]` | Submit button | Submits the form |
 
 - To set a select with `:fill`, give the value or the label of an item.
 - `:submit` submits the form as if its first submit button was pressed, or refuses if that button is disabled. Forms are counted from the top of the page in

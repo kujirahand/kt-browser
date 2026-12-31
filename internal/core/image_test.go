@@ -26,7 +26,7 @@ func TestRenderWithImages(t *testing.T) {
 			[]string{"a [画像: x y] b", "", "c"}, []Image{{"https://e.x/dir/i.png", 0}}},
 		{"altなし", `<p><img src="/i.png"></p>`, []string{"[画像]"}, []Image{{"https://e.x/i.png", 0}}},
 		{"飾りの画像は出さない", `<p>a<img src="/i.png" alt=""></p>`, []string{"a"}, nil},
-		{"空白だけの alt は飾りではない", `<form><label><input type="checkbox" name="n"><img src="/i.png" alt=" "></label></form>`, []string{"[F1][ ] n [画像]"}, []Image{{"https://e.x/i.png", 0}}},
+		{"空白だけの alt は飾りではない", `<form><label><input type="checkbox" name="n"><img src="/i.png" alt=" "></label></form>`, []string{"F1[ ] n [画像]"}, []Image{{"https://e.x/i.png", 0}}},
 		{"リンク内は飾りでも出す", `<a href="/"><img src="/i.png" alt=""></a>`, []string{"01[画像]"}, []Image{{"https://e.x/i.png", 0}}},
 		{"遅延読み込み", `<img src="data:image/gif;base64,AAAA" data-src="/real.jpg" alt="r">`, []string{"[画像: r]"}, []Image{{"https://e.x/real.jpg", 0}}},
 		{"取得できないURLは文字だけ", `<img src="file:///etc/passwd" alt="f">`, []string{"[画像: f]"}, nil},
