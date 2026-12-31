@@ -197,6 +197,25 @@ func TestFormConfirmPost(t *testing.T) {
 	}
 }
 
+func TestFormConfirmInsecurePassword(t *testing.T) {
+	const src = `<form method=post><input type=password name=p value=x></form>`
+	a, s, sent := newConfirmApp(t, 80, 24, func(*http.Request) *http.Response { return response54(200, "text/html", src, "") })
+	submitURL(a, "http://router.test/")
+	command(a, "submit")
+	if text := screenText(a, s); a.mode != modeConfirm || len(*sent) != 1 || !strings.Contains(text, "パスワードが暗号化されずに送られます") {
+		t.Fatalf("sent = %d, screen = %s", len(*sent), text)
+	}
+	pressKey(a, tcell.KeyEnter)
+	if len(*sent) != 1 {
+		t.Fatal("確認の既定が送信になっている")
+	}
+	command(a, "submit")
+	pressRune(a, 'y')
+	if len(*sent) != 2 || (*sent)[1].Method != "POST" {
+		t.Fatalf("sent = %d", len(*sent))
+	}
+}
+
 func TestFormConfirmGet(t *testing.T) {
 	a, _, sent := newFormApp(t, `<form action=/s><input name=q></form>`, nil)
 	command(a, "fill F1 user:secret@example.com")

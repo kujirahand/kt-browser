@@ -1,8 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,13 +19,13 @@ const (
 	maxFormFields    = 500  // 1ページで扱う欄の数の上限。超えた欄のあるフォームは送信しない
 	maxSelectOptions = 1000 // 1つの select で扱う選択肢の数の上限。超えたフォームは送信しない
 	maxFieldRunes    = 200  // 欄の名前や値を画面に出す文字数の上限。送信する値は切り詰めない
-	maxLabelBytes    = 4096 // 選択肢やボタンの表示名として読むバイト数の上限
+	maxLabelBytes    = 4096 // ボタンの表示名として読むバイト数の上限（ボタンは入れ子にできるので、文字の読み直しを抑える）
 )
 
 // Form は <form>。Fields には hidden など画面に出ない欄も、文書の順にすべて入る。
 type Form struct {
 	Action     *url.URL // 送信先（フラグメントなし）。使えない送信先なら nil
-	Post       bool
+	method     formMethod
 	Fields     []Field
 	Incomplete bool // 欄や選択肢が多すぎて一部を読み捨てたので、送信すると内容が欠ける
 }
@@ -43,8 +46,16 @@ type Field struct {
 	hasAction bool
 	action    *url.URL
 	hasMethod bool
-	post      bool
+	method    formMethod
 }
+
+type formMethod int
+
+const (
+	methodGet formMethod = iota
+	methodPost
+	methodDialog // 開いている <dialog> を閉じるだけで、何も送信しない
+)
 
 // Option は select の選択肢。
 type Option struct {
@@ -244,6 +255,8 @@ type FormRequest struct {
 	Body string // POST の本文（application/x-www-form-urlencoded）
 	// Confirm は、利用者が入れた文字に認証情報らしいものがあり、送信前に確認が必要なら true。
 	Confirm bool
+	// Insecure は、パスワードを暗号化せずに送ることになるので、送信前に確認が必要なら true。
+	Insecure bool
 }
 
 // BuildFormRequest は page から forms[ref.Form] を送信する内容を作る。
@@ -256,21 +269,26 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 	if ref.Field < 0 {
 		ref.Field = slices.IndexFunc(form.Fields, func(f Field) bool { return f.IsSubmit() && !f.Disabled })
 	}
-	action, post := form.Action, form.Post
+	action, method := form.Action, form.method
 	if ref.Field >= 0 {
 		if button := &form.Fields[ref.Field]; button.IsSubmit() {
 			if button.hasAction {
 				action = button.action
 			}
 			if button.hasMethod {
-				post = button.post
+				method = button.method
 			}
 		}
 	}
+	if method == methodDialog {
+		return FormRequest{}, errors.New("画面の部品を閉じるだけのフォームのため送信しません")
+	}
+	post := method == methodPost
 	if action == nil {
 		return FormRequest{}, errors.New("フォームの送信先が正しくないため送信できません")
 	}
 	u := *action
+	insecure := false
 	for i := range form.Fields {
 		f := &form.Fields[i]
 		if f.Type != "password" || f.Disabled || f.Name == "" {
@@ -283,10 +301,11 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 		if page == nil || (page.Scheme == "https" && u.Scheme != "https") {
 			return FormRequest{}, errors.New("パスワードが暗号化されない送信先（http）のため送信できません")
 		}
+		insecure = u.Scheme != "https" && !isLoopback(u.Hostname())
 	}
 
 	data, typed := form.encode(values, ref)
-	req := FormRequest{Post: post, Confirm: slices.ContainsFunc(typed, suspiciousText)}
+	req := FormRequest{Post: post, Insecure: insecure, Confirm: slices.ContainsFunc(typed, suspiciousText)}
 	if post {
 		req.URL, req.Body = u.String(), data
 		return req, nil
@@ -302,6 +321,12 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 	}
 	req.URL = u.String()
 	return req, nil
+}
+
+// isLoopback は、通信が端末の外に出ないホストなら true を返す。
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
 }
 
 // encode は HTML の「成功するコントロール」の規則で送信する内容と、利用者が入れた文字（パスワードを除く）を返す。
@@ -386,12 +411,17 @@ func crlf(s string) string {
 // formCollector は文書全体のフォームと欄を集める。
 type formCollector struct {
 	page, base *url.URL
+	baseLen    int
 	forms      []Form
 	index      map[*html.Node]int // form 要素から forms の添字
 	ids        map[string]int     // form の id から forms の添字
 	refs       map[*html.Node]FieldRef
 	radios     map[radioGroup]int // 選択中の radio の位置
 	count      int
+
+	src          []byte
+	loose        map[int]int // 表の直下で中身がなくなったフォームの添字と、これから結び付ける欄の数
+	resolveBytes int         // 送信先の解決に使った base と action のバイト数の累計
 }
 
 type radioGroup struct {
@@ -400,9 +430,12 @@ type radioGroup struct {
 }
 
 // collectForms は doc のフォームと、欄の要素から FieldRef への対応を返す。
-func collectForms(doc *html.Node, page, base *url.URL) ([]Form, map[*html.Node]FieldRef) {
-	c := &formCollector{page: page, base: base,
+func collectForms(src []byte, doc *html.Node, page, base *url.URL) ([]Form, map[*html.Node]FieldRef) {
+	c := &formCollector{src: src, page: page, base: base,
 		index: map[*html.Node]int{}, ids: map[string]int{}, refs: map[*html.Node]FieldRef{}, radios: map[radioGroup]int{}}
+	if base != nil && page != nil {
+		c.baseLen = max(len(base.String()), len(page.String()))
+	}
 	c.addForms(doc, 0)
 	if len(c.forms) > 0 {
 		c.addFields(doc, 0, -1, false)
@@ -423,14 +456,23 @@ func (c *formCollector) addForms(n *html.Node, depth int) {
 		}
 		action, _ := attr(n, "action")
 		method, _ := attr(n, "method")
-		c.forms = append(c.forms, Form{Action: c.action(action), Post: isPost(method)})
+		c.forms = append(c.forms, Form{Action: c.action(action), method: parseMethod(method)})
 	}
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		c.addForms(child, depth+1)
 	}
 }
 
-func isPost(method string) bool { return strings.EqualFold(strings.TrimSpace(method), "post") }
+// parseMethod は method と formmethod を読む。正しくない値は、HTML の決まりで GET として扱う。
+func parseMethod(s string) formMethod {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "post":
+		return methodPost
+	case "dialog":
+		return methodDialog
+	}
+	return methodGet
+}
 
 // addFields は n の中の欄を集める。form は n を囲むフォーム（なければ -1）、disabled は無効な fieldset の中なら true。
 func (c *formCollector) addFields(n *html.Node, depth, form int, disabled bool) {
@@ -458,7 +500,7 @@ func (c *formCollector) addFields(n *html.Node, depth, form int, disabled bool) 
 		}
 		c.addFields(child, depth+1, form, off)
 		// "<table><form><tr><td><input>" の form は、パーサーでは中身のない要素になる。古いページに多いので、
-		// 同じ表の以降の欄をそのフォームのものとみなす
+		// 同じ表の以降の欄を、</form> までにあった数だけそのフォームのものとみなす
 		if i, ok := c.index[child]; ok && form < 0 && child.FirstChild == nil && isTableContext(n.DataAtom) {
 			form = i
 		}
@@ -466,7 +508,8 @@ func (c *formCollector) addFields(n *html.Node, depth, form int, disabled bool) 
 }
 
 func (c *formCollector) addField(n *html.Node, form int, disabled bool) {
-	if id, ok := attr(n, "form"); ok {
+	id, explicit := attr(n, "form")
+	if explicit {
 		i, found := c.ids[id]
 		if !found {
 			return
@@ -475,6 +518,12 @@ func (c *formCollector) addField(n *html.Node, form int, disabled bool) {
 	}
 	if form < 0 {
 		return
+	}
+	if left, ok := c.looseFields()[form]; ok && !explicit {
+		if left == 0 {
+			return
+		}
+		c.loose[form]--
 	}
 	target := &c.forms[form]
 	if c.count >= maxFormFields {
@@ -497,6 +546,60 @@ func (c *formCollector) addField(n *html.Node, form int, disabled bool) {
 	}
 	target.Fields = append(target.Fields, f)
 	c.refs[n] = ref
+}
+
+// looseFields は、表の直下で中身がなくなったフォームごとに、<form> から </form> までにある欄の数を返す。
+// 木からは </form> の位置が分からないので、元の HTML を読み直して数える。
+// 「<table><form></form><tr><td><input>」の、フォームが閉じた後の欄を送信しないため。
+func (c *formCollector) looseFields() map[int]int {
+	if c.loose != nil {
+		return c.loose
+	}
+	c.loose = map[int]int{}
+	counts, ok := countFormFields(c.src)
+	for n, i := range c.index {
+		if n.FirstChild == nil && n.Parent != nil && isTableContext(n.Parent.DataAtom) {
+			c.loose[i] = 0
+			if ok && len(counts) == len(c.forms) { // 数が合わなければ対応が分からないので、欄を結び付けない
+				c.loose[i] = counts[i]
+			}
+		}
+	}
+	return c.loose
+}
+
+// countFormFields は HTML に現れるフォームの順に、中にある欄の数を返す。
+func countFormFields(src []byte) ([]int, bool) {
+	var counts []int
+	open, template := false, 0
+	z := html.NewTokenizer(bytes.NewReader(src))
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return counts, errors.Is(z.Err(), io.EOF)
+		}
+		if tt != html.StartTagToken && tt != html.EndTagToken && tt != html.SelfClosingTagToken {
+			continue
+		}
+		name, _ := z.TagName()
+		start := tt != html.EndTagToken
+		switch a := atom.Lookup(name); {
+		case a == atom.Template && start:
+			template++
+		case a == atom.Template:
+			template = max(template-1, 0)
+		case template > 0:
+		case a == atom.Form && start:
+			if !open { // form の中の form は無視される
+				open = true
+				counts = append(counts, 0)
+			}
+		case a == atom.Form:
+			open = false
+		case open && start && (a == atom.Input || a == atom.Textarea || a == atom.Select || a == atom.Button):
+			counts[len(counts)-1]++
+		}
+	}
 }
 
 func (c *formCollector) readField(n *html.Node, form *Form) Field {
@@ -547,7 +650,7 @@ func (c *formCollector) readField(n *html.Node, form *Form) Field {
 			f.hasAction, f.action = true, c.action(action)
 		}
 		if method, ok := attr(n, "formmethod"); ok {
-			f.hasMethod, f.post = true, isPost(method)
+			f.hasMethod, f.method = true, parseMethod(method)
 		}
 	}
 	return f
@@ -572,7 +675,7 @@ func readOptions(sel *html.Node, f *Field) bool {
 				complete = false
 				return
 			}
-			o := Option{Label: strings.Join(strings.Fields(nodeText(c, maxLabelBytes)), " "), Disabled: disabled || off}
+			o := Option{Label: strings.Join(strings.Fields(nodeText(c, -1)), " "), Disabled: disabled || off}
 			var ok bool
 			if o.Value, ok = attr(c, "value"); !ok {
 				o.Value = o.Label
@@ -630,6 +733,11 @@ func nodeText(n *html.Node, limit int) string {
 func (c *formCollector) action(raw string) *url.URL {
 	raw = strings.TrimSpace(raw)
 	if len(raw) > maxURLBytes || c.page == nil {
+		return nil
+	}
+	// "x" だけの action が大量に並ぶと、長い base の写しがその数だけ作られるので、リンクと同じ上限を設ける
+	c.resolveBytes += c.baseLen + len(raw)
+	if c.resolveBytes > maxResolveBytes {
 		return nil
 	}
 	u := &url.URL{}

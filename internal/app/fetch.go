@@ -94,6 +94,8 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 type postForm struct {
 	body   string
 	origin string // 送信元のページのオリジン（"https://example.com"）
+	// insecure は、パスワードを暗号化せずに送るため、送信前に確認が必要なら true。
+	insecure bool
 }
 
 // FetchPost はフォームの内容を rawurl へ POST して、返ってきたページを取得する。origin は送信元のページのオリジン。

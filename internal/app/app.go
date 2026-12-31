@@ -243,10 +243,17 @@ func (a *App) confirmText(w int) string {
 			dest = " " + u.Host + " "
 		}
 	}
-	for _, text := range []string{
+	texts := []string{
 		"認証情報を含む可能性があります。" + dest + "へ送信しますか？ (y/N)",
 		"認証情報の可能性あり。送信しますか？ (y/N)",
-	} {
+	}
+	if a.pendingPost != nil && a.pendingPost.insecure {
+		texts = []string{
+			"パスワードが暗号化されずに送られます。" + dest + "へ送信しますか？ (y/N)",
+			"パスワードを暗号化せずに送信しますか？ (y/N)",
+		}
+	}
+	for _, text := range texts {
 		if core.DisplayWidth(text) <= w {
 			return text
 		}

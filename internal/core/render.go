@@ -237,7 +237,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	}
 	page := base
 	base = documentBase(doc, page)
-	forms, fieldRefs := collectForms(doc, page, base)
+	forms, fieldRefs := collectForms(src, doc, page, base)
 	baseLen := 0
 	if base != nil {
 		baseLen = len(base.String())

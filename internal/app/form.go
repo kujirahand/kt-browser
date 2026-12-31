@@ -159,11 +159,11 @@ func (a *App) submit(ref core.FieldRef) {
 		a.visit(target)
 		return
 	}
-	post := &postForm{body: req.Body}
+	post := &postForm{body: req.Body, insecure: req.Insecure}
 	if page != nil {
 		post.origin = (&url.URL{Scheme: page.Scheme, Host: page.Host}).String()
 	}
-	if req.Confirm {
+	if req.Confirm || req.Insecure {
 		a.confirm(target, post)
 		return
 	}
