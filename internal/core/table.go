@@ -20,7 +20,20 @@ const (
 	maxNameCells     = 200     // 「列名: 値」の列名の文字数の上限。行ごとに繰り返すので、長いものは途中まで出す
 )
 
-const columnSeparator = " | "
+// tableLines は、列の区切り、列名の下の線、線の交わる所の文字列を返す。
+// 罫線は、環境によって幅が2桁になる（East Asian Ambiguous）。2桁の "─" では奇数桁の線を引けず、
+// 列がずれるので、そのときは ASCII の文字を使う。
+func tableLines() (separator, rule, cross string) {
+	if RuneWidth('│') == 1 && RuneWidth('─') == 1 && RuneWidth('┼') == 1 {
+		return " │ ", "─", "─┼─"
+	}
+	return " | ", "-", "-+-"
+}
+
+func columnSeparator() string {
+	separator, _, _ := tableLines()
+	return separator
+}
 
 // tableCell は表の1つのセル。
 type tableCell struct {
@@ -382,7 +395,7 @@ func (t *tableData) widths() []int {
 }
 
 func spanWidth(widths []int, column, count int) int {
-	total := len(columnSeparator) * max(count-1, 0)
+	total := DisplayWidth(columnSeparator()) * max(count-1, 0)
 	for _, w := range widths[column : column+count] {
 		total += w
 	}
@@ -421,7 +434,7 @@ func (rd *renderer) emitAligned(t *tableData, widths []int) {
 		fill := func(until int) { // 足りないセルを空白で埋める
 			for ; column < until; column++ {
 				if column > 0 {
-					line = append(line, decoration(columnSeparator)...)
+					line = append(line, decoration(columnSeparator())...)
 				}
 				line = pad(line, widths[column])
 			}
@@ -433,7 +446,7 @@ func (rd *renderer) emitAligned(t *tableData, widths []int) {
 		for _, c := range row.cells[:last] {
 			fill(c.column)
 			if column > 0 {
-				line = append(line, decoration(columnSeparator)...)
+				line = append(line, decoration(columnSeparator())...)
 			}
 			size := spanWidth(widths, c.column, c.span)
 			if !c.repeated { // 続きのセルは、同じ値が並んで見えないよう空けておく
@@ -445,11 +458,12 @@ func (rd *renderer) emitAligned(t *tableData, widths []int) {
 		}
 		rd.emitCells(trimRightSpace(line), 0, rd.indent)
 		if i == t.header-1 {
+			_, rule, cross := tableLines()
 			rules := make([]string, len(widths))
 			for i, w := range widths {
-				rules[i] = strings.Repeat("-", w)
+				rules[i] = strings.Repeat(rule, w)
 			}
-			rd.emitCells(decoration(strings.Join(rules, "-+-")), 0, rd.indent)
+			rd.emitCells(decoration(strings.Join(rules, cross)), 0, rd.indent)
 		}
 	}
 }
@@ -557,7 +571,7 @@ func (rd *renderer) emitJoinedRow(row tableRow) {
 			continue
 		}
 		if i > 0 {
-			line = append(trimRightSpace(line), decoration(columnSeparator)...)
+			line = append(trimRightSpace(line), decoration(columnSeparator())...)
 		}
 		line = append(line, c.runs...)
 	}
