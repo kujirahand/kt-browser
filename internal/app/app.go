@@ -1852,6 +1852,7 @@ func (a *App) drawBottomBar(y, w int) {
 	}{
 		{i18n.T("[←] 戻る"), "[←]", a.history.CanBack(), a.back},
 		{i18n.T("[i] URL入力"), "[i]", true, a.enterURLMode},
+		{i18n.T("[a] カーソル"), "[a]", true, a.toggleCursorMode},
 		{i18n.T("[:] コマンド"), "[:]", true, a.enterCommandMode},
 		{i18n.T("[q] 終了"), "[q]", true, a.requestQuit},
 	}

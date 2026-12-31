@@ -14,6 +14,11 @@ var messages = map[string][3]string{
 		"[i] 输入网址",
 		"[i] URL 입력",
 	},
+	"[a] カーソル": {
+		"[a] Cursor",
+		"[a] 光标",
+		"[a] 커서",
+	},
 	"[:] コマンド": {
 		"[:] Command",
 		"[:] 命令",

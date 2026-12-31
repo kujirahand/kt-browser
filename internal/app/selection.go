@@ -70,6 +70,20 @@ func (a *App) enterDefaultCursorMode() {
 	}
 }
 
+// toggleCursorMode はカーソルモードとページモードを切り替える。選択中は変更しない。
+func (a *App) toggleCursorMode() {
+	if a.mode != modeView {
+		a.leaveInput()
+	}
+	if s := a.selecting(); s != nil {
+		if !s.active {
+			a.cancelSelection()
+		}
+		return
+	}
+	a.startCursor()
+}
+
 // startCursor はカーソルモードを始める。選択を始める位置まで、先にカーソルを動かせる。
 func (a *App) startCursor() {
 	a.startSelection(false)

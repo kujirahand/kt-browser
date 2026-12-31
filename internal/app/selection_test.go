@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/core"
 )
 
 // newSelectApp は、コピーした文字を copied に記録するアプリを作る。
@@ -459,6 +461,18 @@ func TestCursorModeToggle(t *testing.T) {
 	pressRune(a, 'a')
 	if a.selecting() == nil || !a.sel.active {
 		t.Errorf("選択中の a で状態が変わった: sel = %+v", a.sel)
+	}
+
+	// 下部バーの [a] ボタンクリックでも切り替えられる
+	a, _, _ = newSelectApp(t, "<p>abcde")
+	a.draw()
+	a.click(core.DisplayWidth("[←] [i] ")+1, 11)
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("[a] クリックでカーソルモードに入れない: sel = %+v", a.sel)
+	}
+	a.click(core.DisplayWidth("[←] [i] ")+1, 11)
+	if a.selecting() != nil {
+		t.Errorf("[a] クリックでページモードに戻らない: sel = %+v", a.sel)
 	}
 }
 

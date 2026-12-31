@@ -115,7 +115,7 @@ terminal is available it prints an error and exits with status 1.
 ```text
 Title | https://example.com/               <- top bar
 ...page text, links shown as 01link...     <- body
-[←] Back  [i] Enter URL  [:] Command  [q] Quit [Main only] status      35%
+[←] Back  [i] Enter URL  [a] Cursor  [:] Command  [q] Quit [Main only] status 35%
 ```
 
 Headings (`<h1>` to `<h6>`) are shown in bold on a colored band across the screen: magenta for `<h1>`, teal for `<h2>`
