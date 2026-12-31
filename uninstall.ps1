@@ -5,10 +5,23 @@
 # KTB_INSTALL_DIR を指定してインストールした場合は、同じ値を指定する。
 & {
     $ErrorActionPreference = 'Stop'
+
+    # 本体（internal/i18n/detect.go）と同じ順に、環境変数と Windows の表示言語を調べ、日本語なら日本語、
+    # ほかの言語なら英語を選ぶ。本体が中国語や韓国語で表示するときも英語にする
+    $languages = @("$env:LANGUAGE" -split ':') + $env:LC_ALL + $env:LC_MESSAGES + $env:LANG
+    if (-not $env:LC_ALL) { $languages += $env:LC_CTYPE } # LC_ALL=C などがあれば、LC_CTYPE は効かない
+    $desktop = Get-ItemProperty 'HKCU:\Control Panel\Desktop' -ErrorAction SilentlyContinue
+    if ($desktop) { $languages += $desktop.PreferredUILanguages } # 優先順の一覧。設定していなければない
+    $languages += (Get-UICulture).Name
+    $locale = '^\s*(en|ja|zh|ko)([_-][A-Za-z0-9]+)*(\.[A-Za-z0-9_-]+)?(@[A-Za-z0-9_-]+)?\s*$'
+    $japanese = "$($languages -match $locale | Select-Object -First 1)".Trim() -like 'ja*'
+    function Get-Text($ja, $en) { if ($japanese) { $ja } else { $en } }
+
     $dir = if ($env:KTB_INSTALL_DIR) { $env:KTB_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\kt-browser' }
     # C:tools や \tools は現在の場所によって指す先が変わるので受け付けない
     if ($dir -notmatch '^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])' -or $dir.Contains(';')) {
-        throw 'KTB_INSTALL_DIR は C:\tools のような、; を含まない絶対パスで指定してください'
+        throw (Get-Text 'KTB_INSTALL_DIR は C:\tools のような、; を含まない絶対パスで指定してください' `
+            'KTB_INSTALL_DIR must be an absolute path without a semicolon, such as C:\tools')
     }
     $dir = [IO.Path]::GetFullPath($dir).TrimEnd('\')
     if ($dir.EndsWith(':')) { $dir += '\' }
@@ -18,11 +31,12 @@
         try {
             Remove-Item -LiteralPath $exe -Force
         } catch {
-            throw "$exe を削除できません。kt-browser を終了してからやり直してください"
+            throw (Get-Text "$exe を削除できません。kt-browser を終了してからやり直してください" `
+                "Cannot remove $exe. Quit kt-browser and try again")
         }
-        Write-Host "$exe を削除しました。"
+        Write-Host (Get-Text "$exe を削除しました。" "Removed $exe.")
     } else {
-        Write-Host "$exe はありません。"
+        Write-Host (Get-Text "$exe はありません。" "$exe does not exist.")
     }
 
     # ほかのファイルがある場所は利用者が使っているので、フォルダーは残す
@@ -47,7 +61,7 @@
         $value = ($entries | Where-Object { $_ -ne $dir }) -join ';'
         Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type ($envKey.GetValueKind('Path'))
         [Environment]::SetEnvironmentVariable('KTB_PATH_NOTIFY', $null, 'User')
-        Write-Host 'PATH の設定を削除しました。'
+        Write-Host (Get-Text 'PATH の設定を削除しました。' 'Removed the PATH setting.')
     }
     $env:Path = ($env:Path -split ';' | Where-Object { $_ -ne $dir }) -join ';'
 }

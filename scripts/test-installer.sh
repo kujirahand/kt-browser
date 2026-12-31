@@ -8,6 +8,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export KTB_DOWNLOAD_BASE="$root/dist"
 unset KTB_INSTALL_DIR KTB_VERSION KTB_NO_MODIFY_PATH ZDOTDIR XDG_CONFIG_HOME
+unset LANGUAGE LC_ALL LC_MESSAGES LC_CTYPE
+export LANG=ja_JP.UTF-8
 
 fail() {
   echo "失敗: $*" >&2
@@ -94,10 +96,43 @@ if [ "$(id -u)" != 0 ]; then
   mkdir -p "$HOME"
   sh "$root/install.sh"
   chmod 400 "$HOME/.profile"
-  sh "$root/install.sh" | grep -q '書き込めません' || fail "書き込めないことを知らせない"
-  sh "$root/uninstall.sh" | grep -q '設定が残っています' || fail "書き込めないことを知らせない"
+  # grep -q は途中で読むのをやめ、書き込めなくなったスクリプトが後片付けの前に止まることがある
+  sh "$root/install.sh" | grep '書き込めません' >/dev/null || fail "書き込めないことを知らせない"
+  sh "$root/uninstall.sh" | grep '設定が残っています' >/dev/null || fail "書き込めないことを知らせない"
 fi
 [ -z "$(find "$work" -name '.kt-browser.*' -o -name '*-backup.*')" ] || fail "一時ファイルが残っている"
+
+# 言語の判定。どの環境でも、入れてから消すまでの文言が1つの言語にそろうこと
+language() { # 期待する言語 環境変数...
+  want=$1
+  shift
+  export HOME="$work/lang" SHELL=/bin/sh
+  mkdir -p "$HOME"
+  # PATH を絞るのは、利用者が入れている kt-browser への注意を出さないため。パスの日本語は翻訳漏れではないので除く
+  out=$({
+    for name in install uninstall uninstall; do env -u LANG PATH=/usr/bin:/bin "$@" sh "$root/$name.sh"; done
+    for name in install uninstall; do env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/$name.sh" 2>&1 || true; done
+  } | sed "s|$work||g")
+  if [ "$want" = ja ]; then
+    if printf '%s\n' "$out" | LC_ALL=C grep -qv '[^ -~]'; then fail "日本語になっていない（$*）: $out"; fi
+  elif printf '%s\n' "$out" | LC_ALL=C grep -q '[^ -~]'; then
+    fail "英語になっていない（$*）: $out"
+  fi
+}
+language en LANG=
+language en LANG=C.UTF-8
+language en LANG=en_US.UTF-8 LC_CTYPE=ja_JP.UTF-8
+language en LANG=ja_JP.UTF-8 LC_ALL=en_US.UTF-8
+language en LANG=zh_CN.UTF-8
+language en LANG=jam_JM.UTF-8
+language en LC_ALL=C LC_CTYPE=ja_JP.UTF-8
+language ja LANG=ja_JP.UTF-8
+language ja LANG=ja
+language ja LANGUAGE=fr:ja:en LANG=en_US.UTF-8
+language en LANGUAGE=ko:ja:en LANG=ja_JP.UTF-8
+language ja LANGUAGE=' ja_JP.UTF-8' LANG=en_US.UTF-8
+language en LANGUAGE=ja- LANG=en_US.UTF-8
+language ja LC_CTYPE=ja_JP.UTF-8
 
 # 同じ名前のディレクトリがあれば中止する
 export HOME="$work/dir"

@@ -39,6 +39,8 @@ kt-browser https://example.com
 - If `irm` fails to connect in an old Windows PowerShell 5.1, run this first (also when uninstalling):
   `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`
 - The download is installed only if its SHA-256 checksum matches.
+- The installer and uninstaller show their messages in Japanese or English. They choose in the same way as
+  [KTB itself](#display-language), but do not read the configuration file, and use English for any other language.
 - The binaries are not signed by the developer. So that the OS does not block the downloaded file, the installer
   removes the macOS quarantine attribute or the Windows "downloaded from the internet" mark, from the `kt-browser`
   file only. It does not change system-wide security settings.

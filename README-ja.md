@@ -37,6 +37,8 @@ kt-browser https://example.com
 - 古い Windows PowerShell 5.1 で `irm` が接続エラーになるときは、先に次を実行してください（アンインストールも同じ）。
   `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`
 - 取得したファイルは、SHA-256 のチェックサムが一致したときだけ入れます。
+- インストーラーとアンインストーラーの文言は、日本語か英語です。[KTB 本体](#表示言語)と同じ順に調べますが、設定ファイルは
+  読みません。日本語でも英語でもなければ、英語で表示します。
 - バイナリには開発元の署名がありません。ダウンロードしたファイルの起動を OS が止めないよう、インストーラーは
   `kt-browser` のファイルに限って、macOS の隔離属性と Windows の「インターネットから取得」の印を外します。
   OS 全体のセキュリティ設定は変えません。
