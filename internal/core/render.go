@@ -53,6 +53,11 @@ type Page struct {
 	// Images は表示する画像。RenderWithImages で描画したときだけ入り、Line の昇順に並ぶ。
 	Images []Image
 
+	// Chars は Lines の行ごとの本文の文字数。空白・行頭の記号・リンク番号・画像の説明は数えない。
+	// 画像の ON/OFF で説明の行が増減しても、先頭からの合計を比べれば同じ本文の位置が分かる。
+	// 簡易表示のときは nil。
+	Chars []int
+
 	// Simplified は、HTML パーサーが失敗したためリンクなしの簡易表示になっていることを示す。
 	Simplified bool
 }
@@ -88,6 +93,7 @@ type cell struct {
 	r     rune
 	link  int
 	label bool
+	image bool // 画像の説明（リンク内で代わりに表示する alt を含む）
 }
 
 type renderer struct {
@@ -99,7 +105,8 @@ type renderer struct {
 	disabled    map[int]bool // リンクとして登録しないアンカー候補の通し番号
 
 	lines        []Line
-	cells        int // lines の表示幅の合計（MaxCells に達したら以降は出力しない）
+	chars        []int // lines の行ごとの本文の文字数（Page.Chars）。末尾の 0 の行は省く
+	cells        int   // lines の表示幅の合計（MaxCells に達したら以降は出力しない）
 	links        []Link
 	urlBytes     int // links に保持している URL の総バイト数
 	resolveBytes int // 相対リンクの解決に使った base と href のバイト数の累計
@@ -111,6 +118,7 @@ type renderer struct {
 	pushed       int
 	linkSeqs     []int // links[i] のアンカー候補の通し番号
 
+	inImage       bool // 画像の説明を追加している
 	showImages    bool // <img> の説明を表示し、images に記録する
 	images        []Image
 	pendingImages []string        // 説明を出したが、まだ下に置く行が決まっていない画像の URL
@@ -223,7 +231,25 @@ func renderPage(r io.Reader, base *url.URL, contentOnly, images bool, width, cel
 		rd.flush()
 		lines = trimLines(rd.lines)
 	}
-	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines)}, nil
+	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines), Chars: rd.lineChars(lines)}, nil
+}
+
+// leadingBlanks は trimLines が除く先頭の空行の数を返す。
+func (rd *renderer) leadingBlanks() int {
+	n := 0
+	for n < len(rd.lines) && rd.lines[n].Text == "" {
+		n++
+	}
+	return n
+}
+
+// lineChars は trimLines で先頭の空行を除いた lines に合わせて、行ごとの本文の文字数を返す。
+func (rd *renderer) lineChars(lines []Line) []int {
+	chars := make([]int, len(lines))
+	if skipped := rd.leadingBlanks(); skipped < len(rd.chars) {
+		copy(chars, rd.chars[skipped:])
+	}
+	return chars
 }
 
 // placedImages は記録した画像の位置を、trimLines で先頭の空行を除いた lines に合わせて返す。
@@ -232,10 +258,7 @@ func (rd *renderer) placedImages(lines []Line) []Image {
 	if len(rd.images) == 0 {
 		return nil
 	}
-	skipped := 0
-	for skipped < len(rd.lines) && rd.lines[skipped].Text == "" {
-		skipped++
-	}
+	skipped := rd.leadingBlanks()
 	var images []Image
 	for _, img := range rd.images {
 		img.Line -= skipped
@@ -525,7 +548,7 @@ func (rd *renderer) walkNode(n *html.Node) {
 			rd.image(n)
 		} else if rd.inAnchor > 0 {
 			if alt, _ := rd.attr(n, "alt"); alt != "" {
-				rd.addText(alt)
+				rd.imageText(alt)
 			}
 		}
 	case atom.Br:
@@ -567,13 +590,19 @@ func (rd *renderer) image(n *html.Node) {
 		return
 	}
 	if alt == "" {
-		rd.addText("[画像]")
+		rd.imageText("[画像]")
 	} else {
-		rd.addText("[画像: " + alt + "]")
+		rd.imageText("[画像: " + alt + "]")
 	}
 	if target, ok := rd.imageURL(n); ok {
 		rd.pendingImages = append(rd.pendingImages, target)
 	}
+}
+
+func (rd *renderer) imageText(s string) {
+	rd.inImage = true
+	rd.addText(s)
+	rd.inImage = false
 }
 
 // imageURL は画像の取得先を返す。遅延読み込みのページでは src が仮の画像（data:）で、
@@ -880,7 +909,7 @@ func (rd *renderer) addText(s string) {
 }
 
 func (rd *renderer) addCell(r rune) {
-	if !rd.push(cell{r: r, link: rd.linkCur}) {
+	if !rd.push(cell{r: r, link: rd.linkCur, image: rd.inImage}) {
 		return
 	}
 	if rd.linkCur != 0 {
@@ -928,7 +957,7 @@ func (rd *renderer) flush() bool {
 	if len(cells) == 0 {
 		return false
 	}
-	lines, used, ok := wrapCellsTracked(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines), MaxCells-rd.cells, func(c cell, row, end int) { rd.recordLabel(c, len(rd.lines)+row, end) })
+	lines, used, ok := wrapCellsTracked(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines), MaxCells-rd.cells, func(c cell, row, end int) { rd.recordCell(c, len(rd.lines)+row, end) })
 	rd.lines = append(rd.lines, lines...)
 	rd.cells += used
 	if !ok {
@@ -966,7 +995,7 @@ func (rd *renderer) flushPre() {
 			cells = truncateCells(cells, MaxCells-rd.cells)
 			w = cellsWidth(cells)
 		}
-		rd.lines = append(rd.lines, toLineTracked("", cells, func(c cell, end int) { rd.recordLabel(c, len(rd.lines), end) }))
+		rd.lines = append(rd.lines, toLineTracked("", cells, func(c cell, end int) { rd.recordCell(c, len(rd.lines), end) }))
 		rd.cells += w
 		if full {
 			rd.cells = MaxCells
@@ -1208,7 +1237,13 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 
 // toLine は行頭文字列と文字列から Line を作り、リンク範囲を表示桁で記録する。
 // リンク末尾の空白は範囲に含めない。
-func (rd *renderer) recordLabel(c cell, row, end int) {
+func (rd *renderer) recordCell(c cell, row, end int) {
+	if c.r != ' ' && !c.label && !c.image {
+		for len(rd.chars) <= row {
+			rd.chars = append(rd.chars, 0)
+		}
+		rd.chars[row]++
+	}
 	if c.label {
 		i := c.link - 1
 		start := end - RuneWidth(c.r)

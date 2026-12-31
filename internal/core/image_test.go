@@ -90,3 +90,24 @@ func TestRenderWithoutImagesIsUnchanged(t *testing.T) {
 		t.Errorf("lines = %q, images = %v", got, page.Images)
 	}
 }
+
+// 画像の有無で行が増減しても、本文の文字数は行ごとに対応する。
+func TestLineCharsIgnoreImages(t *testing.T) {
+	src := `<br><p><img src="/1.png" alt="xyz"></p><h2>He ad</h2><ul><li><img src="/2.png"></li><li>it</li></ul><a href="/l"><img src="/3.png" alt="alt"></a><pre>a	b</pre>`
+	nonzero := func(chars []int) (out []int) {
+		for _, n := range chars {
+			if n > 0 {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	on := renderImages(t, src, 80)
+	off := renderString(t, src, mustParseURL(t, "https://e.x/dir/"), false, 80)
+	want := []int{4, 2, 2} // "Head"、"it"、"ab"
+	for name, page := range map[string]*Page{"ON": on, "OFF": off} {
+		if len(page.Chars) != len(page.Lines) || !reflect.DeepEqual(nonzero(page.Chars), want) {
+			t.Errorf("%s: Chars = %v, want 0 以外が %v（lines = %q）", name, page.Chars, want, lineTexts(page))
+		}
+	}
+}

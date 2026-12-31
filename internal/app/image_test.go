@@ -522,6 +522,68 @@ func TestToggleImages(t *testing.T) {
 	}
 }
 
+// 画像の ON/OFF で画像と説明の行が増減しても、先頭に見えている本文の行を保つ。
+func TestToggleImagesKeepsPosition(t *testing.T) {
+	var b strings.Builder
+	for i := range 60 {
+		if i%7 == 3 { // 単独の画像、文中の画像、画像だけのリンク
+			fmt.Fprintf(&b, `<p><img src="/%d.png" alt="n"></p><p>mid <img src="/1.png"> dle</p><a href="/x"><img src="/1.png" alt="link"></a>`, i)
+		}
+		fmt.Fprintf(&b, "<div>line%02d</div>", i)
+	}
+	b.WriteString("<p>para</p><p>graph</p>")
+	site := newImageSite(t, b.String())
+	close(site.release)
+	for _, protocol := range []imageProtocol{protocolKitty, protocolSixel} {
+		a, s, _ := newImageApp(t, protocol, 80, 10)
+		a.open(site.URL + "/")
+		n := len(a.requested)
+		waitImages(t, a, n)
+		tested := 0
+		for row := 1; row < a.rowCount()-60; row += 5 {
+			a.scroll = row
+			a.draw()
+			before := rowText(s, 1, 80)
+			if !strings.HasPrefix(before, "line") {
+				continue
+			}
+			tested++
+			a.toggleImages()
+			a.draw()
+			if off := rowText(s, 1, 80); off != before {
+				t.Fatalf("OFF: 先頭の行が %q から %q に変わった", before, off)
+			}
+			a.toggleImages()
+			a.draw()
+			if on := rowText(s, 1, 80); on != before {
+				t.Fatalf("ON（取得前）: 先頭の行が %q から %q に変わった", before, on)
+			}
+			waitImages(t, a, n)
+			if on := rowText(s, 1, 80); on != before {
+				t.Fatalf("ON（取得後）: 先頭の行が %q から %q に変わった", before, on)
+			}
+		}
+		if tested < 5 {
+			t.Fatalf("確かめた位置が %d か所しかない", tested)
+		}
+	}
+}
+
+// 画像の行が先頭に見えているときに OFF にしたら、その画像の次の本文を先頭にする。
+func TestToggleImagesOffOnImageRow(t *testing.T) {
+	site := newImageSite(t, `<p>before</p><p><img src="/1.png"></p>`+strings.Repeat("<div>after</div>", 30))
+	close(site.release)
+	a, s, _ := newImageApp(t, protocolKitty, 80, 10)
+	a.open(site.URL + "/")
+	waitImages(t, a, 1)
+	a.scroll = 5
+	a.toggleImages()
+	a.draw()
+	if got := rowText(s, 1, 80); a.scroll != 2 || !strings.HasPrefix(got, "after") {
+		t.Errorf("scroll = %d、先頭の行 = %q", a.scroll, got)
+	}
+}
+
 func TestToggleImagesUnsupported(t *testing.T) {
 	a, _ := newTestApp(t, 80, 10)
 	a.handleKey(tcell.NewEventKey(tcell.KeyCtrlG, 0, tcell.ModCtrl))

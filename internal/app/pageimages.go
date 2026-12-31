@@ -58,6 +58,7 @@ func (a *App) toggleImages() {
 		a.setError("この端末は画像の表示に対応していません")
 		return
 	}
+	keep := a.keepPosition() // 画像の配置を捨てる前に、読んでいる位置を覚える
 	a.noImages = !a.noImages
 	if a.noImages {
 		a.resetImages()
@@ -66,6 +67,37 @@ func (a *App) toggleImages() {
 		a.setStatus("画像をONにしました")
 	}
 	a.rerender()
+	keep()
+}
+
+// keepPosition は画面の先頭にある本文の位置を覚え、描き直した後にそこへ戻す関数を返す。
+// 画像の ON/OFF では画像の行だけでなく説明の行も増減し、本文の行番号がずれるので、文字数で数える。
+func (a *App) keepPosition() func() {
+	// ページの先頭では、先頭にある画像の説明が隠れないよう、先頭のままにする。
+	// プレーンテキストと簡易表示は画像を含まず、描き直しても変わらない
+	if a.scroll == 0 || a.page == nil || a.page.Chars == nil {
+		return func() {}
+	}
+	top, _, _ := a.rowAt(a.scroll)
+	lines := a.page.Lines
+	top = min(top, len(lines))
+	pos := 0
+	for _, n := range a.page.Chars[:top] {
+		pos += n
+	}
+	blank := top < len(lines) && lines[top].Text == ""
+	return func() {
+		line, n := 0, 0
+		for line < len(a.page.Chars) && n+a.page.Chars[line] <= pos {
+			n += a.page.Chars[line]
+			line++
+		}
+		if blank && line > 0 && a.page.Lines[line-1].Text == "" {
+			line--
+		}
+		a.scroll = a.rowOfLine(line)
+		a.clampScroll()
+	}
 }
 
 func (a *App) render(res *Result, width int) (*core.Page, error) {
