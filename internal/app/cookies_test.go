@@ -211,6 +211,39 @@ func TestCookieSaveRetry(t *testing.T) {
 	}
 }
 
+// 保存待ちの Secure の Cookie を、http の応答が置き換えない。
+func TestCookiePendingSecure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "sid=login; Secure; Path=/")
+	receive(t, j, "http://a.test/", "sid=plain; Path=/")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	j.flush()
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "sid=login" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// 書き直すと上限を超えて次に読めなくなるなら、元のファイルを残す。
+func TestCookieFileSizeLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	body := cookieFileHeader + "\na.test\tFALSE\t/\tFALSE\tbad\tx\t"
+	body += strings.Repeat("x", maxCookieFileBytes-len(body)-1) + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "n=1")
+	if info, err := os.Stat(path); err != nil || info.Size() != maxCookieFileBytes || j.takeError() == nil {
+		t.Errorf("info = %v, err = %v", info, err)
+	}
+}
+
 func TestCookieFileSymlink(t *testing.T) {
 	dir := t.TempDir()
 	link, target := filepath.Join(dir, "cookies.txt"), filepath.Join(dir, "sub", "new.txt")
@@ -377,6 +410,8 @@ func TestSameSite(t *testing.T) {
 		{"https://x.co.uk/", "https://y.co.uk/", false},
 		{"https://x.github.io/", "https://y.github.io/", false},
 		{"http://a.test/", "https://a.test/", false},
+		{"https://www.example.com./", "https://media.example.com./", true},
+		{"https://www.example.com/", "https://media.example.com./", false},
 		{"http://10.0.0.1/", "http://10.0.0.2/", false},
 		{"http://localhost/", "http://localhost/", true},
 	} {

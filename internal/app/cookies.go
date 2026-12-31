@@ -250,6 +250,11 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 			continue
 		}
 		// メモリの内容は古いことがあるので、反映できるかどうかは、保存するときに最新のファイルに対して調べる
+		if up.insecure && slices.ContainsFunc(j.pending, func(p cookieUpdate) bool {
+			return p.key == up.key && p.data.secure && !p.data.expired(now)
+		}) {
+			continue // 保存待ちの https 用の Cookie を、http の応答で押し出させない
+		}
 		j.pending = slices.DeleteFunc(j.pending, func(p cookieUpdate) bool { return p.key == up.key })
 		if len(j.pending) >= maxCookies {
 			j.pending = j.pending[1:]
@@ -384,9 +389,12 @@ func sameSite(a, b *url.URL) bool {
 	if ha == "" || hb == "" || isIPHost(ha) || isIPHost(hb) {
 		return false
 	}
-	sa, errA := publicsuffix.EffectiveTLDPlusOne(ha)
-	sb, errB := publicsuffix.EffectiveTLDPlusOne(hb)
-	return errA == nil && errB == nil && sa == sb
+	// publicsuffix は "a.test." のような末尾の "." を受け付けない。片方だけにあるなら別のホストとして扱う
+	da, dotA := strings.CutSuffix(ha, ".")
+	db, dotB := strings.CutSuffix(hb, ".")
+	sa, errA := publicsuffix.EffectiveTLDPlusOne(da)
+	sb, errB := publicsuffix.EffectiveTLDPlusOne(db)
+	return dotA == dotB && errA == nil && errB == nil && sa == sb
 }
 
 // ---- 保存 ----
@@ -569,6 +577,9 @@ func replaceCookieFile(path string, set *cookieSet) error {
 	}
 	defer os.Remove(tmp.Name())
 	err = writeCookies(tmp, set)
+	if info, statErr := tmp.Stat(); err == nil && (statErr != nil || info.Size() > maxCookieFileBytes) {
+		err = errNotCookieFile // 使えない行が多すぎる。このまま書くと、次に読めなくなる
+	}
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
