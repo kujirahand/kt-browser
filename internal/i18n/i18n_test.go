@@ -151,6 +151,9 @@ func TestDetect(t *testing.T) {
 		{"Cは飛ばす", "", map[string]string{"LC_ALL": "C.UTF-8", "LANG": "ja_JP@x"}, "ja"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.want == "en" && len(systemLanguages()) > 0 {
+				t.Skip("Windows では、最後に OS の表示言語を使う")
+			}
 			if err := os.WriteFile(path, []byte(tt.config), 0o600); err != nil {
 				t.Fatal(err)
 			}
