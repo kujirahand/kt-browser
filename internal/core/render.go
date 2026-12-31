@@ -666,6 +666,9 @@ func (rd *renderer) resolve(href string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	if !u.IsAbs() && containsDecodedCredentials(href) {
+		return "", false
+	}
 	if rd.base != nil {
 		if !u.IsAbs() { // 絶対URLの解決は base を使わないので数えない
 			cost := rd.baseLen + len(href)

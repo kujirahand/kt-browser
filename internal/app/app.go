@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -501,16 +502,16 @@ func (a *App) inputFits(m mode) bool {
 	w, h := a.screen.Size()
 	switch m {
 	case modeURL:
-		return h > 2 && w >= 7
+		return h > 2 && w >= 8
 	case modeCommand:
-		return h > 3 && w >= 3
+		return h > 3 && w >= 4
 	}
 	return true
 }
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if (m == modeURL && w < 7) || (m == modeCommand && w < 3) {
+	if (m == modeURL && w < 8) || (m == modeCommand && w < 4) {
 		return "幅"
 	}
 	return "高さ"
@@ -552,7 +553,7 @@ func (a *App) submitInput() {
 	case modeURL:
 		target, err := core.NormalizeInput(text, a.currentURL())
 		if err != nil {
-			if strings.ContainsAny(text, "@＠") { // 全角アット（＠）を含む入力も認証情報とみなす
+			if strings.ContainsAny(text, "@＠") || core.ContainsDecodedCredentials(text) {
 				a.input, a.cursor = nil, 0
 				a.setError(err.Error() + "。入力し直してください")
 			} else {
@@ -1184,22 +1185,31 @@ func redactAuthorities(s string) string {
 	colon := -1
 	diff := make([]int, len(s)+1)
 	hidden := false
-	for i, r := range s {
+	for i := 0; i < len(s); {
+		start := i
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if s[i] == '%' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				r, size = rune(v), 3
+			}
+		}
+		i += size
 		switch {
 		case unicode.IsSpace(r):
 			colon = -1
 		case r == ':' || r == '\uFF1A':
-			if r == ':' && strings.HasPrefix(s[i:], "://") {
-				colon = -1
-				continue
-			}
 			if colon < 0 {
-				colon = i + utf8.RuneLen(r)
+				// スキームのコロンだけを飛ばし、既存の伏字の起点は維持する。
+				tail := strings.ToLower(s[i:min(len(s), i+6)])
+				if strings.HasPrefix(tail, "//") || strings.HasPrefix(tail, "%2f%2f") || strings.HasPrefix(tail, "/%2f") || strings.HasPrefix(tail, "%2f/") {
+					continue
+				}
+				colon = i
 			}
 		case r == '@' || r == '\uFF20':
-			if colon >= 0 && colon < i {
+			if colon >= 0 && colon < start {
 				diff[colon]++
-				diff[i]--
+				diff[start]--
 				hidden = true
 			}
 		}

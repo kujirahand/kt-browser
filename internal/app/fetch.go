@@ -156,6 +156,14 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	}
 	checkRedirect := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.Response != nil {
+			ref, err := url.Parse(req.Response.Header.Get("Location"))
+			if err != nil || ref.User != nil {
+				return errors.New("認証情報を含むリダイレクト先は使用できません")
+			}
+		}
+		req.URL.User = nil
+		req.Header.Del("Authorization")
 		if err := core.ValidateURL(req.URL); err != nil {
 			return err
 		}

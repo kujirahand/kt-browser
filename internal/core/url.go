@@ -33,8 +33,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	}
 	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
 	search := func() (string, error) {
-		decoded, err := url.PathUnescape(s)
-		if looksLikeCredentials(s) || err == nil && decoded != s && looksLikeCredentials(decoded) {
+		if containsDecodedCredentials(s) {
 			return invalid()
 		}
 		return SearchURL(s), nil
@@ -56,7 +55,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	if isRelativeRef(s) {
 		if base != nil {
 			// クエリとフラグメントも含めて入力全体を判定する。
-			if credentialsIn(s, false) {
+			if containsDecodedCredentials(s) {
 				return invalid()
 			}
 			if ref, err := url.Parse(s); err == nil {
@@ -150,6 +149,33 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 		return parseURL("https://" + s)
 	}
 	return search()
+}
+
+// ContainsDecodedCredentials reports whether input contains credentials, including percent-encoded delimiters.
+func ContainsDecodedCredentials(s string) bool { return containsDecodedCredentials(s) }
+
+// containsDecodedCredentials checks both the original and partially percent-decoded input.
+func containsDecodedCredentials(s string) bool {
+	if looksLikeCredentials(s) {
+		return true
+	}
+	var decoded strings.Builder
+	decoded.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && isHexDigit(s[i+1]) && isHexDigit(s[i+2]) {
+			if value, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				decoded.WriteByte(byte(value))
+				i += 2
+				continue
+			}
+		}
+		decoded.WriteByte(s[i])
+	}
+	return decoded.String() != s && looksLikeCredentials(decoded.String())
+}
+
+func isHexDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
 // IsNavigableScheme はブラウザで辿れるスキーム（http/https）なら true を返す。
@@ -256,7 +282,7 @@ func looksLikeCredentials(s string) bool {
 // （"/go?next=https://user:secret@b.example/" の "user:"）は候補のまま残す。相対参照の判定に使う。
 func credentialsIn(s string, queryColonsExempt bool) bool {
 	s = fullwidthCredentialMarks.Replace(spaceAfterFullwidthLabels(s))
-	exempt, portColon, atPort, weak := exemptColons(s)
+	exempt, portColon, atPort, weak, firstPath := exemptColons(s)
 	if queryColonsExempt {
 		if q := strings.IndexAny(s, "?#"); q >= 0 {
 			// delim は直前の "/?#&=" の位置。それが "//" の2文字目なら、コロンは "//" に続く権限部にある
@@ -433,7 +459,7 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		case at >= n:
 			return false
 		case weak[i]:
-			return at < nextSpace[i] || firstURLPathSegmentColon(s, i)
+			return at < nextSpace[i] || firstPath[i]
 		case !portColon[i]:
 			return false
 		case atWordStart(at):
@@ -603,12 +629,13 @@ func isKnownLabel(label string) bool {
 // 同じ語の後ろに別の "@" があれば（"alice@corp.com:8080/secret@b.example"）対象外とする。
 // 後ろの空白・"@" の位置、前の "." の位置は表で、語の先頭の括弧・IPv6 リテラルは語ごとに一度だけ調べ、
 // コロンごとに語や残りを走査し直さない（コロンが多くても線形時間で済む）。
-func exemptColons(s string) (exempt, port, atPort, weak []bool) {
+func exemptColons(s string) (exempt, port, atPort, weak, firstPath []bool) {
 	n := len(s)
 	exempt = make([]bool, n)
 	port = make([]bool, n)
 	atPort = make([]bool, n)
 	weak = make([]bool, n)
+	firstPath = make([]bool, n)
 	nextSpace := make([]int, n)
 	nextAt := make([]int, n)
 	nearestSpace, nearestAt := n, n
@@ -680,8 +707,8 @@ func exemptColons(s string) (exempt, port, atPort, weak []bool) {
 		}
 		i += size
 	}
-	exemptURLPathColons(s, exempt, weak)
-	return exempt, port, atPort, weak
+	exemptURLPathColons(s, exempt, weak, firstPath)
+	return exempt, port, atPort, weak, firstPath
 }
 
 // ipv6LiteralEnd は s[i:] が "[::1]" のような角括弧で囲まれた IPv6 リテラル（ゾーン付きを含む）で始まるなら
@@ -775,7 +802,7 @@ func schemeColonAt(s string, i int) bool {
 // 権限部のコロン（"https://user:secret@example.com" の "user:"）は候補のまま残す。
 // 語の中に2つ目の "://" があれば、そこから先を新しい権限部として同様に扱う
 // （"https://a.example/go?next=https://user:secret@b.example/" の "user:" は候補）。
-func exemptURLPathColons(s string, exempt, weak []bool) {
+func exemptURLPathColons(s string, exempt, weak, firstPath []bool) {
 	for start := 0; start < len(s); {
 		end := len(s)
 		if n := strings.IndexFunc(s[start:], unicode.IsSpace); n >= 0 {
@@ -796,9 +823,18 @@ func exemptURLPathColons(s string, exempt, weak []bool) {
 			if n := strings.Index(s[path:end], "://"); n >= 0 {
 				next = path + n
 			}
+			firstSegment := s[authority+slash] == '/'
+			label := firstSegment && path < next && s[path] >= 'A' && s[path] <= 'Z'
 			for j := path; j < next; j++ {
+				if strings.ContainsRune("/?#", rune(s[j])) {
+					firstSegment = false
+				}
 				if s[j] == ':' {
 					exempt[j], weak[j] = true, true
+					firstPath[j] = firstSegment && !label
+				}
+				if !(s[j] >= 'A' && s[j] <= 'Z' || s[j] >= 'a' && s[j] <= 'z') {
+					label = false
 				}
 			}
 			pos = next
@@ -809,26 +845,6 @@ func exemptURLPathColons(s string, exempt, weak []bool) {
 		_, size := utf8.DecodeRuneInString(s[end:])
 		start = end + size
 	}
-}
-
-// firstURLPathSegmentColon reports whether the colon is in the first path segment of a URL token.
-func firstURLPathSegmentColon(s string, i int) bool {
-	start := i
-	for start > 0 {
-		r, size := utf8.DecodeLastRuneInString(s[:start])
-		if unicode.IsSpace(r) {
-			break
-		}
-		start -= size
-	}
-	token := s[start:i]
-	sep := strings.LastIndex(token, "://")
-	if sep < 0 {
-		return false
-	}
-	rest := token[sep+3:]
-	slash := strings.IndexAny(rest, "/?#")
-	return slash >= 0 && rest[slash] == '/' && !strings.ContainsAny(rest[slash+1:], "/?#")
 }
 
 func singleLabelHost(s string) bool {
