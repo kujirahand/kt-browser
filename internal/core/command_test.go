@@ -16,6 +16,8 @@ func TestParseCommand(t *testing.T) {
 		{":forward", Command{Kind: CmdForward}, false},
 		{":reload", Command{Kind: CmdReload}, false},
 		{":toggle", Command{Kind: CmdToggle}, false},
+		{":help", Command{Kind: CmdHelp}, false},
+		{":help x", Command{}, true},
 		{":open https://example.com/", Command{Kind: CmdOpen, URL: "https://example.com/"}, false},
 		{":o example.com", Command{Kind: CmdOpen, URL: "example.com"}, false},
 		{":open   example.com  ", Command{Kind: CmdOpen, URL: "example.com"}, false},

@@ -26,6 +26,8 @@ const (
 	CmdFill
 	// CmdSubmit はフォームを送信する。
 	CmdSubmit
+	// CmdHelp はキーとコマンドの一覧を表示する。
+	CmdHelp
 )
 
 // Command は解析済みのコマンド。
@@ -66,6 +68,8 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdReload)
 	case "toggle":
 		return noArgs(CmdToggle)
+	case "help":
+		return noArgs(CmdHelp)
 	case "open", "o":
 		if len(args) != 1 {
 			return Command{}, i18n.Errorf(":%s には URL を1つ指定してください", name)
