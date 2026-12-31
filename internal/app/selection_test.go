@@ -202,7 +202,7 @@ func TestCopyFailure(t *testing.T) {
 	if a.statusErr || !strings.Contains(a.status, "頼みました") || string(s.GetClipboardData()) != "a" {
 		t.Errorf("status = %q, clipboard = %q", a.status, s.GetClipboardData())
 	}
-	a.copyText(strings.Repeat("x", maxTerminalClipboard+1))
+	a.copyText(strings.Repeat("x", maxTerminalClipboard+1), "", "")
 	if !a.statusErr || string(s.GetClipboardData()) != "a" {
 		t.Errorf("status = %q", a.status)
 	}

@@ -3,13 +3,17 @@ package app
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 const (
@@ -92,4 +96,46 @@ func runClipboardCommand(args []string, text string) error {
 		cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8")
 	}
 	return cmd.Run()
+}
+
+// copyURL は表示中のページか、link が1以上ならその番号のリンクの URL をコピーする。
+func (a *App) copyURL(link int) {
+	var target string
+	switch {
+	case link > 0 && (a.page == nil || link > len(a.page.Links)):
+		a.setError(i18n.T("リンク番号 %02d はありません", link))
+		return
+	case link > 0:
+		target = a.page.Links[link-1].URL
+	case a.res != nil:
+		target = a.res.FinalURL
+	default:
+		a.setError(i18n.T("ページがありません"))
+		return
+	}
+	if _, builtin := builtinName(target); builtin {
+		a.setError(i18n.T("KTB に組み込まれたページの URL はコピーできません"))
+		return
+	}
+	if !shareableURL(target) {
+		a.setError(i18n.T("認証情報を含む可能性がある URL はコピーできません"))
+		return
+	}
+	target = escapeInvisible(target)
+	shown := displayURL(target)
+	a.copyText(target, i18n.T("URL をコピーしました: %s", shown), i18n.T("URL のコピーを端末に頼みました: %s", shown))
+}
+
+// escapeInvisible は、文字の並びを入れ替えて見せる U+202E などの見えない文字を、同じ URL を表す %XX の形にする。
+// 貼り付けた先で、別の URL に見えないようにするため。制御文字を含む URL は shareableURL が拒否する。
+func escapeInvisible(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if unicode.Is(unicode.Cf, r) {
+			b.WriteString(url.QueryEscape(string(r)))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

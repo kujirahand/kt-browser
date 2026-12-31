@@ -202,6 +202,8 @@ page](#find-in-page) shows one. Move the cursor to where you want to start and p
 
 - Lines wrapped to the screen width are joined without a line break. Link and field numbers and control characters are left out.
 - Dragging to the edge of the screen scrolls while selecting. Links and fields open when you release the button without dragging.
+- `:copy` copies the URL of the current page, and `:copy 12` the URL of link 12. URLs that may contain credentials cannot be
+  copied.
 - KTB copies with `pbcopy` on macOS, PowerShell on Windows, and `wl-copy`, `xclip` or `xsel` on Linux. If none is available, or over
   SSH, it uses the copy feature of the terminal (OSC 52), which works only in terminals that support it, up to about 74 KB.
 - To use the selection of the terminal itself, hold `Shift` or `Option` while dragging in most terminals.
@@ -269,6 +271,7 @@ return to the page you were reading.
 | `:bookmark`, `:bookmark MEMO` | Add the current page to the [bookmarks](#bookmarks) |
 | `:bookmarks` | Show the list of bookmarks |
 | `:unbookmark`, `:unbookmark N` | Remove the bookmark of the current page (of link N) |
+| `:copy`, `:copy N` | [Copy](#select-and-copy) the URL of the current page (of link N) |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
 

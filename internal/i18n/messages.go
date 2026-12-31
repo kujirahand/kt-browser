@@ -981,6 +981,41 @@ var messages = map[string][3]string{
 		"开始选择字符 / 行（按 y 复制）",
 		"문자 / 줄 선택 시작 (y로 복사)",
 	},
+	":copy にはリンク番号を指定してください（例: :copy 1）": {
+		":copy takes a link number (e.g. :copy 1)",
+		":copy 需要指定链接编号（例如 :copy 1）",
+		":copy에는 링크 번호를 지정하세요 (예: :copy 1)",
+	},
+	"KTB に組み込まれたページの URL はコピーできません": {
+		"The URL of a page built into KTB cannot be copied",
+		"无法复制 KTB 内置页面的网址",
+		"KTB에 내장된 페이지의 URL은 복사할 수 없습니다",
+	},
+	"認証情報を含む可能性がある URL はコピーできません": {
+		"Cannot copy a URL that may contain credentials",
+		"无法复制可能包含凭据的网址",
+		"인증 정보가 포함되었을 수 있는 URL은 복사할 수 없습니다",
+	},
+	"URL をコピーしました: %s": {
+		"Copied the URL: %s",
+		"已复制网址：%s",
+		"URL을 복사했습니다: %s",
+	},
+	"URL のコピーを端末に頼みました: %s": {
+		"Asked the terminal to copy the URL: %s",
+		"已请求终端复制网址：%s",
+		"터미널에 URL 복사를 요청했습니다: %s",
+	},
+	"表示中のページ（リンク 01）の URL をコピー": {
+		"Copy the URL of this page (of link 01)",
+		"复制当前页面（链接 01）的网址",
+		"현재 페이지(링크 01)의 URL 복사",
+	},
+	"ページがありません": {
+		"There is no page",
+		"没有页面",
+		"페이지가 없습니다",
+	},
 	"ページ内検索": {
 		"Find in page",
 		"页内查找",

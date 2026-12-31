@@ -184,25 +184,30 @@ func (a *App) copySelection() {
 		a.setError(i18n.T("コピーする文字がありません"))
 		return
 	}
-	a.copyText(text)
+	n := utf8.RuneCountInString(text)
+	if a.copyText(text, i18n.T("%d 文字をコピーしました", n),
+		i18n.T("%d 文字のコピーを端末に頼みました（対応していない端末ではコピーされません）", n)) {
+		a.sel = nil
+	}
 }
 
-// copyText は text をクリップボードに入れ、結果を表示する。成功したら選択を終える。
-func (a *App) copyText(text string) {
+// copyText は text をクリップボードに入れ、結果を表示する。done はできたとき、asked は端末に頼んだだけで、
+// できたかどうか分からないときの文言。
+func (a *App) copyText(text, done, asked string) bool {
 	sure, err := a.clipboard(text)
 	switch {
 	case err == errClipboardTooLong:
 		a.setError(i18n.T("長すぎるためコピーできません"))
-		return
+		return false
 	case err != nil:
 		a.setError(i18n.T("コピーできません: %v", err))
-		return
+		return false
 	case sure:
-		a.setStatus(i18n.T("%d 文字をコピーしました", utf8.RuneCountInString(text)))
+		a.setStatus(done)
 	default:
-		a.setStatus(i18n.T("%d 文字のコピーを端末に頼みました（対応していない端末ではコピーされません）", utf8.RuneCountInString(text)))
+		a.setStatus(asked)
 	}
-	a.sel = nil
+	return true
 }
 
 // selectionMark は本文の i 行目で選択している範囲を返す。
