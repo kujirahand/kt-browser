@@ -187,19 +187,26 @@ func (a *App) visit(target core.Target) {
 		a.setStatus("")
 		return
 	}
-	a.open(target.URL)
+	a.openApproved(target.URL)
 }
 
-// handleConfirmKey は確認への答えを処理する。既定は「送信しない」なので、y 以外のキーはすべて取り消しとみなす。
+// handleConfirmKey は確認への答えを処理する。既定は「送信しない」なので、y 以外のキー（Alt+y などを含む）は
+// すべて取り消しとみなす。
 func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 	target := a.pending.URL
+	visible := a.inputFits(modeConfirm)
 	a.leaveInput()
-	if ev.Key() == tcell.KeyRune && strings.ContainsRune("yYｙＹ", ev.Rune()) {
+	if !visible {
+		// 画面が縮んだことを知らせるイベントより先にキーが届くと、確認が見えないまま答えることになる。
+		a.setError("画面の" + a.inputMissingDimension(modeConfirm) + "が足りず確認できないため送信しません")
+		return
+	}
+	if ev.Key() == tcell.KeyRune && ev.Modifiers()&^tcell.ModShift == 0 && strings.ContainsRune("yYｙＹ", ev.Rune()) {
 		if a.approved == nil {
 			a.approved = make(map[string]bool)
 		}
 		a.approved[canonicalURL(target)] = true
-		a.open(target)
+		a.openApproved(target)
 		return
 	}
 	a.setStatus("送信を取り消しました")
@@ -229,15 +236,34 @@ func (a *App) confirmText(w int) string {
 // confirmShort は幅の狭い画面での確認の文言。
 const confirmShort = "送信する？ (y/N)"
 
-// open は新しいページへ移動し、成功したら履歴に追加する。
+// open はリンク先などの新しいページへ移動し、成功したら履歴に追加する。リンクはページが用意したものなので、
+// 利用者が送信を認めた URL と同じでも、送信関門の検査を省かない。
 func (a *App) open(target string) {
+	a.navigate(target, a.fetcher.Fetch)
+}
+
+// openApproved は利用者が入力した移動先を開く。送信を認めた URL なら、送信関門の検査を省く。
+func (a *App) openApproved(target string) {
+	a.navigate(target, a.fetchApproved)
+}
+
+// fetchApproved は、target が利用者の認めた URL なら送信関門の検査を省いて取得する。
+// 利用者の入力と、その結果を開き直す操作（再読込・戻る・進む）だけに使う。
+func (a *App) fetchApproved(target string) (*Result, error) {
+	if a.approved[canonicalURL(target)] {
+		return a.fetcher.FetchApproved(target)
+	}
+	return a.fetcher.Fetch(target)
+}
+
+func (a *App) navigate(target string, fetch func(string) (*Result, error)) {
 	a.leaveInput()
 	if frag, ok := a.anchorOnly(target); ok {
 		// TODO: ページ内アンカーへのスクロールに対応する
 		a.setStatus(fmt.Sprintf("ページ内リンク（#%s）への移動は未対応です", redactURLPasswords(frag)))
 		return
 	}
-	if a.load(target) {
+	if a.loadWith(target, fetch) {
 		a.history.Visit(a.res.FinalURL)
 	}
 }
@@ -264,15 +290,16 @@ func (a *App) anchorOnly(target string) (string, bool) {
 	return frag, true
 }
 
-// load は target を取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
+// load は履歴にある target を取得して表示する。
 func (a *App) load(target string) bool {
+	return a.loadWith(target, a.fetchApproved)
+}
+
+// loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
+func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool {
 	a.setStatus("読み込み中: " + displayURL(target))
 	a.draw() // 取得はブロッキングなので、先に状態を描画しておく
 
-	fetch := a.fetcher.Fetch
-	if a.approved[canonicalURL(target)] {
-		fetch = a.fetcher.FetchApproved
-	}
 	res, err := fetch(target)
 	if err != nil {
 		a.setError("読み込み失敗: " + redactURLPasswords(err.Error()))
@@ -1260,29 +1287,62 @@ func redactLeadingAuthority(s string) string {
 	return s[:i] + authority + redactAuthorities(s[end:])
 }
 
+// maxRedactRounds は伏字の判定でパーセントエンコードをデコードする回数の上限。core の判定は3回までデコードし、
+// 検索 URL にするときにもう1回エンコードされるので、"bob%3A my secret %40host" の検索 URL を伏せるには1回多く要る。
+const maxRedactRounds = 4
+
 // redactAuthorities は空白で区切られた範囲内の認証情報を伏せる。
 // 引用符などもパスワードに含まれうるため、伏せ漏れを避けて範囲を広めに取る。
 func redactAuthorities(s string) string {
-	// Decode percent escapes as bytes first, retaining the source boundaries for each byte.
-	decoded := make([]byte, 0, len(s))
-	ends := make([]int, 0, len(s))
-	starts := make([]int, 0, len(s))
-	for i := 0; i < len(s); {
-		start := i
-		b := s[i]
-		if b == '%' && i+2 < len(s) {
-			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
-				b = byte(v)
-				i += 2
-			}
-		}
-		i++
-		decoded = append(decoded, b)
-		starts = append(starts, start)
-		ends = append(ends, i)
+	// デコード後の各バイトが、元の文字列のどこからどこまでに当たるかを starts と ends に残す。
+	decoded := []byte(s)
+	starts, ends := make([]int, len(s)), make([]int, len(s))
+	for i := range len(s) {
+		starts[i], ends[i] = i, i+1
 	}
-	colon := -1
 	diff := make([]int, len(s)+1)
+	hidden := false
+	for round := 1; round <= maxRedactRounds; round++ {
+		n := 0
+		for i := 0; i < len(decoded); n++ {
+			b, start, size := decoded[i], starts[i], 1
+			if b == '%' && i+2 < len(decoded) {
+				if v, err := strconv.ParseUint(string(decoded[i+1:i+3]), 16, 8); err == nil {
+					b, size = byte(v), 3
+				}
+			}
+			decoded[n], starts[n], ends[n] = b, start, ends[i+size-1]
+			i += size
+		}
+		if n == len(decoded) && round > 1 {
+			break // これ以上デコードするものがない
+		}
+		decoded, starts, ends = decoded[:n], starts[:n], ends[:n]
+		if markCredentials(s, decoded, starts, ends, diff) {
+			hidden = true
+		}
+	}
+	if !hidden {
+		return s
+	}
+	var out strings.Builder
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		prev := depth
+		depth += diff[i]
+		if depth == 0 {
+			out.WriteByte(s[i])
+		} else if prev == 0 {
+			out.WriteString("****")
+		}
+	}
+	return out.String()
+}
+
+// markCredentials は decoded の中の認証情報を探し、伏せるべき s の範囲を diff に加える（始まりを +1、終わりを -1）。
+// 1つでもあれば true を返す。
+func markCredentials(s string, decoded []byte, starts, ends, diff []int) bool {
+	colon := -1
 	hidden := false
 	afterAt := false
 	seenScheme := false
@@ -1321,19 +1381,5 @@ func redactAuthorities(s string) string {
 			afterAt = true
 		}
 	}
-	if !hidden {
-		return s
-	}
-	var out strings.Builder
-	depth := 0
-	for i := 0; i < len(s); i++ {
-		prev := depth
-		depth += diff[i]
-		if depth == 0 {
-			out.WriteByte(s[i])
-		} else if prev == 0 {
-			out.WriteString("****")
-		}
-	}
-	return out.String()
+	return hidden
 }

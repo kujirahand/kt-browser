@@ -86,7 +86,7 @@ Before sending your input to the search service or a site, KTB checks whether it
   「認証情報を含む可能性があります。…へ送信しますか？ (y/N)」 ("This may contain credentials. Send it to …?").
   Press `y` to send. Any other key cancels (`Ctrl+Q` quits).
 - Once you approve a URL, reload, back and forward do not ask again until you quit. The approval does not apply to
-  redirect targets.
+  redirect targets or links in pages.
 
 Credentials entered as `https://user:password@host/` are used for Basic authentication with that site.
 Links in pages are never confirmed: those that look like they contain credentials cannot be opened.

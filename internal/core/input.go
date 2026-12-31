@@ -118,11 +118,13 @@ func clearURLCredentials(u *url.URL, includeFragment bool) bool {
 // ambiguousURL は CheckURLCredentials を通った URL でも、パス・クエリ・フラグメントをつなげると認証情報の形になるなら
 // true を返す。フラグメントは送信しないので、フラグメントの中だけで完結するものは数えない。
 func ambiguousURL(u *url.URL) bool {
-	if containsDecodedCredentials(joinURLParts(u, "")) {
+	// "https://h.test/bob::secret%20%40intranet" も、検索語の "bob::secret @intranet" と同じく確認する。
+	suspicious := func(s string) bool { return containsDecodedCredentials(s) || ambiguousScope(s) }
+	if suspicious(joinURLParts(u, "")) {
 		return true
 	}
 	fragment := u.EscapedFragment()
-	return fragment != "" && !containsDecodedCredentials(fragment) && containsDecodedCredentials(joinURLParts(u, fragment))
+	return fragment != "" && !suspicious(fragment) && suspicious(joinURLParts(u, fragment))
 }
 
 func joinURLParts(u *url.URL, fragment string) string {

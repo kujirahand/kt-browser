@@ -91,7 +91,8 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 }
 
 // FetchApproved は、認証情報を含む可能性を承知で利用者が送信を認めた rawurl を取得する。
-// 送信関門を通すのは rawurl そのものへの要求だけで、リダイレクトや meta refresh の先は Fetch と同じく検査する。
+// 送信関門を通すのは rawurl への最初の要求だけで、リダイレクトや meta refresh の先は、rawurl に戻るものも含めて
+// Fetch と同じく検査する。
 func (f *Fetcher) FetchApproved(rawurl string) (*Result, error) {
 	return f.fetch(rawurl, canonicalURL(rawurl))
 }
@@ -135,7 +136,7 @@ func (f *Fetcher) fetch(rawurl, approved string) (*Result, error) {
 		if !ok {
 			break
 		}
-		res, err = f.get(ctx, next, approved)
+		res, err = f.get(ctx, next, "")
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -183,10 +184,9 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, er
 		}
 		req.URL.User = nil
 		req.Header.Del("Authorization")
-		if approved != "" {
-			// 承認は元の送信先に限るので、承認した URL を Referer でリダイレクト先に渡さない。
-			req.Header.Del("Referer")
-		}
+		// http.Client は直前の URL をフラグメントごと Referer に入れる。送信しないはずの
+		// "https://h.test/#user:secret@host" や、利用者が元の送信先に限って認めた URL を、リダイレクト先に渡さない。
+		req.Header.Del("Referer")
 		if err := core.ValidateURL(req.URL); err != nil {
 			return err
 		}
@@ -279,11 +279,13 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, er
 type requestTrackingTransport struct {
 	transport http.RoundTripper
 	lastURL   string
-	approved  string // 利用者が送信を認めた URL。これだけは検査せずに通す
+	approved  string // 利用者が送信を認めた URL。最初の要求だけは検査せずに通す
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.approved == "" || req.URL.String() != t.approved {
+	approved := t.approved
+	t.approved = "" // 転送されて同じ URL に戻ってきた要求は、利用者の操作ではないので通さない
+	if approved == "" || req.URL.String() != approved {
 		if err := core.CheckURLCredentials(req.URL, false); err != nil {
 			return nil, err
 		}
