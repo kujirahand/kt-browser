@@ -145,6 +145,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
 | `/` | [Find in page](#find-in-page) |
+| `a` | [Cursor mode](#select-and-copy): move the cursor to where the selection should start |
 | `v` / `V` | Start [selecting](#select-and-copy) characters / lines |
 | `:` or `：` | Command mode |
 | mouse wheel | Scroll |
@@ -184,11 +185,14 @@ the first match below the top of the screen. The bottom bar shows the count, suc
 
 ## Select and copy
 
-Drag over the page with the mouse, or press `v` (characters) or `V` (lines), to start selecting. Press `y` to copy to the
-clipboard.
+Drag over the page with the mouse to select text. With the keyboard:
 
-With the keyboard, the selection starts at the first character on the screen, or at the current match if [find in
-page](#find-in-page) shows one. Move the cursor to where you want to start and press the same key again to restart from there.
+1. Press `a` to enter cursor mode. The cursor appears at the first character on the screen, or at the current match if [find in
+   page](#find-in-page) shows one.
+2. Move the cursor to where you want to start, and press `v` (characters) or `V` (lines) to start selecting.
+3. Move to the end and press `y` to copy to the clipboard.
+
+If you skip `a` and press `v` or `V`, the selection starts right away at the position described in step 1.
 
 | Key | Action |
 | --- | --- |
@@ -196,12 +200,13 @@ page](#find-in-page) shows one. Move the cursor to where you want to start and p
 | `0` / `$`, `Home` / `End` | Start / end of the line |
 | `g` / `G` | Top / bottom of the page |
 | `Space`, `PageDown` / `PageUp` | Move one screen |
-| `v` / `V` | Switch to characters / lines. If already in that mode, restart from the cursor |
+| `v` / `V` | Start selecting characters / lines, or switch between them. If already in that mode, restart from the cursor |
 | `o` | Move the other end |
 | `y`, `Enter` | Copy |
-| `Esc`, `q` | End the selection |
+| `Esc`, `q` | End the selection. If you started with `a`, this returns to cursor mode; press it again to leave |
 
 - Lines wrapped to the screen width are joined without a line break. Link and field numbers and control characters are left out.
+- In cursor mode, clicking the page moves the cursor there instead of opening links.
 - Dragging to the edge of the screen scrolls while selecting. Links and fields open when you release the button without dragging.
 - `:copy` copies the URL of the current page, and `:copy 12` the URL of link 12. URLs that may contain credentials cannot be
   copied.

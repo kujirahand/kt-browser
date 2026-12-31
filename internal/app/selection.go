@@ -9,10 +9,12 @@ import (
 	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
-// selection は本文の選択範囲。anchor から cursor まで（両端の文字を含む）を選んでいる。
+// selection は本文のカーソルと選択範囲。active なら、anchor から cursor まで（両端の文字を含む）を選んでいる。
 type selection struct {
 	page           *core.Page // 描き直すと行が変わるので、違うページになったら選択をやめる
 	anchor, cursor core.TextPos
+	active         bool // false なら、カーソルモードでカーソルだけを出している
+	cursorMode     bool // a キーで始めた。選択をやめたら、カーソルモードに戻る
 	wholeLines     bool
 	want           int // 上下に動くときに保つ桁
 }
@@ -24,7 +26,7 @@ type mouseDrag struct {
 	start       core.TextPos
 }
 
-// selecting は選択範囲を返す。選択していなければ nil を返す。
+// selecting は選択範囲かカーソルモードのカーソルを返す。どちらもなければ nil を返す。
 func (a *App) selecting() *selection {
 	if a.sel != nil && a.sel.page != a.page {
 		a.sel = nil
@@ -42,6 +44,15 @@ func (s *selection) span() (from, to core.TextPos) {
 		from.Col, to.Col = 0, core.LineEnd
 	}
 	return from, to
+}
+
+// startCursor はカーソルモードを始める。選択を始める位置まで、先にカーソルを動かせる。
+func (a *App) startCursor() {
+	a.startSelection(false)
+	if a.sel != nil {
+		a.sel.active, a.sel.cursorMode = false, true
+		a.showSelectionHelp()
+	}
 }
 
 // startSelection はキーでの選択を始める。検索中で候補が見えていればそこから、なければ画面の先頭の文字から始める。
@@ -64,11 +75,15 @@ func (a *App) startSelection(wholeLines bool) {
 			pos = core.TextPos{Line: m.Line, Col: m.Col}
 		}
 	}
-	a.sel = &selection{page: a.page, anchor: pos, cursor: pos, want: pos.Col, wholeLines: wholeLines}
+	a.sel = &selection{page: a.page, anchor: pos, cursor: pos, want: pos.Col, active: true, wholeLines: wholeLines}
 	a.showSelectionHelp()
 }
 
 func (a *App) showSelectionHelp() {
+	if !a.sel.active {
+		a.setStatus(i18n.T("カーソルモード（v 文字を選択 / V 行を選択 / Esc 終了）"))
+		return
+	}
 	a.setStatus(i18n.T("選択中（y コピー / v 文字 / V 行 / Esc 終了）"))
 }
 
@@ -117,14 +132,16 @@ func (a *App) handleSelectKey(ev *tcell.EventKey) {
 			a.moveCursorTo(core.TextPos{Line: len(a.page.Lines) - 1, Col: core.LineEnd})
 		case 'v', 'V':
 			wholeLines := ev.Rune() == 'V'
-			if s.wholeLines == wholeLines { // 同じキーなら、ここから選び直す
+			if !s.active || s.wholeLines == wholeLines { // 同じキーなら、ここから選び直す
 				s.anchor = s.cursor
 			}
-			s.wholeLines = wholeLines
+			s.active, s.wholeLines = true, wholeLines
 			a.showSelectionHelp()
 		case 'o': // 反対の端を動かす
-			s.anchor, s.cursor = s.cursor, s.anchor
-			a.moveCursorTo(s.cursor)
+			if s.active {
+				s.anchor, s.cursor = s.cursor, s.anchor
+				a.moveCursorTo(s.cursor)
+			}
 		case 'y', 'Y', 'ｙ':
 			a.copySelection()
 		case 'q':
@@ -172,12 +189,26 @@ func (a *App) moveCursorChar(n int) {
 	a.moveCursorTo(pos)
 }
 
+// cancelSelection は選択をやめる。カーソルモードで始めた選択なら、カーソルモードに戻る。
 func (a *App) cancelSelection() {
-	a.sel = nil
-	a.setStatus(i18n.T("選択をやめました"))
+	switch {
+	case !a.sel.active:
+		a.sel = nil
+		a.setStatus(i18n.T("カーソルモードを終了しました"))
+	case a.sel.cursorMode:
+		a.sel.active = false
+		a.showSelectionHelp()
+	default:
+		a.sel = nil
+		a.setStatus(i18n.T("選択をやめました"))
+	}
 }
 
 func (a *App) copySelection() {
+	if !a.sel.active {
+		a.showSelectionHelp() // 何も選んでいない
+		return
+	}
 	from, to := a.sel.span()
 	text := core.SelectedText(a.page.Lines, from, to)
 	if text == "" {
@@ -213,7 +244,7 @@ func (a *App) copyText(text, done, asked string) bool {
 // selectionMark は本文の i 行目で選択している範囲を返す。
 func (a *App) selectionMark(i int) (findMark, bool) {
 	s := a.selecting()
-	if s == nil {
+	if s == nil || !s.active {
 		return findMark{}, false
 	}
 	from, to := s.span()
@@ -270,7 +301,8 @@ func (a *App) dragBody(x, y int) {
 	if !d.moved {
 		d.moved = true
 		a.digits = ""
-		a.sel = &selection{page: a.page, anchor: d.start, cursor: d.start}
+		cursorMode := a.selecting() != nil && a.sel.cursorMode
+		a.sel = &selection{page: a.page, anchor: d.start, cursor: d.start, active: true, cursorMode: cursorMode}
 		a.showSelectionHelp()
 	}
 	if a.selecting() == nil { // 途中でページが変わった
@@ -292,6 +324,8 @@ func (a *App) releaseBody() {
 	a.drag = mouseDrag{}
 	switch {
 	case d.moved:
+	case a.selecting() != nil && !a.sel.active:
+		a.moveCursorTo(d.start)
 	case a.selecting() != nil:
 		a.cancelSelection()
 	default:

@@ -257,3 +257,82 @@ func TestPbcopyJapanese(t *testing.T) {
 		t.Errorf("%q (%v)", got, err)
 	}
 }
+
+func TestCursorMode(t *testing.T) {
+	const body = "<p>abcde<br>あいう<br><br>xyz"
+	for _, c := range []struct{ keys, want string }{
+		{"allvly", "cd"}, // カーソルを動かしてから選ぶ
+		{"ajlvly", "いう"},
+		{"ajVy", "あいう"},
+		{"allVvy", "c"},
+		{"alovly", "bc"}, // 選択していないときの o は、何もしない
+		{"ay", ""},
+	} {
+		a, _, copied := newSelectApp(t, body)
+		for _, r := range c.keys {
+			pressRune(a, r)
+		}
+		if *copied != c.want || (a.sel == nil) != (c.want != "") {
+			t.Errorf("%s: %q, want %q (status = %q)", c.keys, *copied, c.want, a.status)
+		}
+	}
+}
+
+func TestCursorModeDisplay(t *testing.T) {
+	a, s, _ := newSelectApp(t, "<p>abcde<p>xyz")
+	pressRune(a, 'a')
+	pressRune(a, 'l')
+	a.draw()
+	if x, y, visible := s.GetCursor(); !visible || x != 1 || y != 1 || len(marked(s, styleSelection)) != 0 {
+		t.Errorf("カーソル = %d, %d, %v, 強調 = %q", x, y, visible, marked(s, styleSelection))
+	}
+	pressRune(a, 'v')
+	pressRune(a, 'l')
+	a.draw()
+	if got := strings.Join(marked(s, styleSelection), "|"); got != "bc" {
+		t.Errorf("強調 = %q", got)
+	}
+	// Esc で、選択、カーソルモードの順に終わる。q でも同じで、KTB は終了しない
+	for _, end := range []func(){func() { pressKey(a, tcell.KeyEscape) }, func() { pressRune(a, 'q') }} {
+		a.sel = nil
+		pressRune(a, 'a')
+		pressRune(a, 'V')
+		end()
+		a.draw()
+		if a.selecting() == nil || a.sel.active || len(marked(s, styleSelection)) != 0 || !strings.Contains(a.status, "カーソルモード（") {
+			t.Errorf("カーソルモードに戻らない: status = %q", a.status)
+		}
+		end()
+		a.draw()
+		if _, _, visible := s.GetCursor(); a.selecting() != nil || visible || a.quit {
+			t.Errorf("終わらない: status = %q", a.status)
+		}
+	}
+}
+
+// カーソルモードのクリックは、リンクを開かずにカーソルを動かす
+func TestCursorModeMouse(t *testing.T) {
+	a, _, copied := newSelectApp(t, `<p><a href="/x">docs</a> abc`)
+	url := a.res.FinalURL
+	pressRune(a, 'a')
+	mouse(a, 3, 1, tcell.Button1)
+	mouse(a, 3, 1, tcell.ButtonNone)
+	pressRune(a, 'v')
+	pressRune(a, 'l')
+	pressRune(a, 'y')
+	if *copied != "oc" || a.res.FinalURL != url {
+		t.Errorf("copied = %q, url = %q", *copied, a.res.FinalURL)
+	}
+	// ドラッグで選び、やめたらカーソルモードに戻る
+	pressRune(a, 'a')
+	mouse(a, 2, 1, tcell.Button1)
+	mouse(a, 5, 1, tcell.Button1)
+	mouse(a, 5, 1, tcell.ButtonNone)
+	if !a.sel.active {
+		t.Error("ドラッグで選択できない")
+	}
+	pressKey(a, tcell.KeyEscape)
+	if a.selecting() == nil || a.sel.active {
+		t.Error("カーソルモードに戻らない")
+	}
+}

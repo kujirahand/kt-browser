@@ -1230,6 +1230,8 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.editURL()
 		case 'f', 'F':
 			a.startFieldNumber()
+		case 'a':
+			a.startCursor()
 		case 'v', 'V':
 			a.startSelection(ev.Rune() == 'V')
 		case 'q':
