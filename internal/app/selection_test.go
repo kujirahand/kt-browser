@@ -336,3 +336,77 @@ func TestCursorModeMouse(t *testing.T) {
 		t.Error("カーソルモードに戻らない")
 	}
 }
+
+// カーソルモードでリンクの上にあるとき Enter を押すとリンクへ移動し、リンク以外では移動しない。
+func TestCursorModeEnterLink(t *testing.T) {
+	const body = `<p>abc <a href="/first">日本語リンク</a> <a href="/second">second</a>` +
+		`<p><a href="#target">jump</a>` +
+		`<p>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9<br>10<br>11<br>12<p id="target">end`
+
+	// リンク以外の文字の上で Enter を押しても移動せず、カーソルモードのまま
+	a, _, copied := newSelectApp(t, body)
+	startURL := a.res.FinalURL
+	pressRune(a, 'a')
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || a.selecting() == nil || a.sel.active || *copied != "" {
+		t.Fatalf("リンク外で Enter: url = %q, sel = %+v, copied = %q", a.res.FinalURL, a.sel, *copied)
+	}
+
+	// 全角文字を含むリンクのテキストの上で Enter を押すと移動し、カーソルモードを終える
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 7 { // "abc 01日" の「本」の位置
+		pressRune(a, 'l')
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/first" || a.selecting() != nil {
+		t.Errorf("リンク上で Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// リンク番号の上で Enter を押しても移動する（同じ行の2つ目のリンク）
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 13 { // "abc 01日本語リンク 0" の位置
+		pressRune(a, 'l')
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/second" || a.selecting() != nil {
+		t.Errorf("リンク番号上で Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// 選択中（v の後）にリンクの上で Enter を押したときは、移動せずにコピーする
+	a, _, copied = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 6 { // "abc 01" の次の「日」
+		pressRune(a, 'l')
+	}
+	pressRune(a, 'v')
+	pressRune(a, 'l')
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || *copied != "日本" || a.selecting() != nil {
+		t.Errorf("選択中に Enter: url = %q, copied = %q, sel = %+v", a.res.FinalURL, *copied, a.sel)
+	}
+
+	// 選択を Esc でやめてカーソルモードに戻った後、リンクの上で Enter を押すと移動する
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	for range 6 {
+		pressRune(a, 'l')
+	}
+	pressRune(a, 'v')
+	pressKey(a, tcell.KeyEscape)
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/first" || a.selecting() != nil {
+		t.Errorf("選択解除後に Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// ページ内リンク（#target）の上で Enter を押すとアンカーへ移動し、カーソルモードを終える
+	a, _, _ = newSelectApp(t, body)
+	pressRune(a, 'a')
+	pressRune(a, 'j')
+	pressRune(a, 'j') // "<p><a href="#target">jump</a>" の行
+	pressKey(a, tcell.KeyEnter)
+	if !strings.HasSuffix(a.res.FinalURL, "#target") || a.selecting() != nil || a.scroll == 0 {
+		t.Errorf("ページ内リンクで Enter: url = %q, scroll = %d, sel = %+v", a.res.FinalURL, a.scroll, a.sel)
+	}
+}

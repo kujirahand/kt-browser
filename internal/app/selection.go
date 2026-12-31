@@ -81,7 +81,7 @@ func (a *App) startSelection(wholeLines bool) {
 
 func (a *App) showSelectionHelp() {
 	if !a.sel.active {
-		a.setStatus(i18n.T("カーソルモード（v 文字を選択 / V 行を選択 / Esc 終了）"))
+		a.setStatus(i18n.T("カーソルモード（v 文字 / V 行 / Enter リンク / Esc 終了）"))
 		return
 	}
 	a.setStatus(i18n.T("選択中（y コピー / v 文字 / V 行 / Esc 終了）"))
@@ -109,6 +109,10 @@ func (a *App) handleSelectKey(ev *tcell.EventKey) {
 	case tcell.KeyEnd:
 		a.moveCursorTo(core.TextPos{Line: s.cursor.Line, Col: core.LineEnd})
 	case tcell.KeyEnter:
+		if !s.active {
+			a.followCursorLink()
+			return
+		}
 		a.copySelection()
 	case tcell.KeyRune:
 		switch ev.Rune() {
@@ -187,6 +191,30 @@ func (a *App) moveCursorChar(n int) {
 		}
 	}
 	a.moveCursorTo(pos)
+}
+
+// followCursorLink はカーソル位置にあるリンクを開く。リンクの上になければ案内を表示する。
+func (a *App) followCursorLink() {
+	if n := a.cursorLink(); n > 0 {
+		a.sel = nil
+		a.follow(n)
+		return
+	}
+	a.showSelectionHelp()
+}
+
+// cursorLink はカーソルモードのカーソル位置にあるリンクの番号を返す。なければ 0。
+func (a *App) cursorLink() int {
+	s := a.selecting()
+	if s == nil || a.page == nil || s.cursor.Line < 0 || s.cursor.Line >= len(a.page.Lines) {
+		return 0
+	}
+	for _, sp := range a.page.Lines[s.cursor.Line].Links {
+		if s.cursor.Col >= sp.Start && s.cursor.Col < sp.End {
+			return sp.Index
+		}
+	}
+	return 0
 }
 
 // cancelSelection は選択をやめる。カーソルモードで始めた選択なら、カーソルモードに戻る。
