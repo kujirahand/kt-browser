@@ -53,6 +53,10 @@ type Page struct {
 	Lines []Line
 	Links []Link
 
+	// LinkDigits はリンク番号の表示桁数。リンクが99個までなら 2、100個以上なら 3。
+	// 1000 以降の番号は、これより長くなる。リンクを扱わない簡易表示などでは 0。
+	LinkDigits int
+
 	// Images は表示する画像。RenderWithImages で描画したときだけ入り、Line の昇順に並ぶ。
 	Images []Image
 
@@ -105,6 +109,7 @@ type LinkSpan struct {
 	Start int
 	End   int
 	Index int // Link.Index に対応するリンク番号
+	Label int // 範囲の先頭にあるリンク番号の桁数。折り返した2行目以降とフォームの欄では 0
 }
 
 // Link はページ内の辿れるリンク。Index は1始まりの表示番号。
@@ -136,6 +141,7 @@ type renderer struct {
 	width       int
 	contentOnly bool
 	disableAll  bool
+	linkDigits  int          // リンク番号をそろえる桁数（linkLabel を参照）
 	disabled    map[int]bool // リンクとして登録しないアンカー候補の通し番号
 
 	lines        []Line
@@ -263,9 +269,10 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	// 回数または処理量の上限に達したらリンクなしで描き直す。
 	disabled := map[int]bool{}
 	dataTables := map[*html.Node]bool{}
+	linkDigits := minLinkDigits
 	newRenderer := func() *renderer {
 		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images,
-			disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables}
+			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables}
 	}
 	var rd *renderer
 	var lines []Line
@@ -273,6 +280,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	totalCells := 0
 	for pass := 0; pass < maxRenderPasses; pass++ {
 		rd = newRenderer()
+		workBefore := workBudget
 		rd.work = &workBudget
 		rd.addRootAnchors(root)
 		rd.walkChildren(root)
@@ -284,6 +292,16 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 		}
 		missing := rd.hiddenLinks(lines)
 		if len(missing) == 0 {
+			// リンクの数は描き終えるまで分からない。桁数が変わると折り返しも変わるので、番号だけの
+			// 置き換えでは済まず、3桁で描き直す。大きなページでリンクが無効にならないよう、
+			// 捨てる描画の処理量は数えない（描き直しは1回だけなので、処理量は2倍までに収まる）。
+			if linkDigits == minLinkDigits && len(rd.links) > 99 {
+				linkDigits = 3
+				workBudget = workBefore
+				totalCells -= rd.pushed
+				pass--
+				continue
+			}
 			consistent = true
 			break
 		}
@@ -299,7 +317,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 		rd.flush()
 		lines = trimLines(rd.lines)
 	}
-	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines), Chars: rd.lineChars(lines), Anchors: rd.lineAnchors(lines),
+	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, LinkDigits: linkDigits, Images: rd.placedImages(lines), Chars: rd.lineChars(lines), Anchors: rd.lineAnchors(lines),
 		Forms: forms, Fields: rd.shownFields(lines)}, nil
 }
 
@@ -381,12 +399,21 @@ func trimLines(lines []Line) []Line {
 	return lines
 }
 
+// minLinkDigits はリンク番号の最小の桁数。
+const minLinkDigits = 2
+
+// linkLabel はリンク番号の表示を返す。例: "01"、リンクが100個以上あるページでは "001"。
+// リンクであることは色で分かるので、括弧は付けない。
+func (rd *renderer) linkLabel(idx int) string {
+	return fmt.Sprintf("%0*d", max(rd.linkDigits, minLinkDigits), idx)
+}
+
 // hiddenLinks は、登録したリンクのうち、そのリンクの範囲（LinkSpan）内に番号ラベルが
 // 完全な形で表示されていないもののアンカー候補の通し番号を返す。
 func (rd *renderer) hiddenLinks(lines []Line) []int {
 	var missing []int
 	for i := range rd.links {
-		if rd.labelBroken[i] || rd.labelCounts[i] != len(fmt.Sprintf("[%02d]", i+1)) || (rd.width > 0 && rd.labelEnds[i] > rd.width) {
+		if rd.labelBroken[i] || rd.labelCounts[i] != len(rd.linkLabel(i+1)) || (rd.width > 0 && rd.labelEnds[i] > rd.width) {
 			missing = append(missing, rd.linkSeqs[i])
 		}
 	}
@@ -909,7 +936,7 @@ func (rd *renderer) anchor(n *html.Node) {
 	// 段落が maxParagraphCells に達して番号ラベルを表示できないなら、画面に出ないリンクを
 	// 番号入力で開けてしまわないよう、リンクとして登録せず通常テキストとして描く（中身も捨てられる）
 	idx := len(rd.links) + 1
-	label := fmt.Sprintf("[%02d]", idx)
+	label := rd.linkLabel(idx)
 	if len(rd.runs)+len(label) > maxParagraphCells {
 		rd.walkChildren(n)
 		return
@@ -1395,8 +1422,8 @@ func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {
 		if record != nil {
 			record(c, col+w)
 		}
-		links.add(c.r, c.link, col, w)
-		fields.add(c.r, c.field, col, w)
+		links.add(c.r, c.link, col, w, c.label)
+		fields.add(c.r, c.field, col, w, false)
 		b.WriteRune(c.r)
 		col += w
 	}
@@ -1409,7 +1436,7 @@ type spanBuilder struct {
 	open  bool // 最後の範囲が続いている
 }
 
-func (b *spanBuilder) add(r rune, index, col, w int) {
+func (b *spanBuilder) add(r rune, index, col, w int, label bool) {
 	last := len(b.spans) - 1
 	switch {
 	case index != 0 && r != ' ':
@@ -1419,6 +1446,9 @@ func (b *spanBuilder) add(r rune, index, col, w int) {
 			last++
 		}
 		b.spans[last].End = col + w
+		if label {
+			b.spans[last].Label += w
+		}
 	case index == 0 || (b.open && b.spans[last].Index != index):
 		b.open = false
 	}

@@ -82,7 +82,7 @@ type App struct {
 	pending        core.Target     // modeConfirm で確認中の移動先
 	pendingPost    *postForm       // modeConfirm で確認中の送信が POST なら、その内容
 	approved       map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
-	digit          rune            // 入力途中のリンク番号の1桁目（0 なら入力なし）
+	digits         string          // 入力途中のリンク番号（空なら入力なし）
 
 	formValues core.FormValues // 表示中のページの欄に入れた値
 	editing    core.FieldRef   // modeField で編集中の欄
@@ -395,8 +395,8 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 
 func (a *App) resize() {
 	a.invalidateImages()
-	if a.digit != 0 {
-		a.digit = 0
+	if a.digits != "" {
+		a.digits = ""
 		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 	}
 	if a.mode != modeView && !a.inputFits(a.mode) {
@@ -523,7 +523,7 @@ loop:
 
 func (a *App) back() {
 	if !a.history.CanBack() {
-		a.digit = 0
+		a.digits = ""
 		a.setStatus(i18n.T("戻れるページがありません"))
 		return
 	}
@@ -543,7 +543,7 @@ func (a *App) back() {
 
 func (a *App) forward() {
 	if !a.history.CanForward() {
-		a.digit = 0
+		a.digits = ""
 		a.setStatus(i18n.T("進めるページがありません"))
 		return
 	}
@@ -564,7 +564,7 @@ func (a *App) forward() {
 func (a *App) reload() {
 	u, ok := a.history.Current()
 	if !ok {
-		a.digit = 0
+		a.digits = ""
 		a.setStatus(i18n.T("再読込するページがありません"))
 		return
 	}
@@ -583,7 +583,7 @@ func (a *App) syncHistory() {
 }
 
 func (a *App) toggle() {
-	a.digit = 0
+	a.digits = ""
 	atAnchor := a.position().AtAnchor
 	a.contentOnly = !a.contentOnly
 	a.rerender()
@@ -724,8 +724,8 @@ func (a *App) inputMissingDimension(m mode) string {
 // enterInput は入力モード m に入る。すでに m にいるなら入力内容とカーソルを保つ。
 // 入力欄を描けない高さなら、見えないまま入力を受け付けないよう入力モードに入らない。
 func (a *App) enterInput(m mode) {
-	if a.digit != 0 {
-		a.digit = 0
+	if a.digits != "" {
+		a.digits = ""
 		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 	}
 	if !a.inputFits(m) {
@@ -742,7 +742,7 @@ func (a *App) enterInput(m mode) {
 }
 
 func (a *App) leaveInput() {
-	a.digit = 0
+	a.digits = ""
 	a.mode = modeView
 	a.pending, a.pendingPost = core.Target{}, nil
 	a.input, a.cursor = nil, 0
@@ -804,7 +804,7 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.toggle()
 		return
 	case tcell.KeyCtrlG, tcell.KeyTab: // 端末では Ctrl+I は Tab と区別できない
-		a.digit = 0
+		a.digits = ""
 		a.toggleImages()
 		return
 	case tcell.KeyEscape:
@@ -815,7 +815,7 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.setStatus(i18n.T("URL入力を取り消しました")) // 無効な URL のエラー表示を残さない
 		case a.mode == modeField:
 			a.setStatus(i18n.T("欄の編集を取り消しました"))
-		case a.digit != 0:
+		case a.digits != "":
 			a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 		}
 		a.leaveInput()
@@ -830,12 +830,11 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 }
 
 func (a *App) handleViewKey(ev *tcell.EventKey) {
-	if a.digit != 0 {
-		first := a.digit
-		a.digit = 0
+	if a.digits != "" {
 		if d, ok := digitOf(ev); ok {
-			a.follow(int(first-'0')*10 + int(d-'0'))
+			a.inputDigit(d)
 		} else {
+			a.digits = ""
 			a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 		}
 		return
@@ -861,8 +860,7 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		a.forward()
 	case tcell.KeyRune:
 		if d, ok := digitOf(ev); ok {
-			a.digit = d
-			a.setStatus(i18n.T("リンク番号: %c_", d))
+			a.inputDigit(d)
 			return
 		}
 		switch ev.Rune() {
@@ -882,6 +880,22 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.requestQuit()
 		}
 	}
+}
+
+// inputDigit はリンク番号の数字を1つ受け取り、画面の番号と同じ桁数がそろったらリンクを開く。
+func (a *App) inputDigit(d rune) {
+	a.digits += string(d)
+	want := 2
+	if a.page != nil {
+		want = max(want, a.page.LinkDigits)
+	}
+	if len(a.digits) < want {
+		a.setStatus(i18n.T("リンク番号: %s_", a.digits))
+		return
+	}
+	n, _ := strconv.Atoi(a.digits) // digitOf が返すのは '0'〜'9' だけなので失敗しない
+	a.digits = ""
+	a.follow(n)
 }
 
 // digitOf は数字キー（全角数字を含む）なら '0'〜'9' を返す。
@@ -1175,7 +1189,7 @@ func (a *App) drawBody(top, bottom, w int) {
 	}
 }
 
-// drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "[01]" は強調表示にする。
+// drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "01" は強調表示にする。
 func (a *App) drawLine(y, w int, line core.Line) {
 	rw := a.newRowWriter(0, y, w)
 	field := 0 // 次に描画する可能性のある欄の範囲
@@ -1198,9 +1212,7 @@ func (a *App) drawLine(y, w int, line core.Line) {
 		active := span < len(line.Links) && col >= line.Links[span].Start
 		if active && col == line.Links[span].Start {
 			sp := line.Links[span]
-			if label := fmt.Sprintf("[%02d]", sp.Index); strings.HasPrefix(line.Text[i:], label) {
-				labelEnd = sp.Start + len(label)
-			}
+			labelEnd = sp.Start + sp.Label // 本文が番号と同じ数字で始まることもあるので、文字では見分けない
 		}
 		for field < len(line.Fields) && col >= line.Fields[field].End {
 			field++
@@ -1326,7 +1338,7 @@ func (a *App) drawBottomBar(y, w int) {
 	if a.status != "" && w < tinyBarWidth {
 		x := a.drawStatus(0, y, w)
 		a.addHit(y, 0, x, func() {
-			a.digit = 0
+			a.digits = ""
 			a.setStatus("")
 		})
 		x = a.drawText(x, y, w, " ", styleBar)

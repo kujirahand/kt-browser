@@ -230,7 +230,7 @@ func TestRenderLinks(t *testing.T) {
 			name:      "エスケープされた空白を含むリンク",
 			src:       `<a href="https://example.com/My%20File">File</a>`,
 			width:     80,
-			wantLines: []Line{{Text: "[01]File", Links: []LinkSpan{{Start: 0, End: 8, Index: 1}}}},
+			wantLines: []Line{{Text: "01File", Links: []LinkSpan{{Start: 0, End: 6, Index: 1, Label: 2}}}},
 			wantLinks: []Link{{Index: 1, URL: "https://example.com/My%20File", Text: "File"}},
 		},
 		{
@@ -238,7 +238,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<p>Go <a href="/a">Alpha</a> and <a href="b.html"> Beta</a>.</p>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "Go [01]Alpha and [02]Beta.", Links: []LinkSpan{{Start: 3, End: 12, Index: 1}, {Start: 17, End: 25, Index: 2}}},
+				{Text: "Go 01Alpha and 02Beta.", Links: []LinkSpan{{Start: 3, End: 10, Index: 1, Label: 2}, {Start: 15, End: 21, Index: 2, Label: 2}}},
 			},
 			wantLinks: []Link{
 				{Index: 1, URL: "https://example.com/a", Text: "Alpha"},
@@ -250,7 +250,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<p><a href="mailto:a@b.c">Mail</a> <a href="javascript:void(0)">JS</a> <a href="tel:123">Tel</a> <a href="data:text/plain,x">Data</a> <a>NoHref</a> <a href="https://x.org/">X</a></p>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "Mail JS Tel Data NoHref [01]X", Links: []LinkSpan{{Start: 24, End: 29, Index: 1}}},
+				{Text: "Mail JS Tel Data NoHref 01X", Links: []LinkSpan{{Start: 24, End: 27, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://x.org/", Text: "X"}},
 		},
@@ -259,7 +259,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<p>日本<a href="https://e.x/">リンク</a></p>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "日本[01]リンク", Links: []LinkSpan{{Start: 4, End: 14, Index: 1}}},
+				{Text: "日本01リンク", Links: []LinkSpan{{Start: 4, End: 12, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "リンク"}},
 		},
@@ -268,17 +268,17 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<p>🚀<a href="https://e.x/">Go</a></p>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "🚀[01]Go", Links: []LinkSpan{{Start: 2, End: 8, Index: 1}}},
+				{Text: "🚀01Go", Links: []LinkSpan{{Start: 2, End: 6, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "Go"}},
 		},
 		{
 			name:  "折り返したリンクは各行に範囲",
 			src:   `<p>xx <a href="https://e.x/">hello world</a></p>`,
-			width: 10,
+			width: 9,
 			wantLines: []Line{
 				{Text: "xx"},
-				{Text: "[01]hello", Links: []LinkSpan{{Start: 0, End: 9, Index: 1}}},
+				{Text: "01hello", Links: []LinkSpan{{Start: 0, End: 7, Index: 1, Label: 2}}},
 				{Text: "world", Links: []LinkSpan{{Start: 0, End: 5, Index: 1}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "hello world"}},
@@ -288,7 +288,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<table><tr><td><a href="https://a.example/">A</a></td><td>B</td></tr></table>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "[01]A | B", Links: []LinkSpan{{Start: 0, End: 5, Index: 1}}},
+				{Text: "01A | B", Links: []LinkSpan{{Start: 0, End: 3, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://a.example/", Text: "A"}},
 		},
@@ -297,7 +297,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<pre>see <a href="https://e.x/">here</a></pre>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "see [01]here", Links: []LinkSpan{{Start: 4, End: 12, Index: 1}}},
+				{Text: "see 01here", Links: []LinkSpan{{Start: 4, End: 10, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "here"}},
 		},
@@ -306,7 +306,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<a href="https://e.x/"><img src="logo.png" alt="Logo"></a>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "[01]Logo", Links: []LinkSpan{{Start: 0, End: 8, Index: 1}}},
+				{Text: "01Logo", Links: []LinkSpan{{Start: 0, End: 6, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "Logo"}},
 		},
@@ -315,7 +315,7 @@ func TestRenderLinks(t *testing.T) {
 			src:   `<a href="https://e.x/"><div>Card</div></a>`,
 			width: 80,
 			wantLines: []Line{
-				{Text: "[01]Card", Links: []LinkSpan{{Start: 0, End: 8, Index: 1}}},
+				{Text: "01Card", Links: []LinkSpan{{Start: 0, End: 6, Index: 1, Label: 2}}},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "Card"}},
 		},
@@ -354,12 +354,12 @@ func TestRenderLinkNumberDigits(t *testing.T) {
 		sub  string
 		want bool
 	}{
-		{"[01]L1 ", true},
-		{"[09]L9 ", true},
-		{"[10]L10 ", true},
-		{"[99]L99 ", true},
-		{"[100]L100", true},
-		{"[001]", false},
+		{"001L1 ", true},
+		{"009L9 ", true},
+		{"010L10 ", true},
+		{"099L99 ", true},
+		{"100L100", true},
+		{"[", false},
 	}
 	for _, tt := range tests {
 		if got := strings.Contains(text, tt.sub); got != tt.want {
@@ -689,7 +689,7 @@ func TestRenderURLLimits(t *testing.T) {
 	if !reflect.DeepEqual(page.Links, want) {
 		t.Errorf("Links = %#v, want %#v", page.Links, want)
 	}
-	if got := lineTexts(page); !reflect.DeepEqual(got, []string{"Long [01]S"}) {
+	if got := lineTexts(page); !reflect.DeepEqual(got, []string{"Long 01S"}) {
 		t.Errorf("lines = %q", got)
 	}
 
@@ -772,7 +772,7 @@ func TestRenderCombiningLimit(t *testing.T) {
 	}{
 		{"段落", "<p>a" + comb + "b" + comb + "</p>", "a" + kept + "b" + kept, ""},
 		{"pre", "<pre>a" + comb + "\nb" + comb + "</pre>", "a" + kept + "\nb" + kept, ""},
-		{"リンク", `<p><a href="https://e.x/">x` + comb + `</a></p>`, "[01]x" + kept, "x" + kept},
+		{"リンク", `<p><a href="https://e.x/">x` + comb + `</a></p>`, "01x" + kept, "x" + kept},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -857,12 +857,12 @@ func TestRenderLinkAfterParagraphLimit(t *testing.T) {
 		t.Fatalf("Links = %v, want %v", urls, wantURLs)
 	}
 	text := strings.Join(lineTexts(page), "\n")
-	for _, label := range []string{"[01]B", "[02]N"} {
+	for _, label := range []string{"01B", "02N"} {
 		if !strings.Contains(text, label) {
 			t.Errorf("%q が表示されていない", label)
 		}
 	}
-	if strings.Contains(text, "[03]") {
+	if strings.Contains(text, "03") {
 		t.Errorf("登録されていない番号が表示された")
 	}
 	// 行内のリンク範囲もすべて Page.Links のリンクを指す
@@ -877,12 +877,12 @@ func TestRenderLinkAfterParagraphLimit(t *testing.T) {
 
 func TestRenderLinkLabelAtParagraphLimit(t *testing.T) {
 	// 番号ラベルが途中で切れる位置のリンクも登録しない
-	src := "<p>" + strings.Repeat("a", maxParagraphCells-2) + `<a href="https://e.x/">x</a></p>`
+	src := "<p>" + strings.Repeat("a", maxParagraphCells-1) + `<a href="https://e.x/">x</a></p>`
 	page := renderString(t, src, nil, false, 0)
 	if len(page.Links) != 0 {
 		t.Errorf("len(Links) = %d, want 0", len(page.Links))
 	}
-	if text := strings.Join(lineTexts(page), "\n"); strings.Contains(text, "[") {
+	if text := strings.Join(lineTexts(page), "\n"); strings.Contains(text, "0") {
 		t.Errorf("切れた番号ラベルが表示された")
 	}
 }
@@ -898,7 +898,7 @@ func checkShownLinks(t *testing.T, page *Page) {
 				t.Errorf("LinkSpan.Index = %d が Page.Links にない", s.Index)
 				continue
 			}
-			if strings.Contains(spanText(l.Text, s.Start, s.End), fmt.Sprintf("[%02d]", s.Index)) {
+			if strings.Contains(spanText(l.Text, s.Start, s.End), fmt.Sprintf("%0*d", page.LinkDigits, s.Index)) {
 				shown[s.Index-1] = true
 			}
 		}
@@ -927,10 +927,10 @@ func TestSpanText(t *testing.T) {
 		start, end int
 		want       string
 	}{
-		{"ab[01]cd", 2, 8, "[01]cd"},
-		{"日本[01]x", 4, 9, "[01]x"},
-		{"🚀[01]Go", 2, 8, "[01]Go"},
-		{"が[01]x", 2, 7, "[01]x"},
+		{"ab01cd", 2, 6, "01cd"},
+		{"日本01x", 4, 7, "01x"},
+		{"🚀01Go", 2, 6, "01Go"},
+		{"が01x", 2, 5, "01x"},
 		{"abc", 1, 2, "b"},
 		{"abc", 3, 5, ""},
 		{"abc", 2, 2, ""},
@@ -945,7 +945,7 @@ func TestSpanText(t *testing.T) {
 func TestRenderLinkHiddenInPre(t *testing.T) {
 	// pre の1行が maxPreCells 桁に達した後のリンクは番号ラベルが表示されないので登録せず、
 	// 後続のリンクの番号を詰めて振り直す
-	for _, n := range []int{maxPreCells + 10, maxPreCells - 2} { // ラベル全体が切れる場合と途中で切れる場合
+	for _, n := range []int{maxPreCells + 10, maxPreCells - 1} { // ラベル全体が切れる場合と途中で切れる場合
 		src := "<pre>" + strings.Repeat("a", n) + `<a href="https://e.x/hidden">H</a>` + "\n" +
 			`<a href="https://e.x/shown">S</a></pre>`
 		page := renderString(t, src, nil, false, 80)
@@ -955,10 +955,10 @@ func TestRenderLinkHiddenInPre(t *testing.T) {
 			t.Errorf("n=%d: Links = %#v, want %#v", n, page.Links, want)
 		}
 		lines := lineTexts(page)
-		if len(lines) != 2 || lines[1] != "[01]S" {
-			t.Errorf("n=%d: 2行目 = %q, want %q", n, lines[1:], "[01]S")
+		if len(lines) != 2 || lines[1] != "01S" {
+			t.Errorf("n=%d: 2行目 = %q, want %q", n, lines[1:], "01S")
 		}
-		if strings.Contains(lines[0], "[") {
+		if strings.Contains(lines[0], "0") {
 			t.Errorf("n=%d: 切れた番号ラベルが残った", n)
 		}
 	}
@@ -982,7 +982,7 @@ func TestRenderLinkAtCellLimit(t *testing.T) {
 	// MaxCells の境界で番号ラベルが切れるリンクは登録せず、残ったリンクの表示番号と Page.Links の順序を一致させる。
 	// 1行目は maxPreCells 桁で切れるリンク、2行目は表示されるリンク、続いて maxPreCells 桁の行で
 	// 予算を使い、最後の行のリンクの番号ラベルが途中で切れるようにする
-	rest := MaxCells - maxPreCells - len("[02]F")
+	rest := MaxCells - maxPreCells - len("02F")
 	rows := rest / maxPreCells
 	rest -= rows * maxPreCells
 	if rest < 3 {
@@ -1001,8 +1001,8 @@ func TestRenderLinkAtCellLimit(t *testing.T) {
 		t.Fatalf("Links = %v, want %v", got, want)
 	}
 	lines := lineTexts(page)
-	if lines[1] != "[01]F" {
-		t.Errorf("Lines[1] = %q, want %q", lines[1], "[01]F")
+	if lines[1] != "01F" {
+		t.Errorf("Lines[1] = %q, want %q", lines[1], "01F")
 	}
 	if last := lines[len(lines)-1]; last != strings.Repeat("b", rest-2)+"C" {
 		t.Errorf("最後の行の末尾 = %q", last[max(len(last)-10, 0):])
@@ -1111,9 +1111,9 @@ func TestRenderSplitLabels(t *testing.T) {
 		name, src string
 		width     int
 	}{
-		{"wrap after prefix", `xx<a href="/a">x</a>`, 5},
-		{"width narrower than label", `<a href="/a">x</a>`, 3},
-		{"body resembles label", `xxxxx<a href="/a">[01]</a>`, 8},
+		{"wrap after prefix", `xx<a href="/a">x</a>`, 3},
+		{"width narrower than label", `<a href="/a">x</a>`, 1},
+		{"body resembles label", `xxxxx<a href="/a">01</a>`, 6},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			page := renderString(t, tt.src, base, false, tt.width)
@@ -1152,8 +1152,8 @@ func TestRenderManyHiddenLinks(t *testing.T) {
 
 func TestRenderWorkBudgetAcrossPasses(t *testing.T) {
 	base := mustParseURL(t, "https://example.com/")
-	src := `<ul><li><a href="/a"><img alt="Logo"></a></li></ul><a href="/b">next</a>`
-	// リスト内では最初の番号が分断され、無効化後にもう一度描画する。
+	src := `<pre>xxxxx<a href="/a"><img alt="Logo"></a></pre><a href="/b">next</a>`
+	// 整形済みテキストの右端で最初の番号が切れ、無効化後にもう一度描画する。
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		t.Fatal(err)
@@ -1219,7 +1219,7 @@ func TestRenderWorkBudgetStopsScanning(t *testing.T) {
 }
 
 func TestRenderSplitImageLinkKeepsAlt(t *testing.T) {
-	page := renderString(t, `<a href="https://example.com/"><img alt="Logo"></a>`, nil, false, 3)
+	page := renderString(t, `<a href="https://example.com/"><img alt="Logo"></a>`, nil, false, 1)
 	if len(page.Links) != 0 || strings.Join(lineTexts(page), "") != "Logo" {
 		t.Fatalf("page = %#v", page)
 	}
@@ -1361,9 +1361,9 @@ func TestDocumentBaseBeyondDepthLimit(t *testing.T) {
 
 func TestRenderLabelWrapAfterLongWord(t *testing.T) {
 	base := mustParseURL(t, "https://example.com/")
-	page := renderString(t, strings.Repeat("x", 78)+`<a href="/a">link</a>`, base, false, 80)
+	page := renderString(t, strings.Repeat("x", 79)+`<a href="/a">link</a>`, base, false, 80)
 	lines := lineTexts(page)
-	if len(lines) < 2 || !strings.HasPrefix(lines[1], "[01]") {
+	if len(lines) < 2 || !strings.HasPrefix(lines[1], "01") {
 		t.Fatalf("lines = %q", lines)
 	}
 	if len(page.Links) != 1 || page.Links[0].URL != "https://example.com/a" {
@@ -1468,5 +1468,50 @@ func TestRenderDeepNestingFallbackWorkBudget(t *testing.T) {
 	}
 	if strings.Contains(text, "末尾") {
 		t.Errorf("処理量上限を超えて末尾まで処理された: %q", text)
+	}
+}
+
+func TestRenderLinkDigits(t *testing.T) {
+	base := mustParseURL(t, "https://e.x/")
+	links := func(n int) string { return strings.Repeat(`<p><a href="/a">x</a></p>`, n) }
+	hidden := `<pre>` + strings.Repeat("x", 80) + strings.Repeat(`<a href="/a">x</a>`, 50) + `</pre>`
+	for _, tt := range []struct {
+		name, src   string
+		links       int
+		digits      int
+		first, last string
+	}{
+		{"99個までは2桁", links(99), 99, 2, "01x", "99x"},
+		{"100個から3桁", links(100), 100, 3, "001x", "100x"},
+		{"1000以降は4桁に伸びる", links(1000), 1000, 3, "001x", "1000x"},
+		{"番号が画面に出ないリンクは数えない", links(99) + hidden + "<p>end</p>", 99, 2, "01x", "end"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			page := renderString(t, tt.src, base, false, 80)
+			checkShownLinks(t, page)
+			lines := lineTexts(page)
+			if len(page.Links) != tt.links || page.LinkDigits != tt.digits || lines[0] != tt.first || lines[len(lines)-1] != tt.last {
+				t.Errorf("links = %d, digits = %d, first = %q, last = %q", len(page.Links), page.LinkDigits, lines[0], lines[len(lines)-1])
+			}
+		})
+	}
+}
+
+// 3桁で描き直しても、1回分の処理量で足りるページのリンクは無効にならない。
+func TestRenderLinkDigitsKeepsBudget(t *testing.T) {
+	links := func(n, budget int) int {
+		src := strings.Repeat(`<p><a href="https://e.x/a">x</a></p>`, n)
+		page, err := renderWithBudgets(strings.NewReader(src), nil, false, 80, maxRenderCells, budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Links)
+	}
+	budget := 100 // 2桁のまま1回で描ける処理量
+	for links(99, budget) == 0 {
+		budget += 100
+	}
+	if got := links(100, budget+100); got != 100 { // 増えたリンク1個分だけ足す
+		t.Errorf("budget = %d: links = %d, want 100", budget+100, got)
 	}
 }

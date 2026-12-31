@@ -27,7 +27,7 @@ func TestRenderWithImages(t *testing.T) {
 		{"altなし", `<p><img src="/i.png"></p>`, []string{"[画像]"}, []Image{{"https://e.x/i.png", 0}}},
 		{"飾りの画像は出さない", `<p>a<img src="/i.png" alt=""></p>`, []string{"a"}, nil},
 		{"空白だけの alt は飾りではない", `<form><label><input type="checkbox" name="n"><img src="/i.png" alt=" "></label></form>`, []string{"[F1][ ] n [画像]"}, []Image{{"https://e.x/i.png", 0}}},
-		{"リンク内は飾りでも出す", `<a href="/"><img src="/i.png" alt=""></a>`, []string{"[01][画像]"}, []Image{{"https://e.x/i.png", 0}}},
+		{"リンク内は飾りでも出す", `<a href="/"><img src="/i.png" alt=""></a>`, []string{"01[画像]"}, []Image{{"https://e.x/i.png", 0}}},
 		{"遅延読み込み", `<img src="data:image/gif;base64,AAAA" data-src="/real.jpg" alt="r">`, []string{"[画像: r]"}, []Image{{"https://e.x/real.jpg", 0}}},
 		{"取得できないURLは文字だけ", `<img src="file:///etc/passwd" alt="f">`, []string{"[画像: f]"}, nil},
 		{"認証情報はURLから除く", `<img src="https://u:p@e.y/i.png" alt="f">`, []string{"[画像: f]"}, []Image{{"https://e.y/i.png", 0}}},
@@ -87,7 +87,7 @@ func TestRenderLargeDataURLKeepsLinks(t *testing.T) {
 // 画像を使わない描画は、これまでの表示を変えない。
 func TestRenderWithoutImagesIsUnchanged(t *testing.T) {
 	page := renderString(t, `<p>a<img src="/i.png" alt="x">b <a href="/l"><img src="/i.png" alt="L"></a></p>`, mustParseURL(t, "https://e.x/"), false, 80)
-	if got := lineTexts(page); !reflect.DeepEqual(got, []string{"ab [01]L"}) || page.Images != nil {
+	if got := lineTexts(page); !reflect.DeepEqual(got, []string{"ab 01L"}) || page.Images != nil {
 		t.Errorf("lines = %q, images = %v", got, page.Images)
 	}
 }

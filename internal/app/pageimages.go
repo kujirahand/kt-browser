@@ -54,7 +54,7 @@ func (a *App) imagesEnabled() bool {
 }
 
 func (a *App) toggleImages() {
-	a.digit = 0
+	a.digits = ""
 	if a.gfx == nil {
 		a.setError(i18n.T("この端末は画像の表示に対応していません"))
 		return
