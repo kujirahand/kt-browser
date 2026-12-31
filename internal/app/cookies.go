@@ -93,10 +93,16 @@ func (s *cookieSet) remove(k cookieKey) {
 // 件数の制限で消したものがあれば true を返す。ログイン Cookie が、大量の細かい Cookie や http の応答に押し出されないようにするため。
 func (s *cookieSet) prune(now time.Time, updates ...[]cookieUpdate) bool {
 	var priority []func(cookieKey) bool
+	seen := make(map[cookieKey]bool)
 	for _, list := range updates {
 		recent := make(map[cookieKey]bool)
 		for _, up := range list {
-			recent[up.key] = !up.insecure
+			if !seen[up.key] { // http の応答で置き換えたものに、保存待ちの https の優先度を使わない
+				recent[up.key] = !up.insecure
+			}
+		}
+		for _, up := range list {
+			seen[up.key] = true
 		}
 		priority = append(priority, func(k cookieKey) bool { return recent[k] })
 	}
