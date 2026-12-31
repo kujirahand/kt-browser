@@ -8,7 +8,7 @@ lets you browse with the keyboard or the mouse. Input that does not look like a
 URL is sent to DuckDuckGo Lite as a search.
 
 You can read pages, follow links and submit [forms](#forms). It also shows
-[images](#images) in supporting terminals. Cookies and i18n are not
+[images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. i18n is not
 implemented yet (see [Roadmap](#roadmap)).
 
 ## Install
@@ -199,6 +199,27 @@ To protect passwords and other secrets:
   [Confirming possible credentials](#confirming-possible-credentials).
 - Responses that forward the submitted data to another site (307 / 308) are not followed. Within the same site, the data is sent again.
 
+## Cookies
+
+Cookies received from a site are sent back to the same site in later requests (pages, form submissions, images and
+redirects).
+
+- They are saved in `~/.local/share/ktb/cookies.txt` (Netscape format, permissions `0600`). Set the environment variable
+  `KTB_COOKIE_FILE` to change the path. The Python version of ktb uses the same file.
+- Session cookies without an expiry are saved too, so logins survive a restart. To clear them, quit KTB and delete the
+  file. Cookies expire after 400 days at most.
+- A cookie without `Domain` is sent only to the same host. A cookie whose `Domain` is a public suffix, such as `co.uk` or
+  `github.io`, is refused.
+- Cookies are not attached to a POST from a form on another site (to prevent CSRF), even with `SameSite=None`.
+- No cookies are exchanged for images hosted on another site (to prevent tracking).
+- You can run several KTBs at once. If two of them change the same cookie, the one received later is kept.
+- Permissions `0600` apply to macOS, Linux and so on. On Windows, the file inherits the permissions of its folder.
+- If saving keeps failing while KTB receives a very large number of cookies, some of the changes may not be saved.
+- If cookies cannot be saved, KTB shows the reason in the status area and keeps them in memory until it quits. It does not
+  overwrite the specified file if it is not a cookie file.
+
+There is no feature to list or edit cookies.
+
 ## Images
 
 In terminals that support images, each image is shown below its `[画像: description]`
@@ -227,7 +248,7 @@ In other terminals the page is shown as text only, and images are not fetched.
 | --- | --- | --- |
 | 1 | Fetch and render pages, links, history, commands | **done** |
 | 2 | Forms | **implemented** |
-| 3 | Cookies | not implemented |
+| 3 | Cookies | **implemented** |
 | 4 | Images | **done** |
 | 4 | Better content extraction, table layout | not implemented |
 | 5 | i18n | not implemented |

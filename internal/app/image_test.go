@@ -174,7 +174,7 @@ func TestFetchImage(t *testing.T) {
 	f := NewFetcher()
 	f.MaxBodySize = 1000
 	get := func(u string) error {
-		_, err := f.FetchImage(context.Background(), u)
+		_, err := f.FetchImage(context.Background(), u, nil)
 		return err
 	}
 	for _, p := range []string{"/ok.png", "/redirect"} {

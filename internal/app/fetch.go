@@ -70,6 +70,7 @@ type Fetcher struct {
 	MaxBodySize        int64
 	MaxRefresh         int
 	parseRefreshTarget func(*Result) (string, bool)
+	cookies            *cookieJar // nil なら Cookie を使わない
 }
 
 // NewFetcher は既定の設定の Fetcher を作る。リダイレクトは http.Client の標準動作に任せる。
@@ -81,6 +82,7 @@ func NewFetcher() *Fetcher {
 		MaxBodySize:        DefaultMaxBodySize,
 		MaxRefresh:         DefaultMaxRefresh,
 		parseRefreshTarget: refreshTargetParsed,
+		cookies:            newCookieJar(""),
 	}
 }
 
@@ -172,7 +174,7 @@ const (
 // request は rawurl へ GET（post があれば POST）を送り、応答と送信関門の記録を返す。ページと画像のすべての通信はここを通す。
 // approved は利用者が送信を認めた URL（なければ空）。リダイレクト先に元の URL を
 // Referer で渡さない。応答の本文は呼び出し側が閉じる。
-func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, post *postForm) (*http.Response, *requestTrackingTransport, error) {
+func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, post *postForm, cookies cookieRule) (*http.Response, *requestTrackingTransport, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, nil, errors.New("URLが不正です")
@@ -243,7 +245,7 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	tracker := &requestTrackingTransport{transport: transport, lastURL: req.URL.String(), approved: approved}
+	tracker := &requestTrackingTransport{transport: transport, lastURL: req.URL.String(), approved: approved, jar: f.cookies, rule: cookies}
 	client.Transport = tracker
 	resp, err := client.Do(req)
 	if err != nil {
@@ -291,7 +293,7 @@ func sameHost(a, b string) bool {
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
 func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postForm) (*Result, error) {
-	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept, post)
+	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept, post, pageCookies(post))
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +353,8 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 
 // FetchImage は画像を取得して、復号前のバイト列を返す。
 // ページへの送信を利用者が認めていても、画像には引き継がず必ず送信関門で検査する。
-func (f *Fetcher) FetchImage(ctx context.Context, rawurl string) ([]byte, error) {
+// 閲覧先と関係のないサイトに利用者を追跡させないよう、画像を載せている page と同じサイトとだけ Cookie をやり取りする。
+func (f *Fetcher) FetchImage(ctx context.Context, rawurl string, page *url.URL) ([]byte, error) {
 	timeout := f.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -364,7 +367,7 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string) ([]byte, error)
 		return nil, errors.New("URLが不正です")
 	}
 	u.User = nil // ページが指定した認証情報を、利用者の操作なしに送らない
-	resp, _, err := f.request(ctx, u.String(), "", imageAccept, nil)
+	resp, _, err := f.request(ctx, u.String(), "", imageAccept, nil, cookieRule{site: page, image: true})
 	if err != nil {
 		return nil, err
 	}
@@ -396,6 +399,38 @@ type requestTrackingTransport struct {
 	transport http.RoundTripper
 	lastURL   string
 	approved  string // 利用者が送信を認めた URL。最初の要求だけは検査せずに通す
+
+	jar  *cookieJar
+	rule cookieRule
+}
+
+// cookieRule は Cookie をやり取りする条件。site は要求の元になったページ（利用者の入力なら nil）。
+type cookieRule struct {
+	site  *url.URL
+	image bool
+}
+
+func pageCookies(post *postForm) cookieRule {
+	if post == nil {
+		return cookieRule{}
+	}
+	return cookieRule{site: parseURLOr(post.origin, nil)}
+}
+
+// allow は req に Cookie を付けてよいか（send）と、応答の Cookie を受け取ってよいか（receive）を返す。
+//
+// 別のサイトへの POST には付けない。"https://evil.example/" のフォームから、利用者がログイン中の
+// "https://bank.example/transfer" へ送らせる攻撃（CSRF）を防ぐため。ブラウザーが SameSite の指定のない Cookie に
+// 使う Lax と同じ扱いで、リンクやリダイレクトによる GET には付ける。
+func (c cookieRule) allow(req *http.Request) (send, receive bool) {
+	switch {
+	case c.image:
+		same := sameSite(c.site, req.URL)
+		return same, same
+	case req.Method != http.MethodGet:
+		return sameSite(c.site, req.URL), true
+	}
+	return true, true
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -407,7 +442,21 @@ func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response,
 		}
 	}
 	t.lastURL = req.URL.String()
-	return t.transport.RoundTrip(req)
+	if t.jar == nil {
+		return t.transport.RoundTrip(req)
+	}
+	// Cookie はリダイレクトのたびに、その URL のものを付け直す。http.Client が次の要求へ引き継がないよう、
+	// 元の req ではなく写しに付ける
+	send, receive := t.rule.allow(req)
+	if header := t.jar.header(req.URL); send && header != "" {
+		req = req.Clone(req.Context())
+		req.Header.Set("Cookie", header)
+	}
+	resp, err := t.transport.RoundTrip(req)
+	if err == nil && resp != nil && receive {
+		t.jar.receive(req.URL, resp.Header)
+	}
+	return resp, err
 }
 
 // decodeBody は本文を UTF-8 にデコードする Reader を返す。
