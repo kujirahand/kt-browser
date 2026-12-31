@@ -34,7 +34,7 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
 	search := func() (string, error) {
 		if containsDecodedCredentials(s) {
-			return invalid()
+			return "", &credentialError{url: SearchURL(s), clear: clearCredentials(s)}
 		}
 		return SearchURL(s), nil
 	}
@@ -61,8 +61,11 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 				}
 				resolved := normalizeURL(resolvedURL)
 				u, err := url.Parse(resolved)
-				if err != nil || ValidateURL(u) != nil || CheckURLCredentials(u, true) != nil {
+				if err != nil || ValidateURL(u) != nil {
 					return invalid()
+				}
+				if CheckURLCredentials(u, true) != nil {
+					return "", &credentialError{url: resolved, clear: clearURLCredentials(u, true)}
 				}
 				return resolved, nil
 			}
@@ -162,7 +165,7 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 	}
 	// "//bob：secret/@intranet" "//bob:secret＠intranet" は、全角の記号のために権限部全体がホスト名として扱われる。
 	// 名前解決で送らないよう遮断する。正しいホスト名にこれらの文字は現れない。
-	if strings.ContainsAny(u.Host, "\uff1a\uff20") {
+	if hasFullwidthMarks(u.Host) {
 		return errors.New("認証情報を含むホスト名は使用できません")
 	}
 	queryWithSpaces := ""
@@ -226,6 +229,9 @@ func CheckURLCredentials(u *url.URL, includeFragment bool) error {
 	}
 	return nil
 }
+
+// hasFullwidthMarks は s に全角の "：" "＠" があれば true を返す。
+func hasFullwidthMarks(s string) bool { return strings.ContainsAny(s, "\uff1a\uff20") }
 
 // credentialsAcrossParts は "/bob:sec?ret@example.com" "?q=bob:sec#ret@intranet" "?q=bob:s&t@intranet" のように、
 // パスワード内の "?" "#" "&" で URL の部品が分かれた認証情報があれば true を返す。

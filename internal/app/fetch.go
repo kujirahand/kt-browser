@@ -87,6 +87,24 @@ func NewFetcher() *Fetcher {
 // Fetch は rawurl を GET で取得する。HTML 内の meta refresh は最大 MaxRefresh 回まで追従する。
 // 追従を含めた全体に Timeout の期限をかける。
 func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
+	return f.fetch(rawurl, "")
+}
+
+// FetchApproved は、認証情報を含む可能性を承知で利用者が送信を認めた rawurl を取得する。
+// 送信関門を通すのは rawurl そのものへの要求だけで、リダイレクトや meta refresh の先は Fetch と同じく検査する。
+func (f *Fetcher) FetchApproved(rawurl string) (*Result, error) {
+	return f.fetch(rawurl, canonicalURL(rawurl))
+}
+
+// canonicalURL は送信関門が見る形（url.URL.String）に揃えた rawurl を返す。
+func canonicalURL(rawurl string) string {
+	if u, err := url.Parse(rawurl); err == nil {
+		return u.String()
+	}
+	return rawurl
+}
+
+func (f *Fetcher) fetch(rawurl, approved string) (*Result, error) {
 	timeout := f.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -96,7 +114,7 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 
 	// 本文を読み終えた直後に期限が切れた場合も、取得には成功しているので get はエラーにならない。
 	// 期限内に終わらなかった Fetch を成功にしないよう、各 get の後と最後に期限を確かめる。
-	res, err := f.get(ctx, rawurl)
+	res, err := f.get(ctx, rawurl, approved)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -117,7 +135,7 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 		if !ok {
 			break
 		}
-		res, err = f.get(ctx, next)
+		res, err = f.get(ctx, next, approved)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -131,7 +149,8 @@ func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
 	return res, nil
 }
 
-func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
+// get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
+func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, errors.New("URLが不正です")
@@ -164,6 +183,10 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 		}
 		req.URL.User = nil
 		req.Header.Del("Authorization")
+		if approved != "" {
+			// 承認は元の送信先に限るので、承認した URL を Referer でリダイレクト先に渡さない。
+			req.Header.Del("Referer")
+		}
 		if err := core.ValidateURL(req.URL); err != nil {
 			return err
 		}
@@ -179,7 +202,7 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	tracker := &requestTrackingTransport{transport: transport, lastURL: req.URL.String()}
+	tracker := &requestTrackingTransport{transport: transport, lastURL: req.URL.String(), approved: approved}
 	client.Transport = tracker
 	resp, err := client.Do(req)
 	if err != nil {
@@ -256,11 +279,14 @@ func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
 type requestTrackingTransport struct {
 	transport http.RoundTripper
 	lastURL   string
+	approved  string // 利用者が送信を認めた URL。これだけは検査せずに通す
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if err := core.CheckURLCredentials(req.URL, false); err != nil {
-		return nil, err
+	if t.approved == "" || req.URL.String() != t.approved {
+		if err := core.CheckURLCredentials(req.URL, false); err != nil {
+			return nil, err
+		}
 	}
 	t.lastURL = req.URL.String()
 	return t.transport.RoundTrip(req)

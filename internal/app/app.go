@@ -17,7 +17,7 @@ import (
 
 // Options は起動時の設定。
 type Options struct {
-	StartURL string // 最初に開くURL（正規化済み、空なら URL 入力から始める）
+	Start    core.Target // 最初に開く移動先（URL が空なら URL 入力から始める）
 	NoImages bool
 }
 
@@ -27,6 +27,7 @@ const (
 	modeView mode = iota
 	modeURL
 	modeCommand
+	modeConfirm // 認証情報を含むかもしれない入力を送信してよいか確認中
 )
 
 var (
@@ -72,7 +73,9 @@ type App struct {
 	input          []rune
 	cursor         int
 	inputTruncated bool
-	digit          rune // 入力途中のリンク番号の1桁目（0 なら入力なし）
+	pending        core.Target     // modeConfirm で確認中の移動先
+	approved       map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
+	digit          rune            // 入力途中のリンク番号の1桁目（0 なら入力なし）
 
 	status    string
 	statusErr bool
@@ -96,7 +99,7 @@ func Run(opts Options) error {
 	s.EnableMouse()
 
 	a := newApp(s, opts)
-	a.run(opts.StartURL)
+	a.run(opts.Start)
 	return nil
 }
 
@@ -104,9 +107,9 @@ func newApp(s tcell.Screen, opts Options) *App {
 	return &App{screen: s, fetcher: NewFetcher(), noImages: opts.NoImages, contentOnly: true}
 }
 
-func (a *App) run(start string) {
-	if start != "" {
-		a.open(start)
+func (a *App) run(start core.Target) {
+	if start.URL != "" {
+		a.visit(start)
 	} else {
 		a.enterURLMode()
 	}
@@ -157,6 +160,75 @@ func (a *App) currentURL() *url.URL {
 	return u
 }
 
+// openInput は利用者の入力 text を開く。認証情報を含むかもしれなければ、送信する前に確認する。
+// 空の入力なら何もせず入力モードを抜ける。
+func (a *App) openInput(text string) error {
+	target, err := core.ResolveInput(text, a.currentURL())
+	if err != nil {
+		return err
+	}
+	if target.URL == "" {
+		a.leaveInput()
+		return nil
+	}
+	a.visit(target)
+	return nil
+}
+
+func (a *App) visit(target core.Target) {
+	if target.Confirm && !a.approved[canonicalURL(target.URL)] {
+		a.leaveInput()
+		if !a.inputFits(modeConfirm) {
+			// 見えない確認に答えさせないよう、送信せずにやめる。
+			a.setError("画面の" + a.inputMissingDimension(modeConfirm) + "が足りず確認できないため送信しません")
+			return
+		}
+		a.mode, a.pending = modeConfirm, target
+		a.setStatus("")
+		return
+	}
+	a.open(target.URL)
+}
+
+// handleConfirmKey は確認への答えを処理する。既定は「送信しない」なので、y 以外のキーはすべて取り消しとみなす。
+func (a *App) handleConfirmKey(ev *tcell.EventKey) {
+	target := a.pending.URL
+	a.leaveInput()
+	if ev.Key() == tcell.KeyRune && strings.ContainsRune("yYｙＹ", ev.Rune()) {
+		if a.approved == nil {
+			a.approved = make(map[string]bool)
+		}
+		a.approved[canonicalURL(target)] = true
+		a.open(target)
+		return
+	}
+	a.setStatus("送信を取り消しました")
+}
+
+// confirmText は確認の文言を返す。入力には認証情報が含まれうるので、送信先だけを示す。
+// w 桁に収まらなければ、"(y/N)" が切れないよう短い文言にする。
+func (a *App) confirmText(w int) string {
+	dest := "検索サービス"
+	if !a.pending.Search {
+		dest = "接続先"
+		if u, err := url.Parse(a.pending.URL); err == nil && u.Host != "" {
+			dest = " " + u.Host + " "
+		}
+	}
+	for _, text := range []string{
+		"認証情報を含む可能性があります。" + dest + "へ送信しますか？ (y/N)",
+		"認証情報の可能性あり。送信しますか？ (y/N)",
+	} {
+		if core.DisplayWidth(text) <= w {
+			return text
+		}
+	}
+	return confirmShort
+}
+
+// confirmShort は幅の狭い画面での確認の文言。
+const confirmShort = "送信する？ (y/N)"
+
 // open は新しいページへ移動し、成功したら履歴に追加する。
 func (a *App) open(target string) {
 	a.leaveInput()
@@ -197,7 +269,11 @@ func (a *App) load(target string) bool {
 	a.setStatus("読み込み中: " + displayURL(target))
 	a.draw() // 取得はブロッキングなので、先に状態を描画しておく
 
-	res, err := a.fetcher.Fetch(target)
+	fetch := a.fetcher.Fetch
+	if a.approved[canonicalURL(target)] {
+		fetch = a.fetcher.FetchApproved
+	}
+	res, err := fetch(target)
 	if err != nil {
 		a.setError("読み込み失敗: " + redactURLPasswords(err.Error()))
 		return false
@@ -442,13 +518,8 @@ func (a *App) execCommand(text string) {
 	case core.CmdToggle:
 		a.toggle()
 	case core.CmdOpen:
-		target, err := core.NormalizeInput(cmd.URL, a.currentURL())
-		if err != nil {
+		if err := a.openInput(cmd.URL); err != nil {
 			a.setError(err.Error())
-			return
-		}
-		if target != "" {
-			a.open(target)
 		}
 	case core.CmdFollow:
 		a.follow(cmd.Link)
@@ -461,7 +532,7 @@ func (a *App) execCommand(text string) {
 func (a *App) layout() (w, top, bottom int) {
 	w, h := a.screen.Size()
 	top = 1
-	if a.mode == modeURL {
+	if a.mode == modeURL || a.mode == modeConfirm {
 		top = 2
 	}
 	bottom = h - 1
@@ -508,13 +579,15 @@ func (a *App) inputFits(m mode) bool {
 		return h > 2 && w >= 8
 	case modeCommand:
 		return h > 3 && w >= 4
+	case modeConfirm:
+		return h > 2 && w >= core.DisplayWidth(confirmShort)
 	}
 	return true
 }
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if (m == modeURL && w < 8) || (m == modeCommand && w < 4) {
+	if (m == modeURL && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < core.DisplayWidth(confirmShort)) {
 		return "幅"
 	}
 	return "高さ"
@@ -535,6 +608,7 @@ func (a *App) enterInput(m mode) {
 		return
 	}
 	a.mode = m
+	a.pending = core.Target{}
 	a.input, a.cursor = nil, 0
 	a.inputTruncated = false
 }
@@ -542,6 +616,7 @@ func (a *App) enterInput(m mode) {
 func (a *App) leaveInput() {
 	a.digit = 0
 	a.mode = modeView
+	a.pending = core.Target{}
 	a.input, a.cursor = nil, 0
 	a.clampScroll()
 }
@@ -554,21 +629,14 @@ func (a *App) submitInput() {
 	text := string(a.input)
 	switch a.mode {
 	case modeURL:
-		target, err := core.NormalizeInput(text, a.currentURL())
-		if err != nil {
+		if err := a.openInput(text); err != nil {
 			if strings.ContainsAny(text, "@＠") || core.ContainsDecodedCredentials(text) {
 				a.input, a.cursor = nil, 0
 				a.setError(err.Error() + "。入力し直してください")
 			} else {
 				a.setError(err.Error())
 			}
-			return
 		}
-		if target == "" {
-			a.leaveInput()
-			return
-		}
-		a.open(target)
 	case modeCommand:
 		if strings.TrimSpace(text) == "" {
 			a.leaveInput()
@@ -581,6 +649,10 @@ func (a *App) submitInput() {
 // ---- キー入力 ----
 
 func (a *App) handleKey(ev *tcell.EventKey) {
+	if a.mode == modeConfirm && ev.Key() != tcell.KeyCtrlQ {
+		a.handleConfirmKey(ev)
+		return
+	}
 	// どのモードでも有効なキー
 	switch ev.Key() {
 	case tcell.KeyCtrlQ:
@@ -793,6 +865,9 @@ func (a *App) draw() {
 
 	if a.mode == modeURL && a.inputFits(modeURL) {
 		a.drawInput(1, w, "URL> ")
+	}
+	if a.mode == modeConfirm && a.inputFits(modeConfirm) {
+		a.drawText(0, 1, w, a.confirmText(w), stylePrompt)
 	}
 	a.drawBody(top, bottom, w)
 	if a.mode == modeCommand && a.inputFits(modeCommand) {

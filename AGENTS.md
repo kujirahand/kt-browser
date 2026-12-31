@@ -43,6 +43,7 @@ go test -race ./... -count=1
 | `main.go` | 引数の解析と起動。終了コードは正常 0、実行時エラー 1、引数の誤り 2 |
 | `internal/core/` | UI にも通信にも依存しない処理 |
 | `internal/core/url.go` | 入力から URL・検索 URL への変換、URL の検証、認証情報の検出 |
+| `internal/core/input.go` | 利用者の入力を「通す・確認する・拒否する」に分ける `ResolveInput` |
 | `internal/core/render.go` | HTML から `Page`（行とリンク）への変換、折り返し、各種上限 |
 | `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
@@ -57,7 +58,8 @@ go test -race ./... -count=1
 
 ページを開く流れ:
 
-1. `core.NormalizeInput` が入力を URL か DuckDuckGo Lite の検索 URL に変換する
+1. `core.ResolveInput`（内部で `NormalizeInput` を使う）が入力を URL か DuckDuckGo Lite の検索 URL に変換する。
+   認証情報か曖昧なら `App.visit` が確認し、`y` のときだけ先へ進む
 2. `Fetcher.Fetch` が取得し、UTF-8 に変換した `Result` を返す
 3. `core.Render`（プレーンテキストは `app.textPage`）が `Page` を作る
 4. `App.draw` が描画する
@@ -91,9 +93,20 @@ go test -race ./... -count=1
 
 URL のパス・クエリ・フラグメントの検査は、入力ガード・相対リンク・送信関門とも `core.CheckURLCredentials` を使います。
 
-`bob::secret @intranet` は `std::vector @ cppreference` と形が同じで区別できないため、検索に通します（Issue #5）。
-方式の見直し（確認プロンプトへの切り替え）は Issue #2 にあります。
-方式を変える前に、#2 の判断を確認してください。
+#### 曖昧な入力の確認（Issue #2）
+
+形だけでは見分けられない入力は、`ResolveInput` が `Confirm` を立て、画面で `(y/N)` を確認します。
+
+- **拒否:** 1語だけで `user:secret@host` の形になるもの、`/user:sec?ret@host` のように認証文脈の語で始まるもの
+- **確認:** 空白を含むもの、URL の部品をまたぐもの、`bob::secret @intranet`（`std::vector @ cppreference` と同じ形）
+- **そのまま通す:** 上のどちらでもないもの。レビューの回帰テストで通すと決めた例は、確認も出さない
+
+守ること:
+
+- 利用者の入力は `NormalizeInput` ではなく `ResolveInput` に渡す。`NormalizeInput` は `::` などの曖昧な形を黙って通す
+- 確認の既定は「送信しない」。確認の文言に入力の内容を出さない。確認を表示できない画面では送信しない
+- 承認は、その URL への要求だけに効かせる（`Fetcher.FetchApproved`）。リダイレクト先や meta refresh の先には
+  引き継がず、`Referer` でも渡さない
 
 ### 信頼できない HTML に備える
 

@@ -76,6 +76,21 @@ In URL / command input: `Enter` submits, `Esc` cancels, `←` `→` `Home` `End`
 (`Ctrl+A` / `Ctrl+E`) move the cursor, `Backspace` / `Delete` delete, `Ctrl+U`
 clears the line.
 
+## Confirming possible credentials
+
+Before sending your input to the search service or a site, KTB checks whether it contains credentials such as
+`username:password@host`.
+
+- Clear cases without spaces, such as `lookup user:secret@example.com`, are rejected with an error and not sent.
+- When KTB cannot tell, as with `bob: my secret @example.com` or `std::vector @ cppreference`, it asks
+  「認証情報を含む可能性があります。…へ送信しますか？ (y/N)」 ("This may contain credentials. Send it to …?").
+  Press `y` to send. Any other key cancels (`Ctrl+Q` quits).
+- Once you approve a URL, reload, back and forward do not ask again until you quit. The approval does not apply to
+  redirect targets.
+
+Credentials entered as `https://user:password@host/` are used for Basic authentication with that site.
+Links in pages are never confirmed: those that look like they contain credentials cannot be opened.
+
 ## Commands
 
 Type `:` then a command and press `Enter`. The leading `:` is optional.
