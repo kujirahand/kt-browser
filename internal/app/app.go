@@ -18,7 +18,8 @@ import (
 // Options は起動時の設定。
 type Options struct {
 	Start    core.Target // 最初に開く移動先（URL が空なら URL 入力から始める）
-	NoImages bool
+	NoImages bool        // 画像を OFF にして始める
+	graphics graphics    // 端末に画像を表示する方法（Run が端末に問い合わせて決める）
 }
 
 type mode int
@@ -61,7 +62,8 @@ type App struct {
 	screen   tcell.Screen
 	fetcher  *Fetcher
 	history  core.History
-	noImages bool
+	noImages bool // 画像を OFF にしている（端末が対応していないときは gfx が nil）
+	pageImages
 
 	res         *Result
 	page        *core.Page
@@ -88,6 +90,7 @@ type App struct {
 
 // Run は端末を初期化してブラウザを起動し、終了するまで戻らない。
 func Run(opts Options) error {
+	opts.graphics = probeGraphics()
 	s, err := tcell.NewScreen()
 	if err != nil {
 		return fmt.Errorf("端末を開けません（端末上で実行してください）: %w", err)
@@ -99,12 +102,15 @@ func Run(opts Options) error {
 	s.EnableMouse()
 
 	a := newApp(s, opts)
+	defer a.resetImages() // 終了後の端末に画像のデータを残さない（Fini より先に動く）
 	a.run(opts.Start)
 	return nil
 }
 
 func newApp(s tcell.Screen, opts Options) *App {
-	return &App{screen: s, fetcher: NewFetcher(), noImages: opts.NoImages, contentOnly: true}
+	a := &App{screen: s, fetcher: NewFetcher(), noImages: opts.NoImages, contentOnly: true}
+	a.gfx = opts.graphics.setup(s)
+	return a
 }
 
 func (a *App) run(start core.Target) {
@@ -126,6 +132,8 @@ func (a *App) run(start core.Target) {
 		case *tcell.EventMouse:
 			a.handleMouse(ev)
 		}
+		// 画像が届いた知らせはイベントの待ち行列があふれると失われるので、どのイベントの後でも確かめる
+		a.collectImages()
 	}
 }
 
@@ -137,14 +145,6 @@ func (a *App) setStatus(msg string) {
 
 func (a *App) setError(msg string) {
 	a.status, a.statusErr = msg, true
-}
-
-func (a *App) showImageNotice() {
-	if a.noImages {
-		a.setStatus("画像は無効です（--no-images）。画像表示は段階4で対応予定です")
-		return
-	}
-	a.setStatus("画像表示は未実装です（段階4で対応予定）")
 }
 
 // ---- ページの取得と表示 ----
@@ -279,12 +279,14 @@ func (a *App) load(target string) bool {
 		return false
 	}
 	w, _ := a.screen.Size()
-	page, err := renderResult(res, a.contentOnly, w)
+	page, err := a.render(res, w)
 	if err != nil {
 		a.setError("表示に失敗しました: " + err.Error())
 		return false
 	}
+	a.resetImages()
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
+	a.requestImages()
 	a.setStatus("")
 	if page.Simplified {
 		a.setStatus("入れ子が深いため簡易表示（リンク不可）")
@@ -296,6 +298,7 @@ func (a *App) load(target string) bool {
 }
 
 func (a *App) resize() {
+	a.invalidateImages()
 	if a.digit != 0 {
 		a.digit = 0
 		a.setStatus("リンク番号の入力を取り消しました")
@@ -314,12 +317,16 @@ func (a *App) rerender() {
 		return
 	}
 	w, _ := a.screen.Size()
-	page, err := renderResult(a.res, a.contentOnly, w)
+	page, err := a.render(a.res, w)
 	if err != nil {
 		a.setError("表示に失敗しました: " + err.Error())
 		return
 	}
+	top, _, _ := a.rowAt(a.scroll)
 	a.page, a.renderWidth = page, w
+	a.requestImages()
+	a.layoutImages()
+	a.scroll = a.rowOfLine(top)
 	a.clampScroll()
 }
 
@@ -553,11 +560,7 @@ func (a *App) scrollBy(n int) {
 }
 
 func (a *App) clampScroll() {
-	lines := 0
-	if a.page != nil {
-		lines = len(a.page.Lines)
-	}
-	a.scroll = min(a.scroll, lines-a.bodyHeight())
+	a.scroll = min(a.scroll, a.rowCount()-a.bodyHeight())
 	a.scroll = max(a.scroll, 0)
 }
 
@@ -675,7 +678,7 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		return
 	case tcell.KeyCtrlG, tcell.KeyTab: // 端末では Ctrl+I は Tab と区別できない
 		a.digit = 0
-		a.showImageNotice()
+		a.toggleImages()
 		return
 	case tcell.KeyEscape:
 		switch {
@@ -831,8 +834,8 @@ func (a *App) click(x, y int) {
 	if a.page == nil || y < top || y >= bottom {
 		return
 	}
-	i := a.scroll + y - top
-	if i >= len(a.page.Lines) {
+	i, place, _ := a.rowAt(a.scroll + y - top)
+	if place >= 0 || i >= len(a.page.Lines) {
 		return
 	}
 	spans, ok := a.drawnLinks[y]
@@ -855,6 +858,7 @@ func (a *App) draw() {
 	s.HideCursor()
 	a.hits = a.hits[:0]
 	a.drawnLinks = make(map[int][]core.LinkSpan)
+	a.regions = nil
 	a.clampScroll()
 
 	w, top, bottom := a.layout()
@@ -877,7 +881,7 @@ func (a *App) draw() {
 	if h > 1 {
 		a.drawBottomBar(h-1, w)
 	}
-	s.Show()
+	a.show()
 }
 
 func (a *App) topBarText() string {
@@ -923,6 +927,9 @@ func (a *App) newRowWriter(x, y, maxX int) *rowWriter {
 func (w *rowWriter) put(r rune, style tcell.Style) bool {
 	if unicode.IsControl(r) {
 		return true
+	}
+	if r == placeholder {
+		r = unicode.ReplacementChar // ページの文字で画像の表示を偽装させない（幅は同じ）
 	}
 	rw := core.RuneWidth(r)
 	if rw == 0 {
@@ -1009,7 +1016,11 @@ func (a *App) drawBody(top, bottom, w int) {
 		return
 	}
 	for y := top; y < bottom; y++ {
-		i := a.scroll + y - top
+		i, place, row := a.rowAt(a.scroll + y - top)
+		if place >= 0 {
+			a.drawImageRow(y, place, row)
+			continue
+		}
 		if i >= len(a.page.Lines) {
 			break
 		}
@@ -1201,6 +1212,11 @@ func (a *App) drawModeLabel(x, y, w int) int {
 	x0 := x
 	x = a.drawText(x, y, w, label, styleBar)
 	a.addHit(y, x0, x, a.toggle)
+	if a.gfx != nil && a.noImages {
+		x0 = x
+		x = a.drawText(x, y, w, "[画像OFF]", styleBar)
+		a.addHit(y, x0, x, a.toggleImages)
+	}
 	return x
 }
 
