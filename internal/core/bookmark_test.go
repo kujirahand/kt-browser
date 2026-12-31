@@ -178,3 +178,63 @@ func TestParseCursorMode(t *testing.T) {
 		t.Errorf("list = %v, %v", list, err)
 	}
 }
+
+func TestParseColors(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want ColorConfig
+		bad  bool
+	}{
+		{"", ColorConfig{}, false},
+		{"[ui]\nlanguage = \"ja\"\n", ColorConfig{}, false},
+		{
+			"[color]\nlink = \"cyan\" # comment\nlink_label_fg = 'black'\nlink_label_bg = \"#005f87\"\n",
+			ColorConfig{Link: "cyan", LinkLabelFG: "black", LinkLabelBG: "#005f87"},
+			false,
+		},
+		{
+			"[color]\nLink_Label_BG = \" 30 \"\n",
+			ColorConfig{LinkLabelBG: "30"},
+			false,
+		},
+		{
+			"color.link = \"aqua\"\ncolor.link_label_fg = \"white\"\ncolor.link_label_bg = \"navy\"\n",
+			ColorConfig{Link: "aqua", LinkLabelFG: "white", LinkLabelBG: "navy"},
+			false,
+		},
+		{
+			"[other]\nlink_label_bg = \"red\"\n[[color]]\nlink_label_bg = \"green\"\n",
+			ColorConfig{},
+			false,
+		},
+		{
+			"[x]\na = \"\"\"\n[color]\nlink_label_bg = \"red\"\n\"\"\"\n",
+			ColorConfig{},
+			false,
+		},
+		{
+			"[color]\nlink_label_fg = \"black\"\nlink_label_bg = 231\n",
+			ColorConfig{LinkLabelFG: "black"},
+			true,
+		},
+		{
+			"[color]\nlink_label_bg = \"\"\"blue\"\"\"\n",
+			ColorConfig{},
+			true,
+		},
+		{
+			"[color\n",
+			ColorConfig{},
+			true,
+		},
+	} {
+		got, err := ParseColors(c.src)
+		if got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: got %+v, err %v; want %+v, bad=%v", c.src, got, err, c.want, c.bad)
+		}
+	}
+	// [color] の誤りで、ブックマークまで使えなくしない
+	if list, err := ParseBookmarks("[color]\nlink_label_bg = 1\n[bookmark]\n0 = {\"url\" = \"https://b.test/\"}\n"); err != nil || len(list) != 1 {
+		t.Errorf("list = %v, %v", list, err)
+	}
+}
