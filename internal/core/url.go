@@ -544,6 +544,9 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		if first >= at {
 			return false
 		}
+		if nextSpace[i] > first {
+			return true
+		}
 		if e := spaceRun[at]; e > last+1 && prevSpace[e] > last {
 			return false
 		}
@@ -738,6 +741,7 @@ func exemptColons(s string) (exempt, port, atPort, weak, firstPath []bool) {
 	// hostStart は cached から始まる語の先頭の "(" などの括弧・引用符を除いた位置、literalEnd はそこから始まる
 	// IPv6 リテラルの閉じ括弧の位置（なければ -1）。語の最初のコロンで求め、同じ語の後のコロンでは使い回す。
 	cached, hostStart, literalEnd := -1, 0, -1
+	labelHost := false
 	for i := 0; i < n; {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		switch {
@@ -761,14 +765,16 @@ func exemptColons(s string) (exempt, port, atPort, weak, firstPath []bool) {
 				if hostStart < i && s[hostStart] == '[' {
 					literalEnd = ipv6LiteralEnd(s, hostStart)
 				}
+				labelHost = singleLabelHost(s[hostStart:i])
 			}
 			// コロンの直前の語がポート番号を付けるホストらしい（ドットを含む、localhost、角括弧で囲まれた IPv6 リテラル）か。
 			var portHost bool
 			if hostStart < i && s[hostStart] == '[' {
 				portHost = literalEnd == i-1
 			} else {
-				portHost = lastDot[i] >= wordStart || singleLabelHost(s[hostStart:i])
+				portHost = lastDot[i] >= wordStart || labelHost
 			}
+			labelHost = false // 以後の同じ語の候補にはこのコロンが含まれる。
 			next, _ := utf8.DecodeRuneInString(s[i+1:])
 			if portHost && portFollows(s[i+1:]) && !(afterAt && nextAt[i] < nextSpace[i]) {
 				exempt[i], port[i], atPort[i] = true, true, afterAt

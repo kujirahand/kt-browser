@@ -1216,7 +1216,7 @@ func redactAuthorities(s string) string {
 			if colon < 0 {
 				if i < len(decoded) {
 					next, _ := utf8.DecodeRune(decoded[i:])
-					if unicode.IsSpace(next) {
+					if unicode.IsSpace(next) && s[starts[i]] != '%' {
 						continue
 					}
 				}
