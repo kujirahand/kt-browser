@@ -66,3 +66,25 @@ func TestInvalidFlagDoesNotExposePassword(t *testing.T) {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
 }
+
+// TestRunVersion は、インストーラーが動作確認に使う --version が端末なしで成功することを確かめる。
+func TestRunVersion(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = stdout }()
+	version = "v1.2.3"
+	defer func() { version = "" }()
+	code := run([]string{"--version"})
+	w.Close()
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "kt-browser v1.2.3\n"; code != 0 || string(out) != want {
+		t.Errorf("run(--version) = %d, %q; want 0, %q", code, out, want)
+	}
+}
