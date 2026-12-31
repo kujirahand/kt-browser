@@ -294,10 +294,15 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		j.retryAt = j.now().Add(cookieRetryInterval)
 	}
 	fresh := j.path != "" && j.refresh(now)
+	var accepted []cookieUpdate
 	for _, up := range updates {
 		_, existed := j.set.data[up.key]
-		if !j.set.apply(up, now) || j.path == "" {
+		if !j.set.apply(up, now) {
 			continue // 拒否したものを保存待ちに入れると、後で状況が変わったときに保存してしまう
+		}
+		accepted = append(accepted, up)
+		if j.path == "" {
+			continue
 		}
 		if fresh && !existed && up.data.expired(now) {
 			continue // ない Cookie の削除を大量に指示されても、保存待ちをあふれさせない
@@ -310,7 +315,7 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		}
 		j.pending = append(j.pending, up)
 	}
-	j.set.prune(now, updates)
+	j.set.prune(now, accepted)
 	for i, p := range j.pending {
 		if _, ok := j.set.data[p.key]; !ok { // 件数の制限で消えたものは、ファイルからも消す
 			j.pending[i].data = cookieData{expires: 1}
@@ -601,16 +606,22 @@ func (j *cookieJar) save(updates []cookieUpdate) error {
 	}
 	now, changed := j.now(), false
 	merged.pruneHuge(now)
-	for _, list := range [][]cookieUpdate{j.pending, updates} {
+	apply := func(list []cookieUpdate) []cookieUpdate { // 受け入れたものだけを返す
+		var accepted []cookieUpdate
 		for _, up := range list {
 			old, existed := merged.data[up.key]
-			merged.apply(up, now)
+			if merged.apply(up, now) {
+				accepted = append(accepted, up)
+			}
 			d, exists := merged.data[up.key]
 			changed = changed || existed != exists || old != d
 		}
+		return accepted
 	}
+	pending := apply(j.pending)
+	latest := apply(updates)
 	// 保存待ちのものも、受け取ったときと同じように優先して残す
-	changed = merged.prune(now, updates, j.pending) || changed
+	changed = merged.prune(now, latest, pending) || changed
 	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
 		if err := replaceCookieFile(path, &merged); err != nil {
 			return err

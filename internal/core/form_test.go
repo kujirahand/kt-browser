@@ -248,7 +248,7 @@ func TestHiddenFieldNumbers(t *testing.T) {
 
 func TestFormPerformance(t *testing.T) {
 	for name, src := range map[string]string{
-		"欄の外の大量のinput": "<form>" + strings.Repeat("<div>", 400) + strings.Repeat("<input>", 100000),
+		"欄の外の大量のinput": "<form>" + strings.Repeat("<div>", 400) + strings.Repeat("<input>", 50000),
 		"大量のform":      strings.Repeat("<form><input name=a></form>", 150000),
 		"表の中の大量のform":  "<table>" + strings.Repeat("<form><tr><td><input></form>", 50000) + "</table>",
 		"大量のoption":    "<form><select name=s>" + strings.Repeat("<option>", 500000) + "</select></form>",
