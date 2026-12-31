@@ -1,0 +1,119 @@
+# AGENTS.md
+
+このリポジトリで作業するコーディングエージェント向けの説明です。
+利用者向けの使い方・キー操作・制限は `README-ja.md`（英語版は `README.md`）にあります。
+
+## 概要
+
+KTB（kt-browser）は、Go 製の端末用テキストブラウザです。Python 版
+（<https://github.com/kujirahand/tui-browser-python>）を段階的に Go で作り直しています。
+
+現在は段階1（取得・表示・リンク移動・履歴・検索・コマンド）まで実装済みです。
+フォーム（段階2）、Cookie（段階3）、画像（段階4）、i18n（段階5）は未実装です。
+`--no-images` は受け付けるだけで、まだ効果はありません。全体計画は Issue #1 にあります。
+
+## コマンド
+
+Go 1.27.5 以降が必要です（下限は `go.mod` で固定）。
+
+```sh
+go build -o ktb .                 # ビルド（just build）
+go run . https://example.com      # 起動（just run URL）。端末が必要
+go test ./...                     # 全テスト（just test）
+go test ./internal/core -run TestReview53   # 一部だけ実行
+```
+
+CI はまだありません（Issue #7）。コミット前に次をすべて手元で実行してください。
+
+```sh
+gofmt -l .                        # 出力がないこと
+go vet ./...
+go test ./... -count=1
+go test -race ./... -count=1
+```
+
+依存を変えたときは `govulncheck ./...` も実行します。画面や入力を変えたときは、
+端末で起動・リンク移動・終了を確かめます。
+
+## 構成
+
+| パス | 役割 |
+| --- | --- |
+| `main.go` | 引数の解析と起動。終了コードは正常 0、実行時エラー 1、引数の誤り 2 |
+| `internal/core/` | UI にも通信にも依存しない処理 |
+| `internal/core/url.go` | 入力から URL・検索 URL への変換、URL の検証、認証情報の検出 |
+| `internal/core/render.go` | HTML から `Page`（行とリンク）への変換、折り返し、各種上限 |
+| `internal/core/command.go` | `:open` などのコマンドの解析 |
+| `internal/core/history.go` | 戻る・進むの履歴 |
+| `internal/core/refresh.go` | meta refresh の `content` の解析 |
+| `internal/core/width.go` | 文字の表示幅 |
+| `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
+| `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門 |
+
+依存の向きは `main` → `app` → `core` です。`core` から `app`・tcell・`net/http` を
+使わないでください。
+
+ページを開く流れ:
+
+1. `core.NormalizeInput` が入力を URL か DuckDuckGo Lite の検索 URL に変換する
+2. `Fetcher.Fetch` が取得し、UTF-8 に変換した `Result` を返す
+3. `core.Render`（プレーンテキストは `app.textPage`）が `Page` を作る
+4. `App.draw` が描画する
+
+`App` は `Result` を保持し、画面幅や表示モードが変わると再取得せずに描き直します。
+取得は UI のイベントループをブロックする作りで、読み込み中はキー操作を受け付けません。
+
+## 守ること
+
+### 認証情報を漏らさない
+
+`user:password@host` とその変形（パーセントエンコード、全角の `：` `＠`、空白や `/` を含む
+パスワードなど）を、検索サービスや閲覧先に送らず、画面にも出さないための仕組みが3か所あります。
+
+- **入力ガード:** `NormalizeInput` と `containsDecodedCredentials`（`url.go`）。
+  ページ内の相対リンクも `render.go` の `resolve` で検査する
+- **送信関門:** `requestTrackingTransport.RoundTrip`（`fetch.go`）。
+  リダイレクト先を含むすべてのリクエストのパスとクエリを検査する
+- **伏字:** `displayURL`、`redactURLPasswords`、`redactAuthorities`（`app.go`）。
+  URL やエラーを画面に出すときは必ず通す
+
+例外として、`https://user:password@host/` のように URL の正規の位置に明示的に入力された
+認証情報は、そのサイトへの Basic 認証として使います。リダイレクト先には引き継ぎません。
+
+判定はヒューリスティクスで、条件を1つ変えると別の入力が壊れやすい部分です。変更するときは:
+
+- 遮断すべき例と通すべき例の**両方**を回帰テストに加える。`Help:Contents` のような通常の URL や、
+  時刻・ポート番号・メールアドレスを含む検索語を拒否しないことも確かめる
+- 入力ガードと送信関門の判定が食い違わないようにする
+- 入力の長さに対して線形時間を保つ。コロンや `@` ごとに文字列全体を走査し直さない
+
+既知の誤拒否は Issue #5、方式の見直し（確認プロンプトへの切り替え）は Issue #2 にあります。
+方式を変える前に、#2 の判断を確認してください。
+
+### 信頼できない HTML に備える
+
+- 本文サイズ・行数・セル数・リンク数・URL 長・処理量には上限がある（`render.go` 冒頭の定数と
+  `fetch.go` の `Default*`）。新しい処理も上限の内側に収める
+- 深い入れ子でスタックを使い切らないよう、木の走査は反復で行うか `maxDepth` で制限する
+- 番号ラベルが画面に出ないリンクは登録しない。見えないリンクを番号で開けないようにするため
+- ページ由来の制御文字を端末に出さない。文字は `rowWriter` を通して描く
+
+### 表示幅
+
+桁の計算には `core.RuneWidth` か `core.DisplayWidth` を使います。`len` や文字数で代用すると、
+全角文字や結合文字でリンクのクリック位置がずれます。
+
+## テスト
+
+- 外部サイトに接続しない。通信は `httptest.NewServer` か差し替えた `RoundTripper` で試す
+- 画面は `tcell.SimulationScreen` を使う（`app_test.go` の `newTestApp`）
+- `*_reviewNN_test.go` は、レビュー NN 回目の指摘に対する回帰テスト。通すために削除したり
+  条件を緩めたりしない
+- 処理時間の上限を確かめるテストがある。失敗したら、上限を延ばす前に計算量の悪化を疑う
+
+## 書き方
+
+- コメント・画面の文言・エラーメッセージ・コミットメッセージは日本語
+- コメントには、処理の内容より「なぜそうするか」と具体的な入力例を書く
+- 依存は最小限にし、標準ライブラリを優先する
+- キー操作・コマンド・制限を変えたら、`README.md` と `README-ja.md` の両方を更新する
