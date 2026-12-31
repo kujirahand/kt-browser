@@ -344,6 +344,22 @@ func TestCookieFileOverLimitSecure(t *testing.T) {
 	}
 }
 
+// 期限切れの Cookie と同じ名前の新しい Cookie は、最も新しいものとして扱う。
+func TestCookieReplacesExpired(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	body := cookieFileHeader + "\na.test\tFALSE\t/\tFALSE\t1\tsid\told\n"
+	for i := 1; i < maxCookiesPerDomain; i++ {
+		body += fmt.Sprintf("a.test\tFALSE\t/\tFALSE\t\tc%d\t1\n", i)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, newCookieJar(path), "https://a.test/", "sid=new; Secure; Path=/", "extra=1; Path=/")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "sid=new") || strings.Contains(got, "c1=") {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")

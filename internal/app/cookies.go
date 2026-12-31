@@ -340,6 +340,9 @@ func (s *cookieSet) apply(up cookieUpdate, now time.Time) bool {
 	if up.data.expired(now) {
 		s.remove(up.key)
 	} else {
+		if s.data[up.key].expired(now) { // 期限切れの Cookie の順番を引き継いで、先に消されないようにする
+			s.remove(up.key)
+		}
 		s.set(up.key, up.data)
 	}
 	return true
