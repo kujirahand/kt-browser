@@ -262,6 +262,26 @@ func TestCookiePendingRejected(t *testing.T) {
 	}
 }
 
+// 他の ktb がロックしていて保存できないときも、最新のファイルにある https 用の Cookie を守る。
+func TestCookieFileLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	a := newCookieJar(path)
+	receive(t, newCookieJar(path), "https://a.test/", "sid=login; Secure; Path=/")
+	unlock, err := lockFile(path + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, a, "http://a.test/", "sid=plain; Path=/", "aux=1; Path=/")
+	unlock()
+	if got := a.header(cookieURL(t, "https://a.test/")); got != "sid=login; aux=1" {
+		t.Errorf("メモリ上 = %q", got)
+	}
+	a.flush()
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "sid=login; aux=1" {
+		t.Errorf("保存後 = %q", got)
+	}
+}
+
 // 件数の制限と https 用の Cookie の保護は、メモリではなく最新のファイルに対して調べる。
 func TestCookieFileFreshState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
