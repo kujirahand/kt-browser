@@ -787,6 +787,11 @@ var messages = map[string][3]string{
 		"请将 FrontPage 的值用引号括起来写在一行内",
 		"FrontPage 값은 따옴표로 묶어 한 줄에 쓰세요",
 	},
+	"cursor_mode の値は true か false を書いてください": {
+		"Write true or false for cursor_mode",
+		"请为 cursor_mode 填写 true 或 false",
+		"cursor_mode 값은 true 또는 false로 쓰세요",
+	},
 	"Enter で検索、Esc で取り消し": {
 		"Enter to search, Esc to cancel",
 		"按 Enter 搜索，按 Esc 取消",
@@ -946,20 +951,20 @@ var messages = map[string][3]string{
 		"选择中（y 复制 / v 字符 / V 行 / Esc 结束）",
 		"선택 중 (y 복사 / v 문자 / V 줄 / Esc 종료)",
 	},
-	"カーソルモード（v 文字 / V 行 / Enter リンク / Esc 終了）": {
-		"Cursor mode (v characters / V lines / Enter link / Esc end)",
-		"光标模式（v 字符 / V 行 / Enter 链接 / Esc 结束）",
-		"커서 모드 (v 문자 / V 줄 / Enter 링크 / Esc 종료)",
+	"カーソルモード（v 文字 / V 行 / Enter 開く / Esc 終了）": {
+		"Cursor mode (v characters / V lines / Enter open / Esc end)",
+		"光标模式（v 字符 / V 行 / Enter 打开 / Esc 结束）",
+		"커서 모드 (v 문자 / V 줄 / Enter 열기 / Esc 종료)",
 	},
 	"カーソルモードを終了しました": {
 		"Cursor mode ended",
 		"已退出光标模式",
 		"커서 모드를 종료했습니다",
 	},
-	"カーソルモード（v / V で選択、リンク上で Enter で開く）": {
-		"Cursor mode (v / V to select, Enter on a link to open)",
-		"光标模式（按 v / V 选择，在链接上按 Enter 打开）",
-		"커서 모드 (v / V로 선택, 링크에서 Enter로 열기)",
+	"カーソルモードの切り替え（v / V で選択、リンクや欄で Enter）": {
+		"Toggle cursor mode (v / V to select, Enter on a link or field)",
+		"切换光标模式（按 v / V 选择，在链接或栏位上按 Enter）",
+		"커서 모드 전환 (v / V로 선택, 링크나 입력란에서 Enter)",
 	},
 	"選択をやめました": {
 		"Selection ended",

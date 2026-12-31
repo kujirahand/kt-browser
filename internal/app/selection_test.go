@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -438,5 +439,116 @@ func TestCursorModeEnterLink(t *testing.T) {
 	pressKey(a, tcell.KeyEnter)
 	if a.res.FinalURL != startURL || a.selecting() == nil {
 		t.Errorf("画面端で切れたリンクを開いた: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+}
+
+// a キーでカーソルモードとページモードを切り替えられること（選択中の a は無視する）。
+func TestCursorModeToggle(t *testing.T) {
+	a, _, _ := newSelectApp(t, "<p>abcde")
+	pressRune(a, 'a')
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("カーソルモードに入れない: sel = %+v", a.sel)
+	}
+	pressRune(a, 'a')
+	if a.selecting() != nil {
+		t.Errorf("a キーでページモードに戻らない: sel = %+v", a.sel)
+	}
+	// 選択中の a は何もしない
+	pressRune(a, 'a')
+	pressRune(a, 'v')
+	pressRune(a, 'a')
+	if a.selecting() == nil || !a.sel.active {
+		t.Errorf("選択中の a で状態が変わった: sel = %+v", a.sel)
+	}
+}
+
+// カーソルモードでフォームの欄の上にあるとき Enter を押すと、その欄を操作できる。
+func TestCursorModeEnterField(t *testing.T) {
+	const body = `<form action="/search"><p><input name="q"><p><input type="checkbox" name="ok" value="1">同意<p><select name="s"><option value="a">A</option><option value="b">B</option></select><p><button type="submit">検索</button></form>`
+
+	// テキスト入力欄の上で Enter → 編集モード（modeField）に入る
+	a, s, _ := newSelectApp(t, body)
+	pressRune(a, 'a')
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeField || a.selecting() != nil {
+		t.Fatalf("テキスト欄で Enter: mode = %v, sel = %+v", a.mode, a.sel)
+	}
+	typeKeys(a, "golang")
+	if a.mode != modeView || !strings.Contains(bodyText(a), "F1q: golang") {
+		t.Errorf("入力後: mode = %v, body = %q", a.mode, bodyText(a))
+	}
+
+	// チェックボックスと select の上で Enter → 値を切り替え、カーソルモードを保つ
+	pressRune(a, 'a')
+	pressRune(a, 'j')
+	pressRune(a, 'j') // F2[ ] ok の行
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeView || a.selecting() == nil || a.sel.active || !strings.Contains(bodyText(a), "F2[x]") {
+		t.Errorf("チェックボックスで Enter: mode = %v, sel = %+v, body = %q", a.mode, a.sel, bodyText(a))
+	}
+	pressRune(a, 'j')
+	pressRune(a, 'j') // F3s: A の行
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeView || a.selecting() == nil || a.sel.active || !strings.Contains(bodyText(a), "F3s: B") {
+		t.Errorf("select で Enter: mode = %v, sel = %+v, body = %q", a.mode, a.sel, bodyText(a))
+	}
+
+	// 送信ボタンの上で Enter → フォームを送信して移動し、カーソルモードを終える
+	pressRune(a, 'j')
+	pressRune(a, 'j') // F4[検索] の行
+	a.draw()
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != "https://h.test/search?q=golang&ok=1&s=b" || a.selecting() != nil {
+		t.Errorf("送信ボタンで Enter: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// カーソルの行をマウスホイールで画面外へ送ると、欄の上でも Enter で操作しない
+	a, s, _ = newSelectApp(t, `<form><p><input name="q"></form>`+numbered(30, 1))
+	pressRune(a, 'a')
+	mouse(a, 0, 1, tcell.WheelDown)
+	a.draw()
+	if _, _, visible := s.GetCursor(); visible {
+		t.Fatal("画面外のカーソルが表示されている")
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.mode != modeView || a.selecting() == nil {
+		t.Errorf("画面外の欄を操作した: mode = %v, sel = %+v", a.mode, a.sel)
+	}
+}
+
+// 設定ファイルの [ui] cursor_mode = true で、ページを開いたときにカーソルモードで始まる。
+func TestDefaultCursorMode(t *testing.T) {
+	a, _, _ := newSelectApp(t, `<p><a href="/next">next</a>`)
+	cfg := filepath.Join(t.TempDir(), "config.toml")
+	writeFile(t, cfg, "[ui]\ncursor_mode = true\n")
+	a.bookmarks.path = cfg
+	a.loadCursorMode()
+	if !a.defaultCursorMode {
+		t.Fatal("cursor_mode = true を読み込めない")
+	}
+	// 別のページへ移動するとカーソルモードで始まる
+	a.open("https://h.test/next")
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("遷移後にカーソルモードにならない: sel = %+v", a.sel)
+	}
+	// a キーでページモードに切り替えられる
+	pressRune(a, 'a')
+	if a.selecting() != nil {
+		t.Fatalf("ページモードに切り替えられない: sel = %+v", a.sel)
+	}
+	// 戻る（スナップショット復元）でもカーソルモードで始まる
+	a.back()
+	if a.selecting() == nil || a.sel.active {
+		t.Fatalf("戻るでカーソルモードにならない: sel = %+v", a.sel)
+	}
+	// 不正な値では既定の false のままにする
+	a.defaultCursorMode = false
+	writeFile(t, cfg, "[ui]\ncursor_mode = 1\n")
+	a.loadCursorMode()
+	if a.defaultCursorMode {
+		t.Error("不正な cursor_mode を true にした")
 	}
 }

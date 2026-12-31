@@ -97,14 +97,15 @@ type App struct {
 	snapOrder  []int
 	snapBytes  int64
 	pageImages
-	bookmarks bookmarkStore
-	sel       *selection
-	drag      mouseDrag
-	link      linkInfo
-	clipboard copyFunc
-	inputs    inputHistory
-	browser   func(target string) error // OS の既定のブラウザで開く
-	find      findState
+	bookmarks         bookmarkStore
+	defaultCursorMode bool // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
+	sel               *selection
+	drag              mouseDrag
+	link              linkInfo
+	clipboard         copyFunc
+	inputs            inputHistory
+	browser           func(target string) error // OS の既定のブラウザで開く
+	find              findState
 
 	res         *Result
 	page        *core.Page
@@ -154,6 +155,7 @@ func Run(opts Options) error {
 	a := newApp(s, opts)
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.bookmarks.path = i18n.ConfigPath()
+	a.loadCursorMode()
 	a.clipboard = systemClipboard(s)
 	a.browser = systemBrowser
 	if !opts.NoCache {
@@ -495,6 +497,7 @@ func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 			a.showJumpStatus(true)
 		}
 	}
+	a.enterDefaultCursorMode()
 	return true
 }
 
@@ -627,6 +630,7 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 		a.setError(msg)
 	}
 	a.scrollTo(pos)
+	a.enterDefaultCursorMode()
 	return true
 }
 
@@ -1386,19 +1390,8 @@ func (a *App) click(x, y int) {
 		a.follow(n)
 		return
 	}
-	i, ok := a.lineAt(y)
-	if !ok {
-		return
-	}
-	fields, ok := a.drawnFields[y]
-	if !ok {
-		fields = a.page.Lines[i].Fields
-	}
-	for _, sp := range fields {
-		if x >= sp.Start && x < sp.End {
-			a.activateField(sp.Index)
-			return
-		}
+	if n := a.fieldAt(x, y); n > 0 {
+		a.activateField(n)
 	}
 }
 
@@ -1421,6 +1414,24 @@ func (a *App) linkAt(x, y int) int {
 	spans, ok := a.drawnLinks[y]
 	if !ok {
 		spans = a.page.Lines[i].Links
+	}
+	for _, sp := range spans {
+		if x >= sp.Start && x < sp.End {
+			return sp.Index
+		}
+	}
+	return 0
+}
+
+// fieldAt は画面の (x, y) にあるフォームの欄の番号を返す。なければ 0。
+func (a *App) fieldAt(x, y int) int {
+	i, ok := a.lineAt(y)
+	if !ok {
+		return 0
+	}
+	spans, ok := a.drawnFields[y]
+	if !ok {
+		spans = a.page.Lines[i].Fields
 	}
 	for _, sp := range spans {
 		if x >= sp.Start && x < sp.End {

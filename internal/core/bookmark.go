@@ -20,6 +20,7 @@ var (
 	ErrConfigSyntax     = i18n.Error("設定ファイルの形式が正しくありません")
 	ErrBookmarkTable    = i18n.Error("設定ファイルの [bookmark] を読み取れません")
 	ErrFrontPage        = i18n.Error("FrontPage の値は、引用符で囲んで1行に書いてください")
+	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
 )
 
 // Bookmark は設定ファイル（TOML）の [bookmark] にある `0 = {"title" = "…", "url" = "…", "memo" = "…"}` の1行。
@@ -36,8 +37,10 @@ type configFile struct {
 	next    int // 次に追加するブックマークの番号。使われている番号より大きい
 	last    int // [bookmark] の最後の項目が終わる行。項目がなければ header
 
-	frontPage    string // [ui] の FrontPage
-	badFrontPage bool   // FrontPage が、1行に書いた文字列でない
+	frontPage     string // [ui] の FrontPage
+	badFrontPage  bool   // FrontPage が、1行に書いた文字列でない
+	cursorMode    bool   // [ui] の cursor_mode
+	badCursorMode bool   // cursor_mode が true / false でない
 }
 
 type bookmarkLine struct {
@@ -108,6 +111,10 @@ func parseConfig(src string) (*configFile, error) {
 			value, after, ok := parseConfigString(rest)
 			c.frontPage, c.badFrontPage = strings.TrimSpace(value), !ok || !blankOrComment(after)
 		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "cursor_mode") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
+			value, ok := parseConfigBool(rest)
+			c.cursorMode, c.badCursorMode = value, !ok
+		}
 		if !table {
 			continue
 		}
@@ -173,6 +180,17 @@ func cutIf(s, prefix string, ok bool) (string, bool) {
 func blankOrComment(s string) bool {
 	s = strings.TrimSpace(s)
 	return s == "" || s[0] == '#'
+}
+
+// parseConfigBool は先頭の真偽値（true か false）を読み、後ろに余分な文字がなければ ok=true を返す。
+func parseConfigBool(s string) (bool, bool) {
+	if rest, ok := strings.CutPrefix(s, "true"); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t' || rest[0] == '#') {
+		return true, blankOrComment(rest)
+	}
+	if rest, ok := strings.CutPrefix(s, "false"); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t' || rest[0] == '#') {
+		return false, blankOrComment(rest)
+	}
+	return false, false
 }
 
 // scanValue は値の1行を読み、行の終わりで開いている複数行の文字列の引用符と、括弧の数を返す。
@@ -332,6 +350,18 @@ func ParseFrontPage(src string) (string, error) {
 		return "", err
 	}
 	return c.frontPage, nil
+}
+
+// ParseCursorMode は設定ファイルの内容 src から、カーソルモードを既定にするか（[ui] の cursor_mode）を返す。なければ false。
+func ParseCursorMode(src string) (bool, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badCursorMode {
+		err = ErrCursorMode
+	}
+	if err != nil {
+		return false, err
+	}
+	return c.cursorMode, nil
 }
 
 // AddBookmark は src の [bookmark] の最後に b を加えた内容を返す。[bookmark] がなければ、ファイルの末尾に作る。

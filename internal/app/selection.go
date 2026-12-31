@@ -46,6 +46,30 @@ func (s *selection) span() (from, to core.TextPos) {
 	return from, to
 }
 
+// loadCursorMode は設定ファイルの [ui] cursor_mode を読み込む。読めなければ既定の false のままにする。
+func (a *App) loadCursorMode() {
+	src, err := a.bookmarks.read(a.bookmarks.path)
+	if err != nil {
+		return
+	}
+	if enabled, err := core.ParseCursorMode(src); err == nil {
+		a.defaultCursorMode = enabled
+	}
+}
+
+// enterDefaultCursorMode は、設定でカーソルモードが既定のとき、ページを開いた直後にカーソルモードを始める。
+// エラーや簡易表示の案内が出ているときは上書きしない。
+func (a *App) enterDefaultCursorMode() {
+	if !a.defaultCursorMode || a.page == nil || len(a.page.Lines) == 0 {
+		return
+	}
+	savedStatus, savedErr := a.status, a.statusErr
+	a.startCursor()
+	if savedStatus != "" {
+		a.status, a.statusErr = savedStatus, savedErr
+	}
+}
+
 // startCursor はカーソルモードを始める。選択を始める位置まで、先にカーソルを動かせる。
 func (a *App) startCursor() {
 	a.startSelection(false)
@@ -81,7 +105,7 @@ func (a *App) startSelection(wholeLines bool) {
 
 func (a *App) showSelectionHelp() {
 	if !a.sel.active {
-		a.setStatus(i18n.T("カーソルモード（v 文字 / V 行 / Enter リンク / Esc 終了）"))
+		a.setStatus(i18n.T("カーソルモード（v 文字 / V 行 / Enter 開く / Esc 終了）"))
 		return
 	}
 	a.setStatus(i18n.T("選択中（y コピー / v 文字 / V 行 / Esc 終了）"))
@@ -110,7 +134,7 @@ func (a *App) handleSelectKey(ev *tcell.EventKey) {
 		a.moveCursorTo(core.TextPos{Line: s.cursor.Line, Col: core.LineEnd})
 	case tcell.KeyEnter:
 		if !s.active {
-			a.followCursorLink()
+			a.activateCursor()
 			return
 		}
 		a.copySelection()
@@ -148,6 +172,10 @@ func (a *App) handleSelectKey(ev *tcell.EventKey) {
 			}
 		case 'y', 'Y', 'ｙ':
 			a.copySelection()
+		case 'a':
+			if !s.active {
+				a.cancelSelection()
+			}
 		case 'q':
 			a.cancelSelection()
 		}
@@ -193,24 +221,31 @@ func (a *App) moveCursorChar(n int) {
 	a.moveCursorTo(pos)
 }
 
-// followCursorLink はカーソル位置にあるリンクを開く。リンクの上になければ案内を表示する。
-func (a *App) followCursorLink() {
-	if n := a.cursorLink(); n > 0 {
+// activateCursor はカーソル位置にあるリンクまたはフォームの欄を操作する。どちらもなければ案内を表示する。
+func (a *App) activateCursor() {
+	w, top, bottom := a.layout()
+	x, y, ok := a.cursorPos(top, bottom, w)
+	if !ok {
+		a.showSelectionHelp()
+		return
+	}
+	if n := a.linkAt(x, y); n > 0 {
 		a.sel = nil
 		a.follow(n)
 		return
 	}
-	a.showSelectionHelp()
-}
-
-// cursorLink はカーソルモードで画面に表示しているカーソル位置のリンク番号を返す。なければ 0。
-func (a *App) cursorLink() int {
-	w, top, bottom := a.layout()
-	x, y, ok := a.cursorPos(top, bottom, w)
-	if !ok {
-		return 0
+	if n := a.fieldAt(x, y); n > 0 {
+		pos, res := a.sel.cursor, a.res
+		a.sel = nil
+		a.activateField(n)
+		// 編集行を開いたり送信したりせず同じページに留まったときは、続けて操作できるようカーソルモードを保つ
+		if a.mode == modeView && a.page != nil && len(a.page.Lines) > 0 && a.res == res {
+			a.sel = &selection{page: a.page, anchor: pos, cursor: pos, want: pos.Col, cursorMode: true}
+			a.moveCursorTo(pos)
+		}
+		return
 	}
-	return a.linkAt(x, y)
+	a.showSelectionHelp()
 }
 
 // cursorPos は画面に表示しているカーソルの位置を返す。画面外なら false を返す。
