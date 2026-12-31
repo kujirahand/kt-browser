@@ -114,10 +114,10 @@ var messages = map[string][3]string{
 		"没有可刷新的页面",
 		"새로고침할 페이지가 없습니다",
 	},
-	"ページ内リンク（#%s）への移動は未対応です": {
-		"Links within a page (#%s) are not supported",
-		"不支持页内链接（#%s）",
-		"페이지 내 링크(#%s)로 이동하는 기능은 지원하지 않습니다",
+	"リンク先（#%s）がこのページに見つかりません": {
+		"The link target (#%s) was not found on this page",
+		"在此页面中找不到链接目标（#%s）",
+		"링크 대상(#%s)을 이 페이지에서 찾을 수 없습니다",
 	},
 	"リンク番号 %02d はありません": {
 		"There is no link %02d",

@@ -304,14 +304,21 @@ func (a *App) fetchApproved(target string) (*Result, error) {
 	if a.approved[canonicalURL(target)] {
 		return a.fetcher.FetchApproved(target)
 	}
+	// 認めた URL のページの中で "#..." へ移動した後の、再読込など。"#" 以降は送らないので、認めた要求と同じになる
+	if page := withoutFragment(target); page != target && a.approved[canonicalURL(page)] {
+		res, err := a.fetcher.FetchApproved(page)
+		if err == nil && res.FinalURL == page {
+			res.FinalURL = target
+		}
+		return res, err
+	}
 	return a.fetcher.Fetch(target)
 }
 
 func (a *App) navigate(target string, fetch func(string) (*Result, error)) {
 	a.leaveInput()
 	if frag, ok := a.anchorOnly(target); ok {
-		// TODO: ページ内アンカーへのスクロールに対応する
-		a.setStatus(i18n.T("ページ内リンク（#%s）への移動は未対応です", redactURLPasswords(frag)))
+		a.jump(target, frag)
 		return
 	}
 	if a.loadWith(target, fetch) {
@@ -377,6 +384,15 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 		}
 		a.setError(msg)
 	}
+	frag := fragmentOf(res.FinalURL)
+	if frag == "" {
+		frag = fragmentOf(target) // リダイレクトされても、元の "#..." の位置を表示する
+	}
+	if frag != "" {
+		if _, switched := a.scrollToAnchor(frag); switched && a.status == "" {
+			a.showJumpStatus(true)
+		}
+	}
 	return true
 }
 
@@ -417,7 +433,8 @@ func renderResult(res *Result, opts core.RenderOptions) (*core.Page, error) {
 	if !res.IsHTML() {
 		return textPage(res.Body, opts.Width), nil
 	}
-	return core.RenderPage(bytes.NewReader(res.Body), parseURLOr(res.FinalURL, nil), opts)
+	// 今の "#..." を、href="" のリンクなどに引き継がない
+	return core.RenderPage(bytes.NewReader(res.Body), parseURLOr(withoutFragment(res.FinalURL), nil), opts)
 }
 
 // textPage はプレーンテキストを逐次処理し、表示資源の上限で打ち切る。
@@ -515,7 +532,12 @@ func (a *App) back() {
 		return
 	}
 	a.leaveInput()
+	doc := a.history.Doc()
+	a.history.SetPosition(a.position())
 	u, _ := a.history.Back()
+	if a.moveInPage(doc, u) {
+		return
+	}
 	if !a.load(u) {
 		a.history.Forward()
 		return
@@ -530,7 +552,12 @@ func (a *App) forward() {
 		return
 	}
 	a.leaveInput()
+	doc := a.history.Doc()
+	a.history.SetPosition(a.position())
 	u, _ := a.history.Forward()
+	if a.moveInPage(doc, u) {
+		return
+	}
 	if !a.load(u) {
 		a.history.Back()
 		return

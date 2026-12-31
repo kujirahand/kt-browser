@@ -79,26 +79,41 @@ func (a *App) keepPosition() func() {
 	if a.scroll == 0 || a.page == nil || a.page.Chars == nil {
 		return func() {}
 	}
+	pos := a.position()
+	return func() { a.scrollTo(pos) }
+}
+
+// position は画面の先頭にある本文の位置を返す。
+func (a *App) position() core.Position {
+	if a.page == nil {
+		return core.Position{}
+	}
 	top, _, _ := a.rowAt(a.scroll)
 	lines := a.page.Lines
 	top = min(top, len(lines))
-	pos := 0
-	for _, n := range a.page.Chars[:top] {
-		pos += n
+	pos := core.Position{Line: top, Blank: top < len(lines) && lines[top].Text == "", ContentOnly: a.contentOnly}
+	for _, n := range a.page.Chars[:min(top, len(a.page.Chars))] {
+		pos.Chars += n
 	}
-	blank := top < len(lines) && lines[top].Text == ""
-	return func() {
-		line, n := 0, 0
-		for line < len(a.page.Chars) && n+a.page.Chars[line] <= pos {
+	return pos
+}
+
+// scrollTo は pos を画面の先頭にする。
+func (a *App) scrollTo(pos core.Position) {
+	line := pos.Line
+	if a.page != nil && a.page.Chars != nil && line > 0 {
+		n := 0
+		line = 0
+		for line < len(a.page.Chars) && n+a.page.Chars[line] <= pos.Chars {
 			n += a.page.Chars[line]
 			line++
 		}
-		if blank && line > 0 && a.page.Lines[line-1].Text == "" {
+		if pos.Blank && line > 0 && a.page.Lines[line-1].Text == "" {
 			line--
 		}
-		a.scroll = a.rowOfLine(line)
-		a.clampScroll()
 	}
+	a.scroll = a.rowOfLine(line)
+	a.clampScroll()
 }
 
 func (a *App) render(res *Result, width int, values core.FormValues) (*core.Page, error) {

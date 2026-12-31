@@ -61,6 +61,9 @@ type Page struct {
 	// 簡易表示のときは nil。
 	Chars []int
 
+	// Anchors はページ内リンクの移動先（id など）から Lines の添字を引く。Anchor を使って調べる。
+	Anchors map[string]int
+
 	// Forms は文書全体のフォーム。表示の範囲によらず同じ内容になる。
 	Forms []Form
 	// Fields は画面に出した欄の位置。番号 "[F1]" の欄が Fields[0] に当たる。
@@ -120,6 +123,7 @@ type Image struct {
 // cell は描画前の1文字。link はリンク番号（0 ならリンク外）。
 type cell struct {
 	r     rune
+	mark  int32 // ページ内リンクの移動先の印（0 ならなし。anchorMarks を参照）
 	link  int
 	field int // フォームの欄の番号（0 なら欄の外）
 	label bool
@@ -156,6 +160,7 @@ type renderer struct {
 	fieldRefs map[*html.Node]FieldRef
 	values    FormValues
 	fields    []FieldRef // 番号を付けた欄
+	anchors   anchorMarks
 
 	pendingImages []string            // 説明を出したが、まだ下に置く行が決まっていない画像の URL
 	imageURLs     map[string]bool     // 記録した画像の URL（MaxImages 種類まで）
@@ -269,6 +274,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	for pass := 0; pass < maxRenderPasses; pass++ {
 		rd = newRenderer()
 		rd.work = &workBudget
+		rd.addRootAnchors(root)
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
@@ -288,11 +294,12 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	if !consistent {
 		rd = newRenderer()
 		rd.disableAll = true
+		rd.addRootAnchors(root)
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
 	}
-	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines), Chars: rd.lineChars(lines),
+	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines), Chars: rd.lineChars(lines), Anchors: rd.lineAnchors(lines),
 		Forms: forms, Fields: rd.shownFields(lines)}, nil
 }
 
@@ -605,6 +612,7 @@ func (rd *renderer) walkNode(n *html.Node) {
 		}
 	}
 
+	rd.addAnchor(n)
 	if ref, ok := rd.fieldRefs[n]; ok {
 		rd.formField(ref)
 		return
@@ -860,6 +868,7 @@ func (rd *renderer) tableRow(n *html.Node) {
 			if count > 0 {
 				rd.cellSeparator()
 			}
+			rd.addAnchor(c)
 			rd.depth++
 			rd.walkChildren(c)
 			rd.depth--
@@ -1041,6 +1050,7 @@ func (rd *renderer) push(c cell) bool {
 	} else {
 		rd.zeroRun = 0
 	}
+	rd.markCell(&c)
 	rd.runs = append(rd.runs, c)
 	rd.pushed++
 	return true
@@ -1344,6 +1354,9 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 // toLine は行頭文字列と文字列から Line を作り、リンク範囲を表示桁で記録する。
 // リンク末尾の空白は範囲に含めない。
 func (rd *renderer) recordCell(c cell, row, end int) {
+	if c.mark > 0 && rd.anchors.rows[c.mark-1] < 0 {
+		rd.anchors.rows[c.mark-1] = row
+	}
 	if c.r != ' ' && !c.label && !c.image {
 		rd.countChars(row, 1)
 	}

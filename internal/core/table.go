@@ -114,6 +114,7 @@ func (rd *renderer) eachTableChild(table *html.Node, fn func(n, parent *html.Nod
 			if !rd.consumeWork() {
 				return
 			}
+			rd.addAnchor(c)
 			rd.depth++
 			for r := c.FirstChild; r != nil && rd.canWalk(); r = r.NextSibling {
 				fn(r, c)
@@ -135,9 +136,11 @@ func (rd *renderer) layoutTable(n *html.Node) {
 		if !rd.consumeWork() {
 			return
 		}
+		rd.addAnchor(c)
 		rd.depth++
 		for td := c.FirstChild; td != nil && rd.canWalk(); td = td.NextSibling {
 			if td.DataAtom == atom.Td || td.DataAtom == atom.Th {
+				rd.addAnchor(td)
 				rd.depth++
 				rd.block(td, false)
 				rd.depth--
@@ -208,6 +211,7 @@ func (rd *renderer) readRow(tr *html.Node, t *tableData, carried *map[int]carrie
 	if !rd.consumeWork() {
 		return row
 	}
+	rd.addAnchor(tr)
 	next := map[int]carriedCell{}
 	occupied := map[int]bool{}
 	*repeated += len(*carried)
@@ -283,6 +287,7 @@ func (rd *renderer) cellRuns(td *html.Node) []cell {
 	savedRuns, savedZero, savedSkip := rd.runs, rd.zeroRun, rd.skipSpace
 	rd.runs, rd.zeroRun, rd.skipSpace = nil, 0, false
 	rd.inline++
+	rd.addAnchor(td)
 	rd.depth++
 	rd.walkChildren(td)
 	rd.depth--
