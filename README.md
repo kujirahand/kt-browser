@@ -136,7 +136,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `Ctrl+R` | Reload |
 | `Ctrl+T` | Toggle main content only / full page |
 | `Ctrl+G`, `Ctrl+I` | Turn images on / off |
-| `Esc` | Cancel input and return to the page. Ends find in page |
+| `Esc` | Cancel input and return to the page. Ends find in page. Cancels loading |
 | `k` / `j`, `↑` / `↓` | Scroll one line |
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
 | `Space` | Scroll down one screen |
@@ -150,6 +150,10 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 In URL / command input: `Enter` submits, `Esc` cancels, `←` `→` `Home` `End`
 (`Ctrl+A` / `Ctrl+E`) move the cursor, `Backspace` / `Delete` delete, `Ctrl+U`
 clears the line.
+
+Press `Esc` while a page is loading to cancel it and stay on the current page. `Ctrl+Q` quits. Other input is carried out after
+loading finishes. Input during a form POST is discarded, so that the form is not sent twice. Even if you cancel a POST, the
+server may already have received it.
 
 Pasted text goes into the current input. If you paste while viewing a page, KTB opens the URL input and puts the text
 there. In both cases, nothing is sent until you press `Enter`. Line breaks inside the pasted text become spaces.
@@ -413,8 +417,8 @@ language = "en"
   so they are cut off at the right edge of the screen.
 - Fetching a page (including redirects and meta refresh) times out after
   15 seconds in total. Rendering after the fetch is not included in this
-  budget, but is bounded by fixed size limits. Key input is not accepted
-  while loading.
+  budget, but is bounded by fixed size limits. While loading, you can only cancel
+  (`Esc`) or quit (`Ctrl+Q`).
 - Very large pages are truncated at 100,000 lines; only the first 10,000 links
   are numbered.
 - HTML with elements nested more than 512 levels deep is shown in a simplified,

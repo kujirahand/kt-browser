@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -108,6 +109,7 @@ type App struct {
 	cursor         int
 	inputTruncated bool
 	paste          pasteState
+	queued         []tcell.Event   // 読み込み中に届いた操作
 	pending        core.Target     // modeConfirm で確認中の移動先
 	pendingPost    *postForm       // modeConfirm で確認中の送信が POST なら、その内容
 	approved       map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
@@ -188,7 +190,7 @@ func (a *App) run(start core.Target) {
 		if !a.paste.active { // 長い貼り付けで、1文字ごとに描き直さない
 			a.draw()
 		}
-		switch ev := a.screen.PollEvent().(type) {
+		switch ev := a.nextEvent().(type) {
 		case nil:
 			return
 		case *tcell.EventResize:
@@ -348,47 +350,39 @@ func (a *App) confirmWidth() int {
 // open はリンク先などの新しいページへ移動し、成功したら履歴に追加する。リンクはページが用意したものなので、
 // 利用者が送信を認めた URL と同じでも、送信関門の検査を省かない。
 func (a *App) open(target string) {
-	a.navigate(target, a.fetcher.Fetch)
+	f := a.fetcher
+	a.navigate(target, func(ctx context.Context) (*Result, error) { return f.fetch(ctx, target, "", nil, false) })
 }
 
 // openApproved は利用者が入力した移動先を開く。送信を認めた URL なら、送信関門の検査を省く。
 func (a *App) openApproved(target string) {
-	a.navigate(target, a.fetchApproved)
+	a.navigate(target, a.fetchApproved(target, false))
 }
 
-// fetchApproved は、target が利用者の認めた URL なら送信関門の検査を省いて取得する。
-// 利用者の入力と、その結果を開き直す操作（再読込・戻る・進む）だけに使う。
-func (a *App) fetchApproved(target string) (*Result, error) {
+// fetchApproved は、target が利用者の認めた URL なら送信関門の検査を省いて取得する関数を返す。
+// 利用者の入力と、その結果を開き直す操作（再読込・戻る・進む）だけに使う。reload ならキャッシュを使わない。
+// 承認は取得を始める前に確かめる。中止した取得が残っている間に、承認が変わることがあるため。
+func (a *App) fetchApproved(target string, reload bool) fetchFunc {
+	f := a.fetcher
 	if a.approved[canonicalURL(target)] {
-		return a.fetcher.FetchApproved(target)
+		return func(ctx context.Context) (*Result, error) {
+			return f.fetch(ctx, target, canonicalURL(target), nil, reload)
+		}
 	}
 	// 認めた URL のページの中で "#..." へ移動した後の、再読込など。"#" 以降は送らないので、認めた要求と同じになる
 	if page := withoutFragment(target); page != target && a.approved[canonicalURL(page)] {
-		res, err := a.fetcher.FetchApproved(page)
-		if err == nil && res.FinalURL == page {
-			res.FinalURL = target
+		return func(ctx context.Context) (*Result, error) {
+			res, err := f.fetch(ctx, page, canonicalURL(page), nil, reload)
+			if err == nil && res.FinalURL == page {
+				res.FinalURL = target
+			}
+			return res, err
 		}
-		return res, err
 	}
-	return a.fetcher.Fetch(target)
+	return func(ctx context.Context) (*Result, error) { return f.fetch(ctx, target, "", nil, reload) }
 }
 
-// fetchApprovedReload は、キャッシュを使わずにサーバーから最新の内容を取得する（再読込用）。
-func (a *App) fetchApprovedReload(target string) (*Result, error) {
-	if a.approved[canonicalURL(target)] {
-		return a.fetcher.FetchApprovedReload(target)
-	}
-	if page := withoutFragment(target); page != target && a.approved[canonicalURL(page)] {
-		res, err := a.fetcher.FetchApprovedReload(page)
-		if err == nil && res.FinalURL == page {
-			res.FinalURL = target
-		}
-		return res, err
-	}
-	return a.fetcher.FetchReload(target)
-}
-
-func (a *App) navigate(target string, fetch func(string) (*Result, error)) {
+func (a *App) navigate(target string, fetch fetchFunc) {
 	a.leaveInput()
 	if frag, ok := a.anchorOnly(target); ok {
 		a.jump(target, frag)
@@ -396,7 +390,7 @@ func (a *App) navigate(target string, fetch func(string) (*Result, error)) {
 	}
 	a.saveSnap()
 	a.history.SetPosition(a.position())
-	if a.loadWithOpts(target, fetch, false) {
+	if a.loadWith(target, fetch, loadOptions{}) {
 		a.history.Visit(a.res.FinalURL)
 		a.saveSnap()
 	}
@@ -426,21 +420,27 @@ func (a *App) anchorOnly(target string) (string, bool) {
 
 // load は履歴にある target を取得して表示する。
 func (a *App) load(target string) bool {
-	return a.loadWithOpts(target, a.fetchApproved, false)
+	return a.loadWith(target, a.fetchApproved(target, false), loadOptions{})
 }
 
-// loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
-func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool {
-	return a.loadWithOpts(target, fetch, false)
+type loadOptions struct {
+	post         bool // フォームの POST
+	reloadImages bool // 画像もキャッシュを使わずに取得する
 }
 
-func (a *App) loadWithOpts(target string, fetch func(string) (*Result, error), reloadImages bool) bool {
+// loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したか、利用者が中止したら、元のページのまま
+// 状態欄に理由を出して false を返す。
+func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 	res, builtin := a.builtinPage(target)
 	var err error
 	if !builtin {
-		a.setStatus(i18n.T("読み込み中: %s", displayURL(target)))
-		a.draw() // 取得はブロッキングなので、先に状態を描画しておく
-		res, err = fetch(target)
+		a.setStatus(i18n.T("読み込み中（Esc で中止）: %s", displayURL(target)))
+		a.draw()
+		var ok bool
+		if res, err, ok = a.await(fetch); !ok {
+			a.setStatus(cancelMessage(opts.post))
+			return false
+		}
 	}
 	if err != nil {
 		a.setError(i18n.T("読み込み失敗: %s", redactURLPasswords(err.Error())))
@@ -459,7 +459,7 @@ func (a *App) loadWithOpts(target string, fetch func(string) (*Result, error), r
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
 	a.endFind()
 	a.formValues = nil
-	a.requestImagesWith(reloadImages)
+	a.requestImagesWith(opts.reloadImages)
 	a.setStatus("")
 	if page.Simplified {
 		a.setStatus(i18n.T("入れ子が深いため簡易表示（リンク不可）"))
@@ -811,7 +811,7 @@ func (a *App) reload() {
 	}
 	a.leaveInput()
 	base := withoutFragment(u)
-	if a.loadWithOpts(u, a.fetchApprovedReload, true) {
+	if a.loadWith(u, a.fetchApproved(u, true), loadOptions{reloadImages: true}) {
 		for doc, s := range a.snaps {
 			if withoutFragment(s.res.FinalURL) == base {
 				a.deleteSnap(doc)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -216,9 +217,10 @@ func (a *App) sendPost(target string, post *postForm) {
 	a.leaveInput()
 	a.saveSnap()
 	a.history.SetPosition(a.position())
-	ok := a.loadWith(target, func(target string) (*Result, error) {
-		return a.fetcher.FetchPost(target, post.body, post.origin)
-	})
+	f := a.fetcher
+	ok := a.loadWith(target, func(ctx context.Context) (*Result, error) {
+		return f.fetchPost(ctx, target, post.body, post.origin)
+	}, loadOptions{post: true})
 	if ok {
 		a.clearSnaps() // 送信によって前のページの表示も変わりうるため、古い画面を残さない
 		a.history.Visit(a.res.FinalURL)
@@ -229,18 +231,16 @@ func (a *App) sendPost(target string, post *postForm) {
 
 // discardInput は溜まっているキーとマウスの操作を捨てる。
 func (a *App) discardInput() {
+	a.dropQueued()
 	resized := false
 	for a.screen.HasPendingEvent() {
 		switch ev := a.screen.PollEvent().(type) {
-		case *tcell.EventMouse:
-			a.prevButtons = ev.Buttons() // ボタンを離したことを見落とすと、次のクリックに反応しない
-		case *tcell.EventPaste:
-			// 貼り付けの途中までしか届いていないこともある。開始だけを捨てると、残りがキー操作として働く。
-			a.paste = pasteState{active: ev.Start(), drop: true, last: ev.When()}
 		case *tcell.EventResize:
 			resized = true
 		case nil:
 			return
+		default:
+			a.dropEvent(ev)
 		}
 	}
 	if resized {
