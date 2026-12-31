@@ -100,6 +100,7 @@ type App struct {
 	drag      mouseDrag
 	link      linkInfo
 	clipboard copyFunc
+	inputs    inputHistory
 	browser   func(target string) error // OS の既定のブラウザで開く
 	find      findState
 
@@ -245,13 +246,7 @@ func (a *App) currentURL() *url.URL {
 // openInput は利用者の入力 text を開く。認証情報を含むかもしれなければ、送信する前に確認する。
 // 空の入力なら何もせず入力モードを抜ける。
 func (a *App) openInput(text string) error {
-	base := a.currentURL()
-	if base != nil {
-		if _, ok := builtinName(base.String()); ok {
-			base = nil // 埋め込んだページは、利用者が入力した相対 URL の基準にならない
-		}
-	}
-	target, err := core.ResolveInput(text, base)
+	target, err := core.ResolveInput(text, a.inputBase())
 	if err != nil {
 		return err
 	}
@@ -261,6 +256,17 @@ func (a *App) openInput(text string) error {
 	}
 	a.visit(target)
 	return nil
+}
+
+// inputBase は、利用者が入力した相対 URL の基準を返す。なければ nil。
+func (a *App) inputBase() *url.URL {
+	base := a.currentURL()
+	if base != nil {
+		if _, ok := builtinName(base.String()); ok {
+			return nil // 埋め込んだページは基準にならない
+		}
+	}
+	return base
 }
 
 func (a *App) visit(target core.Target) {
@@ -1051,6 +1057,7 @@ func (a *App) enterInput(m mode) {
 	a.pending, a.pendingPost = core.Target{}, nil
 	a.input, a.cursor = nil, 0
 	a.inputTruncated = false
+	a.inputs.reset()
 }
 
 func (a *App) leaveInput() {
@@ -1058,6 +1065,7 @@ func (a *App) leaveInput() {
 	a.mode = modeView
 	a.pending, a.pendingPost = core.Target{}, nil
 	a.input, a.cursor = nil, 0
+	a.inputs.reset()
 	a.clampScroll()
 }
 
@@ -1067,6 +1075,8 @@ func (a *App) submitInput() {
 		return
 	}
 	text := string(a.input)
+	a.inputs.reset()
+	a.remember(a.mode, text)
 	switch a.mode {
 	case modeField:
 		a.commitField(text)
@@ -1298,6 +1308,10 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 		a.cursor = max(a.cursor-1, 0)
 	case tcell.KeyRight:
 		a.cursor = min(a.cursor+1, len(a.input))
+	case tcell.KeyUp:
+		a.recall(1)
+	case tcell.KeyDown:
+		a.recall(-1)
 	case tcell.KeyHome, tcell.KeyCtrlA:
 		a.cursor = 0
 	case tcell.KeyEnd, tcell.KeyCtrlE:

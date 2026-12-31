@@ -316,7 +316,7 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 	}
 
 	data, typed := form.encode(values, ref)
-	req := FormRequest{Post: post, Insecure: insecure, Confirm: slices.ContainsFunc(typed, suspiciousText)}
+	req := FormRequest{Post: post, Insecure: insecure, Confirm: slices.ContainsFunc(typed, SuspiciousText)}
 	if post {
 		req.URL, req.Body = u.String(), data
 		return req, nil
@@ -402,9 +402,9 @@ func (form *Form) encode(values FormValues, ref FieldRef) (data string, typed []
 	return b.String(), typed
 }
 
-// suspiciousText は、利用者が欄に入れた文字が認証情報らしいなら true を返す。アドレス欄の入力と同じ基準で判定する。
+// SuspiciousText は、利用者が欄に入れた文字が認証情報らしいなら true を返す。アドレス欄の入力と同じ基準で判定する。
 // ただし "https://user:password@host/" も、アドレス欄と違って閲覧先への認証には使われず、そのまま送られるので含める。
-func suspiciousText(s string) bool {
+func SuspiciousText(s string) bool {
 	return containsDecodedCredentials(s) || ambiguousScope(s)
 }
 

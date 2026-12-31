@@ -156,6 +156,12 @@ In URL / command input: `Enter` submits, `Esc` cancels, `←` `→` `Home` `End`
 (`Ctrl+A` / `Ctrl+E`) move the cursor, `Backspace` / `Delete` delete, `Ctrl+U`
 clears the line.
 
+While entering a URL, a command or a phrase to find, press `↑` and `↓` to recall previous input. Each has its own history of up to 100
+entries. Keep pressing `↓` to return to what you were typing.
+
+- The history is not saved to a file, and is gone when you quit KTB.
+- Input in form fields, `:fill` values, input that may contain credentials, and commands with errors are not remembered.
+
 Press `Esc` while a page is loading to cancel it and stay on the current page. `Ctrl+Q` quits. Other input is carried out after
 loading finishes. Input during a form POST is discarded, so that the form is not sent twice. Even if you cancel a POST, the
 server may already have received it.
