@@ -329,8 +329,14 @@ func (rd *renderer) leadingBlanks() int {
 // lineChars は trimLines で先頭の空行を除いた lines に合わせて、行ごとの本文の文字数を返す。
 func (rd *renderer) lineChars(lines []Line) []int {
 	chars := make([]int, len(lines))
-	if skipped := rd.leadingBlanks(); skipped < len(rd.chars) {
+	skipped := rd.leadingBlanks()
+	if skipped < len(rd.chars) {
 		copy(chars, rd.chars[skipped:])
+	}
+	if len(chars) > 0 { // 除いた空行に、列名としてだけ出す行の文字数を数えていることがある
+		for _, n := range rd.chars[:min(skipped, len(rd.chars))] {
+			chars[0] += n
+		}
 	}
 	return chars
 }
