@@ -1,5 +1,5 @@
 #!/bin/sh
-# install.sh と uninstall.sh を、dist/ の配布ファイルと一時的な HOME で試す。通信はしない。
+# install.sh と scripts/uninstall.sh を、dist/ の配布ファイルと一時的な HOME で試す。通信はしない。
 # 先に scripts/build-release.sh を実行しておく。
 set -eu
 cd "$(dirname "$0")/.."
@@ -36,7 +36,7 @@ for shell in zsh bash fish sh; do
     [ "$found" = "$bin" ] || fail "$shell: PATH から見つからない"
   fi
 
-  sh "$root/uninstall.sh"
+  sh "$root/scripts/uninstall.sh"
   [ ! -e "$bin" ] || fail "$shell: バイナリが残っている"
   [ ! -e "$HOME/.config/fish/conf.d/kt-browser.fish" ] || fail "$shell: fish の設定が残っている"
   [ "$(cat "$HOME/dotfiles/rc")" = "export A=1" ] || fail "$shell: 設定ファイルが元に戻っていない"
@@ -53,7 +53,7 @@ if command -v bash >/dev/null 2>&1; then
       found=$(bash $flag 'command -v kt-browser' 2>/dev/null) || true
       [ "$found" = "$HOME/.local/bin/kt-browser" ] || fail "bash $flag ($login): PATH から見つからない"
     done
-    sh "$root/uninstall.sh"
+    sh "$root/scripts/uninstall.sh"
     [ "$(cat "$HOME/$login")" = "export A=1" ] || fail "$login: 元に戻っていない"
   done
 fi
@@ -63,7 +63,7 @@ export HOME="$work/two" SHELL=/bin/sh
 mkdir -p "$HOME"
 sh "$root/install.sh"
 KTB_INSTALL_DIR="$HOME/other" sh "$root/install.sh"
-KTB_INSTALL_DIR="$HOME/other" sh "$root/uninstall.sh"
+KTB_INSTALL_DIR="$HOME/other" sh "$root/scripts/uninstall.sh"
 grep -q "'$HOME/.local/bin'" "$HOME/.profile" || fail "別の場所の設定を消した"
 if grep -q "$HOME/other" "$HOME/.profile"; then fail "設定が残っている"; fi
 
@@ -75,7 +75,7 @@ if command -v zsh >/dev/null 2>&1; then
   sh "$root/install.sh"
   found=$(zsh -ic 'command -v kt-browser' </dev/null 2>/dev/null) || true
   [ "$found" = "$HOME/.local/bin/kt-browser" ] || fail "ZDOTDIR: PATH から見つからない"
-  sh "$root/uninstall.sh"
+  sh "$root/scripts/uninstall.sh"
   [ ! -s "$HOME/z/.zshrc" ] || fail "ZDOTDIR: 設定が残っている"
 fi
 
@@ -83,7 +83,7 @@ fi
 export HOME="$work/relative"
 mkdir -p "$HOME/tools"
 echo mine >"$HOME/tools/kt-browser"
-for name in install.sh uninstall.sh; do
+for name in install.sh scripts/uninstall.sh; do
   if (cd "$HOME" && KTB_INSTALL_DIR=tools sh "$root/$name"); then fail "$name: 相対パスを受け付けた"; fi
 done
 [ "$(cat "$HOME/tools/kt-browser")" = mine ] || fail "別のファイルを消した"
@@ -98,7 +98,7 @@ if [ "$(id -u)" != 0 ]; then
   chmod 400 "$HOME/.profile"
   # grep -q は途中で読むのをやめ、書き込めなくなったスクリプトが後片付けの前に止まることがある
   sh "$root/install.sh" | grep '書き込めません' >/dev/null || fail "書き込めないことを知らせない"
-  sh "$root/uninstall.sh" | grep '設定が残っています' >/dev/null || fail "書き込めないことを知らせない"
+  sh "$root/scripts/uninstall.sh" | grep '設定が残っています' >/dev/null || fail "書き込めないことを知らせない"
 fi
 [ -z "$(find "$work" -name '.kt-browser.*' -o -name '*-backup.*')" ] || fail "一時ファイルが残っている"
 
@@ -113,8 +113,8 @@ language() { # 期待する言語 環境変数...
   printf '#!/bin/sh\nexit 1\n' >"$work/emptycurl/curl"
   chmod 755 "$work/emptycurl/curl"
   out=$({
-    for name in install uninstall uninstall; do env -u LANG PATH=/usr/bin:/bin "$@" sh "$root/$name.sh"; done
-    for name in install uninstall; do env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/$name.sh" 2>&1 || true; done
+    for name in install scripts/uninstall scripts/uninstall; do env -u LANG PATH=/usr/bin:/bin "$@" sh "$root/$name.sh"; done
+    for name in install scripts/uninstall; do env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/$name.sh" 2>&1 || true; done
     env -u LANG -u KTB_DOWNLOAD_BASE PATH="$work/emptycurl:/usr/bin:/bin" "$@" sh "$root/install.sh" 2>&1 || true
   } | sed "s|$work||g")
   if [ "$want" = ja ]; then
@@ -156,7 +156,7 @@ if KTB_DOWNLOAD_BASE="$work/bad" sh "$root/install.sh"; then fail "改ざんを�
 export SHELL=/bin/zsh
 printf '# >>> kt-browser >>>\nexport B=2\n' >"$HOME/.zshrc"
 sh "$root/install.sh"
-sh "$root/uninstall.sh"
+sh "$root/scripts/uninstall.sh"
 grep -q 'B=2' "$HOME/.zshrc" || fail "利用者の設定を消した"
 
 # 取得中に新しい版が公開されても、最初に確定したタグで配布ファイルと checksums.txt の両方を取る

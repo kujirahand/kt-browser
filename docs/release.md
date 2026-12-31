@@ -110,8 +110,8 @@ Never move or reuse a published tag. That would produce different binaries with 
 
 ## Notes
 
-`install.sh`, `install.ps1`, `uninstall.sh` and `uninstall.ps1` are used directly from the main branch, not from a
-release. Changes to them reach users as soon as they are merged into main.
+`install.sh`, `install.ps1`, `scripts/uninstall.sh` and `scripts/uninstall.ps1` are used directly from the main branch,
+not from a release. Changes to them reach users as soon as they are merged into main.
 
 To build the distribution files without publishing, run the following. They are written to `dist/`.
 

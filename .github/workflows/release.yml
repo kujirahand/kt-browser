@@ -23,7 +23,7 @@ jobs:
           cache: false
       - run: go test ./... -count=1
       - run: scripts/build-release.sh "$GITHUB_REF_NAME"
-      - run: sh scripts/test-installer.sh
+      - run: sh tests/test-installer.sh
       # gh は全ファイルを添付し終えてから公開するので、途中の状態が latest になることはない
       - name: 公開
         env:

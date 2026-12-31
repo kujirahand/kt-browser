@@ -1,6 +1,6 @@
 # kt-browser のアンインストーラー（Windows）
 #
-#   irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 | iex
+#   irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninstall.ps1 | iex
 #
 # KTB_INSTALL_DIR を指定してインストールした場合は、同じ値を指定する。
 & {

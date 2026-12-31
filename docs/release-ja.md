@@ -109,7 +109,7 @@ gh release edit v0.1.1 --prerelease
 
 ## 注意
 
-`install.sh`、`install.ps1`、`uninstall.sh`、`uninstall.ps1` は、リリースではなく main ブランチのものが直接使われます。
+`install.sh`、`install.ps1`、`scripts/uninstall.sh`、`scripts/uninstall.ps1` は、リリースではなく main ブランチのものが直接使われます。
 変更は、main に入れた時点で利用者に届きます。
 
 公開せずに配布ファイルだけを作るには、次を実行します。`dist/` に出力します。

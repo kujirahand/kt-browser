@@ -58,13 +58,13 @@ kt-browser https://example.com
 macOS / Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninstall.sh | sh
 ```
 
 Windows（PowerShell）:
 
 ```powershell
-irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninstall.ps1 | iex
 ```
 
 コマンドと、インストーラーが追加した PATH の設定を削除します。`KTB_INSTALL_DIR` を指定して入れた場合は、
