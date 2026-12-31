@@ -147,6 +147,9 @@ func (a *App) setError(msg string) {
 	a.status, a.statusErr = msg, true
 }
 
+// simplifiedNotice は、簡易表示のページでリンクを使えないことの案内。
+const simplifiedNotice = "簡易表示（リンク不可）"
+
 // ---- ページの取得と表示 ----
 
 func (a *App) currentURL() *url.URL {
@@ -289,10 +292,14 @@ func (a *App) load(target string) bool {
 	a.requestImages()
 	a.setStatus("")
 	if page.Simplified {
-		a.setStatus("入れ子が深いため簡易表示（リンク不可）")
+		a.setStatus("入れ子が深いため" + simplifiedNotice)
 	}
 	if res.StatusCode >= 400 {
-		a.setError(fmt.Sprintf("HTTP %d %s", res.StatusCode, http.StatusText(res.StatusCode)))
+		msg := fmt.Sprintf("HTTP %d %s", res.StatusCode, http.StatusText(res.StatusCode))
+		if page.Simplified {
+			msg += "・" + simplifiedNotice
+		}
+		a.setError(msg)
 	}
 	return true
 }
@@ -484,6 +491,15 @@ func (a *App) toggle() {
 	a.contentOnly = !a.contentOnly
 	a.rerender()
 	a.scroll = 0
+	if a.page != nil && a.page.Simplified {
+		// リンクが使えない理由が分かるよう、切り替えても案内を残す。狭い画面で切れないよう先に書く
+		if a.contentOnly {
+			a.setStatus(simplifiedNotice + "・本文のみ")
+		} else {
+			a.setStatus(simplifiedNotice + "・ページ全体")
+		}
+		return
+	}
 	if a.contentOnly {
 		a.setStatus("本文のみ表示に切り替えました")
 	} else {

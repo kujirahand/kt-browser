@@ -20,6 +20,8 @@ type fallbackEntry struct {
 	item    int32     // li・dt・dd の暗黙の終了の境界
 	special int32     // span などインライン要素の境界（ブロック要素など）
 	effect  bool      // 開始時に改行などを出力したので、終了時にも対応する処理をする
+	foreign bool      // SVG・MathML の要素（<svg> と <math> 自身を含む）
+	anchor  bool      // 開始前の inAnchor。中で閉じ忘れた <a> の影響を、isAnchorMarker の要素の外に出さない
 	ended   bool      // 終了タグは来たが、内側の要素が残っているので中身がまだ続いている（form だけ）
 	out     *renderer // 中身の出力先
 }
@@ -51,6 +53,7 @@ type fallback struct {
 	root     int                   // 表示対象の最も外側の要素の位置（<main> に絞り込むまでは 0）
 	inMain   bool
 	done     bool // <main> が閉じたので、以降は表示しない
+	full     bool // 行数などの上限に達したので、以降は出力せずに <main> だけを探す
 	inAnchor bool
 	headSeen bool // head が始まったか、head なしで本文が始まった
 	formSeen bool // form が始まり、まだ </form> が来ていない
@@ -70,7 +73,15 @@ func renderTokensFallback(r io.Reader, contentOnly bool, width, workBudget int) 
 	}
 	f.active = f.rd
 	z := html.NewTokenizer(r)
-	for len(f.active.lines) < MaxLines && f.active.cells < MaxCells && !f.active.stopped {
+	for !f.active.stopped {
+		if len(f.active.lines) >= MaxLines || f.active.cells >= MaxCells {
+			// 通常描画は <main> に絞ってから行を作るので、<main> より前の行だけで上限に達しても <main> を探し続ける
+			if !contentOnly || f.inMain {
+				break
+			}
+			f.full = true
+		}
+		z.AllowCDATA(f.top().foreign) // パーサーと同じく、CDATA は SVG・MathML の要素の直下だけで文字として扱う
 		tt := z.Next()
 		if tt == html.ErrorToken {
 			if err := z.Err(); err != nil && err != io.EOF {
@@ -145,12 +156,23 @@ func (f *fallback) outside() *renderer {
 	return f.use(top.out)
 }
 
-// foreign は SVG・MathML の中（foreignObject 内の HTML を除く）なら true を返す。
+// foreign は SVG・MathML の中なら true を返す。foreignObject や desc など、中に HTML を書ける要素
+// （isIntegrationPoint）の中では false を返す。
 func (f *fallback) foreign() bool {
-	return max(f.last(atom.Svg), f.last(atom.Math)) > f.last(atom.Foreignobject)
+	svg, math := f.last(atom.Svg), f.last(atom.Math)
+	if svg > math {
+		return svg > max(f.last(atom.Foreignobject), f.last(atom.Desc), f.last(atom.Title))
+	}
+	return math > max(f.last(atom.Mi), f.last(atom.Mo), f.last(atom.Mn), f.last(atom.Ms), f.last(atom.Mtext))
 }
 
+// skipping は、いまの位置の内容を出力しないなら true を返す。
 func (f *fallback) skipping() bool {
+	return f.full || f.hidden()
+}
+
+// hidden は、いまの位置が表示しない要素の中か、深すぎるなら true を返す。
+func (f *fallback) hidden() bool {
 	return f.done || f.skips > 0 || len(f.stack)-f.root >= maxDepth
 }
 
@@ -166,7 +188,7 @@ func (f *fallback) skipTag(tag atom.Atom) bool {
 
 func (f *fallback) text(s string) {
 	top := f.top().tag
-	if top == atom.Title && !f.titleDone && f.last(atom.Template) < 0 && !f.foreign() {
+	if top == atom.Title && !f.titleDone && f.last(atom.Template) < 0 && !f.top().foreign {
 		for _, r := range s {
 			if f.title.Len()+utf8.RuneLen(r) > maxFallbackTitleBytes {
 				break
@@ -201,11 +223,8 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	tag := atom.Lookup(name)
 
 	// 「<svg><g>」の後に p などが来たら、パーサーと同じく SVG は終わったとみなす。
-	// SVG の title の中には HTML を書けるので、そこでは終わらせない。
-	if f.foreign() && isForeignBreakout(tag) {
-		if pos := max(f.last(atom.Svg), f.last(atom.Math)); f.last(atom.Title) < pos {
-			f.closeFrom(pos, 0)
-		}
+	if isForeignBreakout(tag) {
+		f.leaveForeign()
 	}
 	foreign := f.foreign()
 	// トークナイザーは noscript の中身をタグごと1つの文字列にするが、スクリプト無効なら通常の HTML。
@@ -266,12 +285,12 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	if selfClosing && (foreign || tag == atom.Svg || tag == atom.Math) {
 		return
 	}
-	if tag == atom.Main && f.contentOnly && !f.inMain && !f.skipping() {
+	if tag == atom.Main && !foreign && f.contentOnly && !f.inMain && !f.hidden() {
 		// 通常描画と同じく最初の <main> だけを表示するため、それまでの出力を捨てる
 		f.rd = &renderer{width: f.rd.width, contentOnly: true, disableAll: true, work: f.rd.work}
 		f.active = f.rd
 		f.rowCells, f.tables, f.prefixes = nil, nil, nil
-		f.inMain, f.root = true, len(f.stack)
+		f.inMain, f.root, f.full = true, len(f.stack), false
 		for i := range f.stack { // 外側の要素の終了処理が、新しい出力に影響しないようにする
 			f.stack[i].effect = false
 			f.stack[i].out = f.rd
@@ -368,7 +387,17 @@ func (f *fallback) lastHeading() int32 {
 	return max(f.last(atom.H1), f.last(atom.H2), f.last(atom.H3), f.last(atom.H4), f.last(atom.H5), f.last(atom.H6))
 }
 
+// leaveForeign は、SVG・MathML の中にいれば、入れ子のものも含めて HTML に戻るまで閉じる。
+func (f *fallback) leaveForeign() {
+	for f.foreign() {
+		f.popTo(int(max(f.last(atom.Svg), f.last(atom.Math))))
+	}
+}
+
 func (f *fallback) endTag(tag atom.Atom) {
+	if tag == atom.P || tag == atom.Br {
+		f.leaveForeign() // 開始タグと同じく、SVG の中の「</p>」「</br>」も SVG を終わらせる
+	}
 	pos := f.last(tag)
 	top := f.top()
 	switch tag {
@@ -421,8 +450,9 @@ func (f *fallback) endForm(pos int32) {
 	if pos < 0 || pos < f.top().scope {
 		return
 	}
-	for n := len(f.stack) - 1; n > int(pos) && hasImpliedEnd(f.stack[n].tag); n-- {
-		f.popTo(n)
+	// popTo は終了タグの済んだ form もまとめて閉じるので、残りの数は毎回数え直す。
+	for len(f.stack)-1 > int(pos) && hasImpliedEnd(f.top().tag) {
+		f.popTo(len(f.stack) - 1)
 	}
 	if len(f.stack) == int(pos)+1 {
 		f.popTo(int(pos))
@@ -453,6 +483,9 @@ func (f *fallback) popTo(n int) {
 		if f.skipTag(e.tag) {
 			f.skips--
 		}
+		if isAnchorMarker(e.tag) {
+			f.inAnchor = e.anchor
+		}
 		if e.tag == atom.Title && f.title.Len() > 0 {
 			f.titleDone = true
 		}
@@ -472,7 +505,10 @@ func (f *fallback) push(tag atom.Atom) {
 		out = f.outside()
 	}
 	e := f.top()
+	foreign := f.foreign()
 	e.tag, e.effect, e.ended, e.out = tag, false, false, out
+	e.foreign = foreign || tag == atom.Svg || tag == atom.Math
+	e.anchor = f.inAnchor
 	switch tag {
 	case atom.Template, atom.Table:
 		e.scope, e.table = pos, pos
@@ -486,6 +522,9 @@ func (f *fallback) push(tag atom.Atom) {
 		default:
 			e.item = pos
 		}
+	}
+	if foreign && isIntegrationPoint(tag) {
+		e.scope, e.special, e.item = pos, pos, pos
 	}
 	if f.skipTag(tag) {
 		f.skips++
@@ -520,6 +559,9 @@ func (f *fallback) closeTable() {
 	f.tables = f.tables[:len(f.tables)-1]
 	f.use(t.rd).flushOutside()
 	outer := f.use(t.outer)
+	// 閉じた表の描画先は stack や tables の空き領域から参照されたまま残るので、中身は手放す。
+	// 残しておくと、深く入れ子になった表で「行数×深さ」のメモリを使う。
+	defer func() { t.rd.lines, t.rd.runs = nil, nil }()
 	outer.chargeWork(len(t.rd.runs) + len(t.rd.lines))
 	if outer.inline > 0 {
 		outer.addText(" ")
@@ -758,6 +800,24 @@ func isFallbackSpecial(a atom.Atom) bool {
 		atom.Iframe, atom.Marquee, atom.Menu, atom.Object, atom.Script, atom.Select,
 		atom.Style, atom.Tbody, atom.Td, atom.Template, atom.Textarea, atom.Tfoot,
 		atom.Th, atom.Thead, atom.Title, atom.Tr:
+		return true
+	}
+	return false
+}
+
+// isIntegrationPoint は、SVG・MathML の要素のうち、中に HTML を書けるものなら true を返す。
+func isIntegrationPoint(a atom.Atom) bool {
+	switch a {
+	case atom.Foreignobject, atom.Desc, atom.Title, atom.Mi, atom.Mo, atom.Mn, atom.Ms, atom.Mtext:
+		return true
+	}
+	return false
+}
+
+// isAnchorMarker は、中で閉じ忘れた書式要素（<a> など）を、閉じた後に引き継がない要素なら true を返す。
+func isAnchorMarker(a atom.Atom) bool {
+	switch a {
+	case atom.Template, atom.Td, atom.Th, atom.Caption, atom.Object, atom.Applet, atom.Marquee:
 		return true
 	}
 	return false
