@@ -33,7 +33,8 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	}
 	invalid := func() (string, error) { return "", errors.New("無効なURLです") }
 	search := func() (string, error) {
-		if looksLikeCredentials(s) {
+		decoded, err := url.PathUnescape(s)
+		if looksLikeCredentials(s) || err == nil && decoded != s && looksLikeCredentials(decoded) {
 			return invalid()
 		}
 		return SearchURL(s), nil
@@ -54,9 +55,8 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 	}
 	if isRelativeRef(s) {
 		if base != nil {
-			// 入力全体を判定する。空白がなければクエリ・フラグメント内のコロン（"?q=foo:bar@example.com" など）は
-			// 候補から外すが、"@" は入力全体で数える（"/user:sec?ret@example.com" は認証情報らしい）。
-			if credentialsIn(s, !strings.ContainsFunc(s, unicode.IsSpace)) {
+			// クエリとフラグメントも含めて入力全体を判定する。
+			if credentialsIn(s, false) {
 				return invalid()
 			}
 			if ref, err := url.Parse(s); err == nil {
@@ -433,7 +433,7 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		case at >= n:
 			return false
 		case weak[i]:
-			return at < nextSpace[i]
+			return at < nextSpace[i] || firstURLPathSegmentColon(s, i)
 		case !portColon[i]:
 			return false
 		case atWordStart(at):
@@ -662,7 +662,7 @@ func exemptColons(s string) (exempt, port, atPort, weak []bool) {
 			if hostStart < i && s[hostStart] == '[' {
 				portHost = literalEnd == i-1
 			} else {
-				portHost = lastDot[i] >= wordStart || i-hostStart == len("localhost") && strings.EqualFold(s[hostStart:i], "localhost")
+				portHost = lastDot[i] >= wordStart || singleLabelHost(s[hostStart:i])
 			}
 			next, _ := utf8.DecodeRuneInString(s[i+1:])
 			if portHost && portFollows(s[i+1:]) && !(afterAt && nextAt[i] < nextSpace[i]) {
@@ -809,6 +809,43 @@ func exemptURLPathColons(s string, exempt, weak []bool) {
 		_, size := utf8.DecodeRuneInString(s[end:])
 		start = end + size
 	}
+}
+
+// firstURLPathSegmentColon reports whether the colon is in the first path segment of a URL token.
+func firstURLPathSegmentColon(s string, i int) bool {
+	start := i
+	for start > 0 {
+		r, size := utf8.DecodeLastRuneInString(s[:start])
+		if unicode.IsSpace(r) {
+			break
+		}
+		start -= size
+	}
+	token := s[start:i]
+	sep := strings.LastIndex(token, "://")
+	if sep < 0 {
+		return false
+	}
+	rest := token[sep+3:]
+	slash := strings.IndexAny(rest, "/?#")
+	return slash >= 0 && rest[slash] == '/' && !strings.ContainsAny(rest[slash+1:], "/?#")
+}
+
+func singleLabelHost(s string) bool {
+	if s == "" {
+		return false
+	}
+	hasLetter := false
+	for _, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+			hasLetter = true
+		case c >= '0' && c <= '9', c == '-':
+		default:
+			return false
+		}
+	}
+	return hasLetter
 }
 
 // isVersionWord は "1.2" "v2.0" "1" のように "." を含み数字で終わる語か、数字だけの語なら true を返す。

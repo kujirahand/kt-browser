@@ -67,10 +67,11 @@ type App struct {
 	contentOnly bool
 	scroll      int
 
-	mode   mode
-	input  []rune
-	cursor int
-	digit  rune // 入力途中のリンク番号の1桁目（0 なら入力なし）
+	mode           mode
+	input          []rune
+	cursor         int
+	inputTruncated bool
+	digit          rune // 入力途中のリンク番号の1桁目（0 なら入力なし）
 
 	status    string
 	statusErr bool
@@ -220,8 +221,9 @@ func (a *App) resize() {
 		a.setStatus("リンク番号の入力を取り消しました")
 	}
 	if a.mode != modeView && !a.inputFits(a.mode) {
+		dimension := a.inputMissingDimension(a.mode)
 		a.leaveInput()
-		a.setError("画面の高さが足りないため入力を取り消しました")
+		a.setError("画面の" + dimension + "が足りないため入力を取り消しました")
 	}
 	a.rerender()
 }
@@ -496,14 +498,22 @@ func (a *App) enterCommandMode() {
 
 // inputFits は画面の高さが m の入力欄を描ける大きさかどうかを返す（draw の条件と揃える）。
 func (a *App) inputFits(m mode) bool {
-	_, h := a.screen.Size()
+	w, h := a.screen.Size()
 	switch m {
 	case modeURL:
-		return h > 2
+		return h > 2 && w >= 7
 	case modeCommand:
-		return h > 3
+		return h > 3 && w >= 3
 	}
 	return true
+}
+
+func (a *App) inputMissingDimension(m mode) string {
+	w, _ := a.screen.Size()
+	if (m == modeURL && w < 7) || (m == modeCommand && w < 3) {
+		return "幅"
+	}
+	return "高さ"
 }
 
 // enterInput は入力モード m に入る。すでに m にいるなら入力内容とカーソルを保つ。
@@ -514,7 +524,7 @@ func (a *App) enterInput(m mode) {
 		a.setStatus("リンク番号の入力を取り消しました")
 	}
 	if !a.inputFits(m) {
-		a.setError("画面の高さが足りないため入力欄を表示できません")
+		a.setError("画面の" + a.inputMissingDimension(m) + "が足りないため入力欄を表示できません")
 		return
 	}
 	if a.mode == m {
@@ -522,6 +532,7 @@ func (a *App) enterInput(m mode) {
 	}
 	a.mode = m
 	a.input, a.cursor = nil, 0
+	a.inputTruncated = false
 }
 
 func (a *App) leaveInput() {
@@ -532,6 +543,10 @@ func (a *App) leaveInput() {
 }
 
 func (a *App) submitInput() {
+	if a.inputTruncated {
+		a.setError(fmt.Sprintf("入力が上限を超えました。%d 文字未満まで削除してください", maxInputRunes))
+		return
+	}
 	text := string(a.input)
 	switch a.mode {
 	case modeURL:
@@ -701,11 +716,15 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 		a.input, a.cursor = nil, 0
 	case tcell.KeyRune:
 		if len(a.input) >= maxInputRunes {
+			a.inputTruncated = true
 			a.setError(fmt.Sprintf("入力は %d 文字までです", maxInputRunes))
 			return
 		}
 		a.input = append(a.input[:a.cursor], append([]rune{ev.Rune()}, a.input[a.cursor:]...)...)
 		a.cursor++
+	}
+	if len(a.input) < maxInputRunes {
+		a.inputTruncated = false
 	}
 }
 
@@ -1159,33 +1178,30 @@ func redactLeadingAuthority(s string) string {
 	return s[:i] + authority + redactAuthorities(s[end:])
 }
 
-// credentialDelims は redactAuthorities がユーザー名の手前の区切りとみなす文字（空白のほか）。
-// "/?#" はオーソリティを終わらせるのでパスワードには含まれない。引用符・"=" "&" ";" "," 括弧などは
-// パスワードに含まれうる（"user:a=b:c@example.com"）ので区切りにしない。これらがユーザー名の手前にある場合
-// （"x=\"user:secret@example.com"）も、区切りより前にコロンがなければ最初の ":" は同じ位置になる。
-const credentialDelims = "/?#"
-
-// redactAuthorities は s に含まれる認証情報をすべて伏せる。各 "@" について、直前の区切り（空白・"/?#"）以降で
-// 最初に現れる ":" の次から "@" の手前までを "****" に置き換える。パスワード内の引用符・"=" や2つ目の ":" に
-// 左右されない。スキームの "://" のコロンは直後の "/" で区切られるので伏字の起点にならない。
+// redactAuthorities は空白で区切られた範囲内の認証情報を伏せる。
+// 引用符などもパスワードに含まれうるため、伏せ漏れを避けて範囲を広めに取る。
 func redactAuthorities(s string) string {
-	start, colon := 0, -1
-	diff := make([]int, len(s)+1) // 伏せる範囲を差分で記録し、"@" が多くても線形時間で済ませる
+	colon := -1
+	diff := make([]int, len(s)+1)
 	hidden := false
 	for i, r := range s {
 		switch {
-		case r == ':':
-			if colon < start {
-				colon = i
+		case unicode.IsSpace(r):
+			colon = -1
+		case r == ':' || r == '\uFF1A':
+			if r == ':' && strings.HasPrefix(s[i:], "://") {
+				colon = -1
+				continue
 			}
-		case r == '@':
-			if colon >= start && colon+1 < i {
-				diff[colon+1]++
+			if colon < 0 {
+				colon = i + utf8.RuneLen(r)
+			}
+		case r == '@' || r == '\uFF20':
+			if colon >= 0 && colon < i {
+				diff[colon]++
 				diff[i]--
 				hidden = true
 			}
-		case unicode.IsSpace(r) || strings.ContainsRune(credentialDelims, r):
-			start = i + utf8.RuneLen(r)
 		}
 	}
 	if !hidden {

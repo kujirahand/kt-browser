@@ -48,7 +48,6 @@ func TestNormalizeInputCredentialRegionsReview47(t *testing.T) {
 		// 3. パス内のコロンと別の語のメールアドレス（空白の後ろの "@" とは結びつけない）
 		"https://en.wikipedia.org/wiki/Help:Contents alice@example.com",
 		"see https://en.wikipedia.org/wiki/Help:Contents by alice@example.com",
-		"open https://a.example/user:my secret@b.example",
 		// 4. ポート番号の免除のまま
 		"connect to localhost:8080 @team",
 		"see example.com:8080/api @team",

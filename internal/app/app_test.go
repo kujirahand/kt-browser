@@ -1128,17 +1128,7 @@ func TestRelativeQueryWithSpaces(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatalf("request not received: %s", a.status)
 	}
-	a.enterURLMode()
-	a.input = []rune("?q=foo:bar@example.com")
-	a.submitInput()
-	select {
-	case got := <-queries:
-		if got != "foo:bar@example.com" {
-			t.Fatalf("q = %q, want foo:bar@example.com", got)
-		}
-	case <-time.After(time.Second):
-		t.Fatalf("request not received: %s", a.status)
-	}
+
 }
 
 func TestNarrowWideTextIsVisible(t *testing.T) {
@@ -1317,5 +1307,64 @@ func TestBackCommandWithHistoryClosesInput(t *testing.T) {
 	}
 	if got, ok := a.history.Current(); !ok || got != srv.URL+"/first" {
 		t.Fatalf("history current = %q, %v", got, ok)
+	}
+}
+
+func TestTruncatedInputCannotSubmit(t *testing.T) {
+	for _, m := range []mode{modeURL, modeCommand} {
+		a, _ := newTestApp(t, 80, 24)
+		a.enterInput(m)
+		input := strings.Repeat("x", maxInputRunes) + "@example.com"
+		for _, r := range input {
+			a.handleInputKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+		}
+		a.handleInputKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+		if a.mode != m || !a.statusErr || a.res != nil || !a.inputTruncated {
+			t.Fatalf("mode=%v status=%q result=%v", a.mode, a.status, a.res)
+		}
+		a.handleInputKey(tcell.NewEventKey(tcell.KeyBackspace2, 0, 0))
+		if a.inputTruncated {
+			t.Fatal("deletion did not clear truncation")
+		}
+	}
+}
+
+func TestRedactPasswordContainingSlashAndFullwidth(t *testing.T) {
+	for _, tc := range []struct{ raw, secret string }{
+		{"https://a.example/?next=https://user:sec/ret@b.example/", "sec/ret"},
+		{"#https://user:sec/ret@b.example/", "sec/ret"},
+		{"#user\uFF1Asecret\uFF20b.example", "secret"},
+	} {
+		for _, got := range []string{displayURL(tc.raw), redactURLPasswords(tc.raw)} {
+			if strings.Contains(got, tc.secret) || !strings.Contains(got, "****") {
+				t.Errorf("redaction of %q = %q", tc.raw, got)
+			}
+		}
+	}
+	a, _ := newTestApp(t, 80, 24)
+	a.open("#https://user:sec/ret@b.example/")
+	if strings.Contains(a.status, "sec/ret") {
+		t.Fatalf("anchor status: %q", a.status)
+	}
+}
+
+func TestInputWidthTooSmall(t *testing.T) {
+	for _, tc := range []struct {
+		mode  mode
+		width int
+	}{{modeURL, 6}, {modeCommand, 2}} {
+		a, s := newTestApp(t, tc.width, 24)
+		a.enterInput(tc.mode)
+		if a.mode != modeView || !a.statusErr || !strings.Contains(a.status, "幅") {
+			t.Fatalf("mode=%v status=%q", a.mode, a.status)
+		}
+		s.SetSize(80, 24)
+		a.enterInput(tc.mode)
+		a.handleInputKey(tcell.NewEventKey(tcell.KeyRune, 'x', 0))
+		s.SetSize(tc.width, 24)
+		a.resize()
+		if a.mode != modeView || len(a.input) != 0 || !strings.Contains(a.status, "幅") {
+			t.Fatalf("resize mode=%v status=%q", a.mode, a.status)
+		}
 	}
 }

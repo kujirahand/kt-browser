@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"unicode/utf8"
 
@@ -18,6 +19,7 @@ func main() {
 
 func run(args []string) int {
 	fs := flag.NewFlagSet("ktb", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	// flag パッケージは -name と --name の両方を受け付けるので、1回の定義で
 	// -no-images / --no-images、-h / --help の両方に対応できる。
 	noImages := fs.Bool("no-images", false, "画像を表示しない（画像表示は段階4で対応予定）")
@@ -32,12 +34,16 @@ func run(args []string) int {
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stderr)
+			fs.Usage()
 			return 0
 		}
+		fmt.Fprintln(os.Stderr, "ktb: オプションが不正です")
 		return 2
 	}
 	if fs.NArg() > 1 {
 		fmt.Fprintln(os.Stderr, "ktb: URL は1つだけ指定してください（検索語句に空白を含めるときは引用符で囲んでください）")
+		fs.SetOutput(os.Stderr)
 		fs.Usage()
 		return 2
 	}

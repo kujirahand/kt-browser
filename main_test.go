@@ -59,3 +59,10 @@ func TestRunRejectsLongURL(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidFlagDoesNotExposePassword(t *testing.T) {
+	code, stderr := runWithStderr(t, []string{"--no-images=https://user:secret@example.test/"})
+	if code != 2 || stderr == "" || strings.Contains(stderr, "secret") {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+}
