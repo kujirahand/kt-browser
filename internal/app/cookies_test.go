@@ -360,6 +360,25 @@ func TestCookieReplacesExpired(t *testing.T) {
 	}
 }
 
+// 送り直されたログイン Cookie は、保存の再試行と件数の制限が重なっても残る。
+func TestCookieReissuedAfterRetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	j := newCookieJar(path)
+	now := time.Now()
+	lines := []string{"sid=old; Secure; Path=/"}
+	for i := 1; i < maxCookiesPerDomain; i++ {
+		lines = append(lines, fmt.Sprintf("c%d=1; Path=/", i))
+	}
+	receive(t, j, "https://a.test/", lines...)
+	j.retryAt = now.Add(time.Second)
+	receive(t, j, "https://a.test/", "extra=1; Path=/")
+	j.now = func() time.Time { return now.Add(2 * time.Second) }
+	receive(t, j, "https://a.test/", "sid=new; Secure; Path=/")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "sid=new") || !strings.Contains(got, "extra=1") {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
