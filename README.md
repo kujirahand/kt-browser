@@ -120,6 +120,9 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
   while loading.
 - Very large pages are truncated at 100,000 lines; only the first 10,000 links
   are numbered.
+- HTML with elements nested more than 512 levels deep is shown in a simplified,
+  text-only view: links are not available, and content nested too deeply is
+  omitted.
 
 ## License
 

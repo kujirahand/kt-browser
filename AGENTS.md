@@ -44,6 +44,7 @@ go test -race ./... -count=1
 | `internal/core/` | UI にも通信にも依存しない処理 |
 | `internal/core/url.go` | 入力から URL・検索 URL への変換、URL の検証、認証情報の検出 |
 | `internal/core/render.go` | HTML から `Page`（行とリンク）への変換、折り返し、各種上限 |
+| `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
@@ -96,6 +97,8 @@ go test -race ./... -count=1
 - 本文サイズ・行数・セル数・リンク数・URL 長・処理量には上限がある（`render.go` 冒頭の定数と
   `fetch.go` の `Default*`）。新しい処理も上限の内側に収める
 - 深い入れ子でスタックを使い切らないよう、木の走査は反復で行うか `maxDepth` で制限する
+- `maxDepth`（512段）を超えた部分は表示しない。`<div>` などの閉じ忘れが512個以上たまり、以降の本文が
+  消える場合も同じ。速度を優先して決めた仕様なので、不具合として直さない（Issue #11）
 - 番号ラベルが画面に出ないリンクは登録しない。見えないリンクを番号で開けないようにするため
 - ページ由来の制御文字を端末に出さない。文字は `rowWriter` を通して描く
 
