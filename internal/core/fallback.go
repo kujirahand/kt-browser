@@ -34,8 +34,11 @@ type fallbackTable struct {
 	prefix string // 表が始まったときの接頭辞
 }
 
-// fallbackPrefix は見出しや li の開始前の接頭辞と字下げ。
-type fallbackPrefix struct{ prefix, indent string }
+// fallbackPrefix は見出しや li の開始前の接頭辞と字下げ、見出しのレベル。
+type fallbackPrefix struct {
+	prefix, indent string
+	level          int
+}
 
 // fallback はトークン列から本文を取り出す簡易描画の状態。
 type fallback struct {
@@ -544,7 +547,7 @@ func (f *fallback) push(tag atom.Atom) {
 func (f *fallback) openTable(outer *renderer) *renderer {
 	rd := &renderer{
 		width: outer.width, contentOnly: outer.contentOnly, disableAll: true, work: outer.work,
-		prefix: outer.prefix, indent: outer.indent, listDepth: outer.listDepth, inline: outer.inline,
+		prefix: outer.prefix, indent: outer.indent, level: outer.level, listDepth: outer.listDepth, inline: outer.inline,
 	}
 	if len(trimLeftSpace(outer.runs)) > 0 {
 		rd.prefix = rd.indent // 「<li>文字<table>」の「- 」は、先に文字のほうに付く
@@ -646,9 +649,11 @@ func (f *fallback) openEffect(rd *renderer, tag atom.Atom) bool {
 		switch tag {
 		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 			level := headingLevel(tag)
-			f.setPrefix(rd, fallbackPrefix{strings.Repeat("#", level) + " ", strings.Repeat(" ", level+1)})
+			f.setPrefix(rd, fallbackPrefix{strings.Repeat("#", level) + " ", strings.Repeat(" ", level+1), level})
 		case atom.Li:
-			f.setPrefix(rd, f.itemPrefix(max(rd.listDepth, 1)))
+			p := f.itemPrefix(max(rd.listDepth, 1))
+			p.level = rd.level // 見出しの中のリストも見出しのまま
+			f.setPrefix(rd, p)
 		case atom.Ul, atom.Ol:
 			if rd.listDepth == 0 {
 				rd.blankLine()
@@ -684,7 +689,7 @@ func (f *fallback) closeEffect(e fallbackEntry) {
 		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Li:
 			saved := f.prefixes[len(f.prefixes)-1]
 			f.prefixes = f.prefixes[:len(f.prefixes)-1]
-			rd.prefix, rd.indent = saved.prefix, saved.indent
+			rd.prefix, rd.indent, rd.level = saved.prefix, saved.indent, saved.level
 		case atom.Ul, atom.Ol:
 			rd.listDepth--
 			if rd.listDepth == 0 {
@@ -699,15 +704,15 @@ func (f *fallback) closeEffect(e fallbackEntry) {
 
 // setPrefix は接頭辞を p に変え、終了時に戻せるよう元の値を保存する。
 func (f *fallback) setPrefix(rd *renderer, p fallbackPrefix) {
-	f.prefixes = append(f.prefixes, fallbackPrefix{rd.prefix, rd.indent})
-	rd.prefix, rd.indent = p.prefix, p.indent
+	f.prefixes = append(f.prefixes, fallbackPrefix{rd.prefix, rd.indent, rd.level})
+	rd.prefix, rd.indent, rd.level = p.prefix, p.indent, p.level
 }
 
 // itemPrefix は、深さ depth のリストの li の接頭辞を返す。
 func (f *fallback) itemPrefix(depth int) fallbackPrefix {
 	for n := len(f.items); n < depth; n++ {
 		indent := strings.Repeat("  ", n)
-		f.items = append(f.items, fallbackPrefix{indent + "- ", indent + "  "})
+		f.items = append(f.items, fallbackPrefix{prefix: indent + "- ", indent: indent + "  "})
 	}
 	return f.items[depth-1]
 }

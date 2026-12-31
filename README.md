@@ -113,6 +113,9 @@ Title | https://example.com/               <- top bar
 [←] Back  [i] Enter URL  [:] Command  [q] Quit [Main only] status
 ```
 
+Headings (`<h1>` to `<h6>`) are shown in bold on a colored band across the screen: magenta for `<h1>`, teal for `<h2>`
+and gray for `<h3>` and below. The number of leading `#` marks is the level (`## Heading` for `<h2>`).
+
 Bottom bar buttons and links in the body can be clicked with the mouse. The
 bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 

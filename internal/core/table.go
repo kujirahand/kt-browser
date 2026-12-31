@@ -396,7 +396,7 @@ func (rd *renderer) emitCells(cells []cell, width int, rest string) {
 	}
 	lines, used, ok := wrapCellsTracked(cells, width, rd.prefix, rest, MaxLines-len(rd.lines), MaxCells-rd.cells,
 		func(c cell, row, end int) { rd.recordCell(c, len(rd.lines)+row, end) })
-	rd.lines = append(rd.lines, lines...)
+	rd.appendLines(lines...)
 	rd.cells += used
 	if !ok {
 		rd.cells = MaxCells
