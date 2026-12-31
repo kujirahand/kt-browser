@@ -86,22 +86,34 @@ func (s *cookieSet) remove(k cookieKey) {
 	}
 }
 
-// prune は期限切れのものと、上限を超えた古いものを消す。
-func (s *cookieSet) prune(now time.Time) {
-	perDomain := make(map[string]int)
-	kept := 0
-	var order []cookieKey
-	for _, k := range slices.Backward(s.order) {
-		if s.data[k].expired(now) || perDomain[k.domain] >= maxCookiesPerDomain || kept >= maxCookies {
-			delete(s.data, k)
-			continue
-		}
-		perDomain[k.domain]++
-		kept++
-		order = append(order, k)
+// prune は期限切れのものと、上限を超えたものを消す。受け取ったばかりの updates と https 用の Cookie をなるべく残し、
+// 他を古い順に消す。ログイン Cookie が、大量の細かい Cookie や http の応答に押し出されないようにするため。
+func (s *cookieSet) prune(now time.Time, updates ...cookieUpdate) {
+	recent := make(map[cookieKey]bool)
+	for _, up := range updates {
+		recent[up.key] = !up.insecure
 	}
-	slices.Reverse(order)
-	s.order = order
+	perDomain := make(map[string]int)
+	keep := make(map[cookieKey]bool)
+	for _, wanted := range []func(cookieKey) bool{
+		func(k cookieKey) bool { return recent[k] },
+		func(k cookieKey) bool { return s.data[k].secure },
+		func(cookieKey) bool { return true },
+	} {
+		for _, k := range slices.Backward(s.order) {
+			if keep[k] || !wanted(k) || s.data[k].expired(now) || perDomain[k.domain] >= maxCookiesPerDomain || len(keep) >= maxCookies {
+				continue
+			}
+			keep[k] = true
+			perDomain[k.domain]++
+		}
+	}
+	s.order = slices.DeleteFunc(s.order, func(k cookieKey) bool {
+		if !keep[k] {
+			delete(s.data, k)
+		}
+		return !keep[k]
+	})
 }
 
 // cookieUpdate は受け取った1つの Cookie（期限切れなら削除の指示）。
@@ -285,7 +297,7 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		}
 		j.pending = append(j.pending, up)
 	}
-	j.set.prune(now)
+	j.set.prune(now, updates...)
 	for i, p := range j.pending {
 		if _, ok := j.set.data[p.key]; !ok { // 件数の制限で消えたものは、ファイルからも消す
 			j.pending[i].data = cookieData{expires: 1}
@@ -583,11 +595,8 @@ func (j *cookieJar) save(updates []cookieUpdate) error {
 			d, exists := merged.data[up.key]
 			changed = changed || existed != exists || old != d
 		}
-		if len(list) > 0 { // 保存待ちの分だけで件数を超えたら、メモリと同じものを消してから updates を反映する
-			merged.prune(now)
-		}
 	}
-	merged.prune(now)
+	merged.prune(now, updates...)
 	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
 		if err := replaceCookieFile(path, &merged); err != nil {
 			return err
