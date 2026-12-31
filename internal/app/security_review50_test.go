@@ -111,7 +111,7 @@ func TestReview50RedactedBars(t *testing.T) {
 func TestReview50OpenCandidateClearsTruncation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") }))
 	defer srv.Close()
-	a, _ := newTestApp(t, 80, 24)
+	a, s := newTestApp(t, 80, 24)
 	a.enterCommandMode()
 	a.input = []rune(strings.Repeat("x", maxInputRunes))
 	a.cursor = len(a.input)
@@ -120,7 +120,7 @@ func TestReview50OpenCandidateClearsTruncation(t *testing.T) {
 		t.Fatal("expected truncation")
 	}
 	a.draw()
-	x := strings.Index("[back] [forward] [reload] [toggle] [open]", "[open]")
+	x := strings.Index(rowText(s, 21, 80), "[open]")
 	a.handleMouse(tcell.NewEventMouse(x, 21, tcell.Button1, 0))
 	if a.inputTruncated || string(a.input) != "open " {
 		t.Fatalf("input = %q, truncated = %v", string(a.input), a.inputTruncated)

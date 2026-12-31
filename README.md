@@ -161,9 +161,12 @@ Links in pages are never confirmed: those that look like they contain credential
 ## Commands
 
 Type `:` then a command and press `Enter`. The leading `:` is optional.
+Pressing `:` shows the available commands. Type `:help`, or click `[help]`, to list all keys and commands. Go back to
+return to the page you were reading.
 
 | Command | Action |
 | --- | --- |
+| `:help` | List keys and commands |
 | `:back` | Back |
 | `:forward` | Forward |
 | `:reload` | Reload |

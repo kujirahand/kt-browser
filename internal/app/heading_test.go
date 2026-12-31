@@ -58,8 +58,8 @@ func TestDrawHeading(t *testing.T) {
 	check("    本", 0, width, headingStyle(3))       // 折り返した行
 	check("# e", 0, width, styleText)               // 本文の "#" は見出しにしない
 	for text := range styles {
-		if strings.HasPrefix(text, "## [F1]") {
-			check(text, 3, 7, styleFieldLabel.Reverse(true))
+		if strings.HasPrefix(text, "## F1") {
+			check(text, 3, 5, styleFieldLabel.Reverse(true))
 			return
 		}
 	}
