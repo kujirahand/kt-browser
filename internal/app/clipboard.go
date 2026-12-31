@@ -100,30 +100,39 @@ func runClipboardCommand(args []string, text string) error {
 
 // copyURL は表示中のページか、link が1以上ならその番号のリンクの URL をコピーする。
 func (a *App) copyURL(link int) {
-	var target string
+	target, ok := a.outsideURL(link, i18n.T("KTB に組み込まれたページの URL はコピーできません"),
+		i18n.T("認証情報を含む可能性がある URL はコピーできません"))
+	if !ok {
+		return
+	}
+	shown := displayURL(target)
+	a.copyText(target, i18n.T("URL をコピーしました: %s", shown), i18n.T("URL のコピーを端末に頼みました: %s", shown))
+}
+
+// outsideURL は、表示中のページか、link が1以上ならその番号のリンクの URL を、KTB の外に渡せる形で返す。
+// 渡せなければエラーを表示して false を返す。builtin と credentials は、組み込みのページと、認証情報を含みうる URL のときの文言。
+func (a *App) outsideURL(link int, builtin, credentials string) (target string, ok bool) {
 	switch {
 	case link > 0 && (a.page == nil || link > len(a.page.Links)):
 		a.setError(i18n.T("リンク番号 %02d はありません", link))
-		return
+		return "", false
 	case link > 0:
 		target = a.page.Links[link-1].URL
 	case a.res != nil:
 		target = a.res.FinalURL
 	default:
 		a.setError(i18n.T("ページがありません"))
-		return
+		return "", false
 	}
-	if _, builtin := builtinName(target); builtin {
-		a.setError(i18n.T("KTB に組み込まれたページの URL はコピーできません"))
-		return
+	if _, ok := builtinName(target); ok {
+		a.setError(builtin)
+		return "", false
 	}
 	if !shareableURL(target) {
-		a.setError(i18n.T("認証情報を含む可能性がある URL はコピーできません"))
-		return
+		a.setError(credentials)
+		return "", false
 	}
-	target = escapeInvisible(target)
-	shown := displayURL(target)
-	a.copyText(target, i18n.T("URL をコピーしました: %s", shown), i18n.T("URL のコピーを端末に頼みました: %s", shown))
+	return escapeInvisible(target), true
 }
 
 // escapeInvisible は、文字の並びを入れ替えて見せる U+202E などの見えない文字を、同じ URL を表す %XX の形にする。

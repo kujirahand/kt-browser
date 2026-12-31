@@ -59,7 +59,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "bookmark", "bookmarks", "clear-cache"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "bookmark", "bookmarks", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -100,6 +100,7 @@ type App struct {
 	drag      mouseDrag
 	link      linkInfo
 	clipboard copyFunc
+	browser   func(target string) error // OS の既定のブラウザで開く
 	find      findState
 
 	res         *Result
@@ -151,6 +152,7 @@ func Run(opts Options) error {
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.bookmarks.path = i18n.ConfigPath()
 	a.clipboard = systemClipboard(s)
+	a.browser = systemBrowser
 	if !opts.NoCache {
 		a.fetcher.cache = newHTTPCache(cacheDirPath())
 	}
@@ -177,7 +179,8 @@ func newApp(s tcell.Screen, opts Options) *App {
 		contentOnly: true,
 	}
 	a.gfx = opts.graphics.setup(s)
-	a.clipboard = terminalClipboard(s) // OS のクリップボードを使うのは実際の起動だけで、テストでは使わない
+	a.clipboard = terminalClipboard(s)                     // OS のクリップボードを使うのは実際の起動だけで、テストでは使わない
+	a.browser = func(string) error { return errNoBrowser } // 同じく、テストでは起動しない
 	return a
 }
 
@@ -915,6 +918,8 @@ func (a *App) execCommand(text string) {
 		a.removeBookmark(cmd.Link)
 	case core.CmdURL:
 		a.showLinkURL(cmd.Link)
+	case core.CmdExternal:
+		a.openExternal(cmd.Link)
 	case core.CmdCopy:
 		a.copyURL(cmd.Link)
 	case core.CmdFind:

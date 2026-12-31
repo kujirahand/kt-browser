@@ -63,6 +63,7 @@ go test -race ./... -count=1
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
 | `internal/app/selection.go` | キーとマウスでの選択 |
+| `internal/app/browser.go` | OS の既定のブラウザで開く（`browser_*.go` は OS ごとの起動の設定） |
 | `internal/app/linkinfo.go` | 開く前のリンクの URL の表示（ポインターを置いたときと `:url`） |
 | `internal/app/clipboard.go` | クリップボードへのコピー（OS のコマンドと OSC 52） |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
@@ -221,7 +222,8 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 - コピーする文字は `core.SelectedText` で作る。ページ由来の制御文字を除くので、貼り付けた先で命令が動かない
 - 本文のリンクと欄は、ボタンを押したときではなく、動かさずに離したときに操作する。リンクの文字からもドラッグを始められるようにするため
-- `newApp` は端末のコピー機能だけを使い、OS のコマンドを使うのは `Run` だけ。テストから利用者のクリップボードを変えない
+- `newApp` は端末のコピー機能だけを使い、OS のコマンドを使うのは `Run` だけ。テストから利用者のクリップボードを変えない。
+  既定のブラウザの起動（`App.browser`）も同じ
 
 ### 貼り付け
 
