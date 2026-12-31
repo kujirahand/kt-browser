@@ -1,0 +1,39 @@
+# kt-browser のアンインストーラー（Windows）
+#
+#   irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 | iex
+#
+# KTB_INSTALL_DIR を指定してインストールした場合は、同じ値を指定する。
+& {
+    $ErrorActionPreference = 'Stop'
+    $dir = if ($env:KTB_INSTALL_DIR) { $env:KTB_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\kt-browser' }
+    $dir = $dir.TrimEnd('\')
+    $exe = Join-Path $dir 'kt-browser.exe'
+
+    if (Test-Path -LiteralPath $exe) {
+        try {
+            Remove-Item -LiteralPath $exe -Force
+        } catch {
+            throw "$exe を削除できません。kt-browser を終了してからやり直してください"
+        }
+        Write-Host "$exe を削除しました。"
+    } else {
+        Write-Host "$exe はありません。"
+    }
+
+    # ほかのファイルがある場所は利用者が使っているので、フォルダーも PATH も残す
+    if ((Test-Path -LiteralPath $dir) -and (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
+        Write-Host "$dir にはほかのファイルがあるため、フォルダーと PATH の設定を残しました。"
+        return
+    }
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Force }
+
+    $path = [string](Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    $entries = $path -split ';'
+    if ($entries -contains $dir) {
+        $value = ($entries | Where-Object { $_ -ne $dir }) -join ';'
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type ExpandString
+        [Environment]::SetEnvironmentVariable('KTB_PATH_NOTIFY', $null, 'User')
+        Write-Host 'PATH の設定を削除しました。'
+    }
+    $env:Path = ($env:Path -split ';' | Where-Object { $_ -ne $dir }) -join ';'
+}

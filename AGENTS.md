@@ -24,7 +24,7 @@ go test ./internal/core -run TestReview53   # 一部だけ実行
 ```
 
 PR と main への push では、CI（`.github/workflows/ci.yml`）が次の4つと `govulncheck ./...` を
-実行します。コミット前に、次をすべて手元でも実行してください。
+実行し、macOS・Linux・Windows でインストーラーも試します。コミット前に、次をすべて手元でも実行してください。
 
 ```sh
 gofmt -l .                        # 出力がないこと
@@ -56,6 +56,11 @@ go test -race ./... -count=1
 | `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
 | `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
 | `internal/app/pageimages.go` | 画像の配置、本文の行と画面の行の変換、画像の描画と消去 |
+| `install.sh` `uninstall.sh` | macOS / Linux 用のインストーラーとアンインストーラー（POSIX sh） |
+| `install.ps1` `uninstall.ps1` | Windows 用（PowerShell 5.1 と 7 の両方で動かす） |
+| `scripts/build-release.sh` | 全 OS の配布ファイルと `checksums.txt` を `dist/` に作る |
+| `scripts/release.sh` | リリース前の確認とタグの push |
+| `scripts/test-installer.*` | `dist/` を使ったインストーラーのテスト |
 
 依存の向きは `main` → `app` → `core` です。`core` から `app`・tcell・`net/http` を
 使わないでください。
@@ -135,6 +140,21 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 桁の計算には `core.RuneWidth` か `core.DisplayWidth` を使います。`len` や文字数で代用すると、
 全角文字や結合文字でリンクのクリック位置がずれます。
+
+### インストーラーとリリース
+
+`scripts/release.sh v0.1.0`（`just release v0.1.0`）がタグを push すると、`.github/workflows/release.yml` が
+ビルドして GitHub Releases に公開します。インストーラーは main ブランチのものが直接使われるので、
+main に入れた変更は次のリリースを待たずに利用者へ届きます。
+
+- 配布ファイルの名前（`kt-browser_OS_CPU.tar.gz`、Windows は `.zip`）を変えない。インストーラーが名前で取得する
+- チェックサムを確かめる前のファイルを実行しない。隔離属性などを外すのも、入れるファイルだけにする
+- `*.ps1` に BOM を付けない（`irm | iex` で失敗する）。`exit` は利用者の端末を閉じるので使わない
+- 変更したら、次で確かめる（Windows は `pwsh scripts/test-installer.ps1`）
+
+```sh
+scripts/build-release.sh v0.0.0-dev && sh scripts/test-installer.sh
+```
 
 ## テスト
 

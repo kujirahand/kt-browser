@@ -11,6 +11,63 @@ This is **stage 1**: reading pages and following links. It also shows
 [images](#images) in supporting terminals. Forms, cookies and i18n are not
 implemented yet (see [Roadmap](#roadmap)).
 
+## Install
+
+macOS / Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/install.ps1 | iex
+```
+
+This downloads the binary for your OS and CPU (amd64 / arm64) from the
+[latest release](https://github.com/kujirahand/kt-browser/releases/latest) and installs it as a command named
+`kt-browser`. It does not need administrator rights. Run it again to update to the latest version.
+
+```sh
+kt-browser https://example.com
+```
+
+- It is installed in `~/.local/bin` on macOS / Linux, and in `%LOCALAPPDATA%\Programs\kt-browser` on Windows.
+- If that directory is not in your PATH, the installer adds it: to your shell's startup file (such as `.zshrc`) on
+  macOS / Linux, and to your user environment variables on Windows.
+- The download is installed only if its SHA-256 checksum matches.
+- The binaries are not signed by the developer. So that the OS does not block the downloaded file, the installer
+  removes the macOS quarantine attribute or the Windows "downloaded from the internet" mark, from the `kt-browser`
+  file only. It does not change system-wide security settings.
+
+Environment variables change what the installer does:
+
+| Variable | Meaning |
+| --- | --- |
+| `KTB_VERSION` | Version to install (e.g. `v0.1.0`) |
+| `KTB_INSTALL_DIR` | Where to install (absolute path) |
+| `KTB_NO_MODIFY_PATH` | Set to `1` to leave PATH unchanged |
+
+Example: `curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/install.sh | KTB_VERSION=v0.1.0 sh`
+
+### Uninstall
+
+macOS / Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 | iex
+```
+
+This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,
+set the same value when uninstalling.
+
 ## Build and run
 
 Requires Go 1.27.5 or later (pinned in go.mod so builds use a toolchain with the latest standard-library security fixes).
@@ -29,12 +86,13 @@ just test                       # go test ./...
 just run https://example.com    # go run . https://example.com
 ```
 
-Usage:
+Usage (the command is named `kt-browser` when installed with the installer):
 
 ```text
 ktb [options] [URL or search words]
 
   -no-images, --no-images   start with images off (they are not fetched)
+  -version, --version       show the version
   -h, --help                show help
 ```
 

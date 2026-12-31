@@ -1,0 +1,57 @@
+#!/bin/sh
+# install.sh と uninstall.sh を、dist/ の配布ファイルと一時的な HOME で試す。通信はしない。
+# 先に scripts/build-release.sh を実行しておく。
+set -eu
+cd "$(dirname "$0")/.."
+root=$(pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export KTB_DOWNLOAD_BASE="$root/dist"
+unset KTB_INSTALL_DIR KTB_VERSION KTB_NO_MODIFY_PATH ZDOTDIR XDG_CONFIG_HOME
+
+fail() {
+  echo "失敗: $*" >&2
+  exit 1
+}
+
+for shell in zsh bash fish sh; do
+  export HOME="$work/home $shell" SHELL="/bin/$shell"
+  bin="$HOME/.local/bin/kt-browser"
+  mkdir -p "$HOME/dotfiles"
+  # 最後に改行のない設定ファイルと、シンボリックリンクの設定ファイル
+  printf 'export A=1' >"$HOME/dotfiles/rc"
+  for rc in .zshrc .bashrc .bash_profile .profile; do ln -s dotfiles/rc "$HOME/$rc"; done
+
+  sh "$root/install.sh"
+  "$bin" --version | grep -q '^kt-browser ' || fail "$shell: --version"
+  sh "$root/install.sh" # 2回実行しても設定は1つだけ
+  marks=$(cat "$HOME/dotfiles/rc" "$HOME/.config/fish/conf.d/kt-browser.fish" 2>/dev/null | grep -c '>>> kt-browser >>>')
+  [ "$marks" = 1 ] || fail "$shell: PATH の設定が $marks 個ある"
+  [ -L "$HOME/.zshrc" ] || fail "$shell: シンボリックリンクが壊れた"
+  if [ "$shell" != fish ]; then
+    # shellcheck disable=SC1091 # 実行時に作る設定ファイル
+    found=$(. "$HOME/dotfiles/rc" && command -v kt-browser)
+    [ "$found" = "$bin" ] || fail "$shell: PATH から見つからない"
+  fi
+
+  sh "$root/uninstall.sh"
+  [ ! -e "$bin" ] || fail "$shell: バイナリが残っている"
+  [ ! -e "$HOME/.config/fish/conf.d/kt-browser.fish" ] || fail "$shell: fish の設定が残っている"
+  [ "$(cat "$HOME/dotfiles/rc")" = "export A=1" ] || fail "$shell: 設定ファイルが元に戻っていない"
+done
+
+# 改ざんされた配布ファイルは入れず、前の版を残す
+export HOME="$work/tampered"
+mkdir -p "$HOME/.local/bin" "$work/bad"
+echo old >"$HOME/.local/bin/kt-browser"
+cp dist/* "$work/bad/"
+for f in "$work"/bad/*.tar.gz; do echo x >>"$f"; done
+if KTB_DOWNLOAD_BASE="$work/bad" sh "$root/install.sh"; then fail "改ざんを検出できない"; fi
+[ "$(cat "$HOME/.local/bin/kt-browser")" = old ] || fail "前の版が残っていない"
+
+# 終わりの目印がない設定ファイルでは、後ろの行を消さない
+printf '# >>> kt-browser >>>\nexport B=2\n' >"$HOME/.zshrc"
+sh "$root/uninstall.sh"
+grep -q 'B=2' "$HOME/.zshrc" || fail "利用者の設定を消した"
+
+echo "インストーラーのテスト: OK"

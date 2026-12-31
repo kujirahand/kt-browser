@@ -9,6 +9,63 @@ KTB は Go で書かれた、端末で動く小さなテキストブラウザで
 現在は **段階1**（ページの閲覧とリンクの移動）です。対応する端末では[画像](#画像)も表示します。
 フォーム・Cookie・i18n は未実装です（[段階計画](#段階計画) を参照）。
 
+## インストール
+
+macOS / Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/install.sh | sh
+```
+
+Windows（PowerShell）:
+
+```powershell
+irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/install.ps1 | iex
+```
+
+[最新のリリース](https://github.com/kujirahand/kt-browser/releases/latest)から OS と CPU（amd64 / arm64）に合う
+バイナリを取得し、`kt-browser` という名前のコマンドとして入れます。管理者権限は使いません。
+もう一度実行すると最新版に更新します。
+
+```sh
+kt-browser https://example.com
+```
+
+- 入れる場所は、macOS / Linux では `~/.local/bin`、Windows では `%LOCALAPPDATA%\Programs\kt-browser` です。
+- その場所が PATH になければ追加します。macOS / Linux では `.zshrc` などのシェルの設定ファイルに、
+  Windows ではユーザーの環境変数に書き込みます。
+- 取得したファイルは、SHA-256 のチェックサムが一致したときだけ入れます。
+- バイナリには開発元の署名がありません。ダウンロードしたファイルの起動を OS が止めないよう、インストーラーは
+  `kt-browser` のファイルに限って、macOS の隔離属性と Windows の「インターネットから取得」の印を外します。
+  OS 全体のセキュリティ設定は変えません。
+
+環境変数で動作を変えられます。
+
+| 環境変数 | 内容 |
+| --- | --- |
+| `KTB_VERSION` | 入れるバージョン（例: `v0.1.0`） |
+| `KTB_INSTALL_DIR` | 入れる場所（絶対パス） |
+| `KTB_NO_MODIFY_PATH` | `1` にすると PATH を変更しない |
+
+例: `curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/install.sh | KTB_VERSION=v0.1.0 sh`
+
+### アンインストール
+
+macOS / Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.sh | sh
+```
+
+Windows（PowerShell）:
+
+```powershell
+irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/uninstall.ps1 | iex
+```
+
+コマンドと、インストーラーが追加した PATH の設定を削除します。`KTB_INSTALL_DIR` を指定して入れた場合は、
+アンインストールのときも同じ値を指定してください。
+
 ## ビルドと起動
 
 Go 1.27.5 以降が必要です（標準ライブラリのセキュリティ修正済みツールチェーンでビルドするため、go.mod で下限を固定しています）。
@@ -27,12 +84,13 @@ just test                       # go test ./...
 just run https://example.com    # go run . https://example.com
 ```
 
-使い方:
+使い方（インストーラーで入れた場合のコマンド名は `kt-browser`）:
 
 ```text
 ktb [オプション] [URL または検索語句]
 
   -no-images, --no-images   画像を OFF にして起動する（取得もしない）
+  -version, --version       バージョンを表示する
   -h, --help                ヘルプを表示する
 ```
 
