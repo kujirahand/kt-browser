@@ -452,6 +452,27 @@ func TestCookieEvictionSaved(t *testing.T) {
 	}
 }
 
+// 保存待ちが件数の上限まであっても、今の応答で受け取ったログイン Cookie を優先する。
+func TestCookieEvictionPrefersLatest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	j := newCookieJar(path)
+	now := time.Now()
+	receive(t, j, "https://a.test/", "sid=old; Secure; Path=/")
+	j.retryAt = now.Add(time.Second)
+	var lines []string
+	for i := range maxCookiesPerDomain {
+		lines = append(lines, fmt.Sprintf("c%d=1; Path=/", i))
+	}
+	receive(t, j, "https://a.test/", lines...)
+	j.now = func() time.Time { return now.Add(2 * time.Second) }
+	receive(t, j, "https://a.test/", "sid=new; Secure; Path=/")
+	for name, jar := range map[string]*cookieJar{"メモリ上": j, "再起動後": newCookieJar(path)} {
+		if got := jar.header(cookieURL(t, "https://a.test/")); !strings.Contains(got, "sid=new") {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
