@@ -8,8 +8,8 @@ lets you browse with the keyboard or the mouse. Input that does not look like a
 URL is sent to DuckDuckGo Lite as a search.
 
 You can read pages, follow links and submit [forms](#forms). It also shows
-[images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. The screen is available in
-[four languages](#display-language).
+[images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. You can [search within a page](#find-in-page) and
+keep [bookmarks](#bookmarks). The screen is available in [four languages](#display-language).
 
 ## Install
 
@@ -71,7 +71,7 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninsta
 
 This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,
 set the same value when uninstalling.
-Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#display-language), including
+Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#configuration-file), including
 [bookmarks](#bookmarks), are not removed.
 
 ## Build and run
@@ -182,7 +182,7 @@ clicking it. The 10 newest ones are also shown on the start page.
 
 To remove a bookmark, type `:unbookmark` on that page, or give the link number in the list, as in `:unbookmark 3`.
 
-Bookmarks are saved in `[bookmark]` in the [configuration file](#display-language) `~/.config/kt-browser/config.toml`. Each one
+Bookmarks are saved in `[bookmark]` in the [configuration file](#configuration-file) `~/.config/kt-browser/config.toml`. Each one
 takes one line, so you can also edit them directly.
 
 ```toml
@@ -338,7 +338,7 @@ In other terminals the page is shown as text only, and images are not fetched.
 - Images are shrunk to fit the screen width (up to 200 columns) and 20 rows.
   Images in a table are shown below the table.
 - Opening a page also connects to the sites that host its images. Use `Ctrl+G` or
-  `--no-images` to turn images off; `[画像OFF]` is then shown in the bottom bar.
+  `--no-images` to turn images off; `[Images OFF]` is then shown in the bottom bar.
 - Credentials in image URLs are not sent, and image URLs that look like they
   contain credentials are not fetched.
 - Inside tmux, images are shown only when tmux supports Sixel, and the terminal
@@ -349,21 +349,36 @@ In other terminals the page is shown as text only, and images are not fetched.
 Messages, buttons and the help text are shown in English (`en`), Japanese (`ja`), Chinese (`zh`) or Korean (`ko`). KTB uses
 the first of these that names a supported language, and English if none does:
 
-1. `language` in the configuration file
+1. `language` in the [configuration file](#configuration-file)
 2. The environment variables `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` and `LC_CTYPE`, in this order
 3. The display language of Windows (on Windows only)
 
-The configuration file is `~/.config/kt-browser/config.toml`, or `$XDG_CONFIG_HOME/kt-browser/config.toml` if
-`XDG_CONFIG_HOME` is set. To use another file, set its path in the environment variable `KTB_CONFIG_FILE`. [Bookmarks](#bookmarks)
-are saved in the same file. The former location, `~/.config/ktb/config.toml`, is no longer read.
+Error details from the operating system or the network are not translated. In every language, `y` is the key that answers yes
+to a confirmation.
+
+## Configuration file
+
+The configuration file is `~/.config/kt-browser/config.toml`. KTB works without it, and creates it when you add the first
+bookmark.
 
 ```toml
 [ui]
 language = "en"
+
+[bookmark]
+0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
 ```
 
-Error details from the operating system or the network are not translated. In every language, `y` is the key that answers yes
-to a confirmation.
+| Setting | Content |
+| --- | --- |
+| `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
+| `[bookmark]` | [Bookmarks](#bookmarks) |
+
+- If the environment variable `XDG_CONFIG_HOME` is set, KTB uses `$XDG_CONFIG_HOME/kt-browser/config.toml`. To use another file,
+  set its path in `KTB_CONFIG_FILE`.
+- The former location, `~/.config/ktb/config.toml`, is no longer read. If you set the language there, move it to the new file.
+- The location is the same on Windows (`.config` in your user folder).
+- [Cookies](#cookies) and the [cache](#cache) are saved in other places.
 
 ## Roadmap
 

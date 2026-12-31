@@ -7,7 +7,8 @@ KTB は Go で書かれた、端末で動く小さなテキストブラウザで
 キーボードとマウスで操作できます。URL に見えない入力は DuckDuckGo Lite で検索します。
 
 ページの閲覧、リンクの移動、[フォーム](#フォーム)の送信ができます。対応する端末では[画像](#画像)も表示します。
-[Cookie](#cookie) を保存するので、ログインしたまま閲覧できます。画面は[4つの言語](#表示言語)で表示できます。
+[Cookie](#cookie) を保存するので、ログインしたまま閲覧できます。[ページ内検索](#ページ内検索)と
+[ブックマーク](#ブックマーク)も使えます。画面は[4つの言語](#表示言語)で表示できます。
 
 ## インストール
 
@@ -69,7 +70,7 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninsta
 
 コマンドと、インストーラーが追加した PATH の設定を削除します。`KTB_INSTALL_DIR` を指定して入れた場合は、
 アンインストールのときも同じ値を指定してください。
-保存した [Cookie](#cookie)、[キャッシュ](#キャッシュ)、[設定ファイル](#表示言語)（[ブックマーク](#ブックマーク)を含む）は削除しません。
+保存した [Cookie](#cookie)、[キャッシュ](#キャッシュ)、[設定ファイル](#設定ファイル)（[ブックマーク](#ブックマーク)を含む）は削除しません。
 
 ## ビルドと起動
 
@@ -178,7 +179,7 @@ URL・コマンドの入力中とフォームの欄の編集中は、`Enter` で
 
 削除するには、そのページで `:unbookmark` と入力するか、一覧で `:unbookmark 3` のようにリンク番号を指定します。
 
-保存先は[設定ファイル](#表示言語) `~/.config/kt-browser/config.toml` の `[bookmark]` です。1件を1行で保存するので、
+保存先は[設定ファイル](#設定ファイル) `~/.config/kt-browser/config.toml` の `[bookmark]` です。1件を1行で保存するので、
 直接編集もできます。
 
 ```toml
@@ -340,20 +341,34 @@ Cookie の一覧表示や編集の機能はありません。
 メッセージ・ボタン・ヘルプを、英語（`en`）・日本語（`ja`）・中国語（`zh`）・韓国語（`ko`）で表示します。次の順に調べ、最初に
 見つかった対応言語を使います。どれにもなければ英語です。
 
-1. 設定ファイルの `language`
+1. [設定ファイル](#設定ファイル)の `language`
 2. 環境変数 `LANGUAGE`、`LC_ALL`、`LC_MESSAGES`、`LANG`、`LC_CTYPE`（この順）
 3. Windows の表示言語（Windows のみ）
 
-設定ファイルは `~/.config/kt-browser/config.toml` です。環境変数 `XDG_CONFIG_HOME` があれば
-`$XDG_CONFIG_HOME/kt-browser/config.toml` を使います。別のファイルを使うには、環境変数 `KTB_CONFIG_FILE` にパスを指定します。
-[ブックマーク](#ブックマーク)も同じファイルに保存します。以前の `~/.config/ktb/config.toml` は読みません。
+OS や通信のエラーの詳細は翻訳されません。確認に「はい」と答えるキーは、どの言語でも `y` です。
+
+## 設定ファイル
+
+設定ファイルは `~/.config/kt-browser/config.toml` です。なくても使えます。最初のブックマークを追加したときに、自動で作ります。
 
 ```toml
 [ui]
 language = "ja"
+
+[bookmark]
+0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
 ```
 
-OS や通信のエラーの詳細は翻訳されません。確認に「はい」と答えるキーは、どの言語でも `y` です。
+| 設定 | 内容 |
+| --- | --- |
+| `[ui]` の `language` | [表示言語](#表示言語)。`en`、`ja`、`zh`、`ko` のどれか |
+| `[bookmark]` | [ブックマーク](#ブックマーク) |
+
+- 環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/kt-browser/config.toml` を使います。別のファイルを使うには、
+  `KTB_CONFIG_FILE` にパスを指定します。
+- 以前の `~/.config/ktb/config.toml` は読みません。言語を設定していた場合は、新しいファイルに移してください。
+- Windows でも場所は同じです（ユーザーのフォルダーの中の `.config`）。
+- [Cookie](#cookie) と[キャッシュ](#キャッシュ)は、別の場所に保存します。
 
 ## 段階計画
 
