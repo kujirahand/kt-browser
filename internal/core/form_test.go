@@ -123,7 +123,14 @@ func TestBuildFormRequest(t *testing.T) {
 		{"actionがなければbaseではなくページ", `<base href="https://b.test/x/"><form method=post></form>`, -1, "https://h.test/dir/page?x=1", "", true, false},
 		{"無効な欄と名前のない欄は送らない", `<form><input name=a disabled value=1><input value=2><fieldset disabled><legend><input name=b value=3></legend><input name=c value=4></fieldset></form>`, -1, "https://h.test/dir/page?b=3", "", false, false},
 		{"押したボタンだけを送る", `<form><button name=b value=1>x</button><button name=b value=2>y</button></form>`, 1, "https://h.test/dir/page?b=2", "", false, false},
-		{"指定がなければ最初の有効なボタン", `<form><button name=b value=1 disabled>x</button><button name=b value=2>y</button></form>`, -1, "https://h.test/dir/page?b=2", "", false, false},
+		{"指定がなければ最初のボタン", `<form><button name=b value=1>x</button><button name=b value=2>y</button></form>`, -1, "https://h.test/dir/page?b=1", "", false, false},
+		{"最初のボタンが無効なら別のボタンを選ばない", `<form method=post action=/save><button disabled>保存</button><button formaction=/delete>削除</button></form>`, -1, "", "", false, true},
+		{"空白を含むmethodは無効", `<form method=" post "><input name=x value=1></form>`, -1, "https://h.test/dir/page?x=1", "", false, false},
+		{"datalistの中の欄", `<form><datalist><input name=extra value=1></datalist><input name=q value=2></form>`, -1, "https://h.test/dir/page?q=2", "", false, false},
+		{"選択肢の改行しない空白", `<form><select name=s><option> New&nbsp;York
+ x</option></select></form>`, -1, "https://h.test/dir/page?s=New%C2%A0York+x", "", false, false},
+		{"表の中のform属性の欄を数えない", `<table><form id=f action=/s><tr><td><input form=f name=a value=1></form><input name=b value=2></table>`, -1, "https://h.test/s?a=1", "", false, false},
+		{"表の中のdatalistの欄を数えない", `<table><form action=/s><tr><td><datalist><input name=x></datalist><input name=a value=1></form><input name=b value=2></table>`, -1, "https://h.test/s?a=1", "", false, false},
 		{"formactionとformmethod", `<form action=/a><input name=q value=1><button formaction=/b formmethod=post>x</button></form>`, 1, "https://h.test/b", "q=1", true, false},
 		{"壊れたformactionで既定の送信先に送らない", `<form action=/a><button formaction="javascript:x">x</button></form>`, 0, "", "", false, true},
 		{"画像ボタンは位置を送る", `<form><input type=image name=i value=v></form>`, 0, "https://h.test/dir/page?i.x=0&i.y=0", "", false, false},
@@ -215,6 +222,11 @@ func TestFormResolveLimit(t *testing.T) {
 	}
 	if total == 0 || total > maxResolveBytes {
 		t.Errorf("total = %d", total)
+	}
+	// base を使わないフォームは数えない
+	page = formPage(t, `<base href="https://h.test/`+strings.Repeat("a", 8000)+`/">`+strings.Repeat("<form></form>", 1000)+`<form action="https://h.test/save"></form>`, nil)
+	if last := page.Forms[len(page.Forms)-1]; last.Action == nil || last.Action.Path != "/save" {
+		t.Errorf("最後のフォームの送信先 = %v", last.Action)
 	}
 }
 
