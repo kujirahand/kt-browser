@@ -811,6 +811,16 @@ var messages = map[string][3]string{
 		"前进",
 		"앞으로",
 	},
+	"認証情報を含む URL は編集できません": {
+		"Cannot edit a URL that contains login information",
+		"无法编辑包含登录信息的网址",
+		"로그인 정보가 포함된 URL은 편집할 수 없습니다",
+	},
+	"表示中の URL の編集": {
+		"Edit the current URL",
+		"编辑当前网址",
+		"현재 URL 편집",
+	},
 	"1画面下へスクロール": {
 		"Scroll down one screen",
 		"向下滚动一屏",

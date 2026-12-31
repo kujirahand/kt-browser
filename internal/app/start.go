@@ -126,6 +126,7 @@ func helpPage() *Result {
 	heading(i18n.T("ショートカットキー"))
 	writeHelpTable(&b, i18n.T("キー"), [][2]string{
 		{"i, Ctrl+L", i18n.T("URL・検索語句の入力")},
+		{"u", i18n.T("表示中の URL の編集")},
 		{"0 1", i18n.T("リンク 01 を開く（番号が3桁なら 0 0 1）")},
 		{"f 1", i18n.T("フォームの欄 F1 の操作")},
 		{"b, ←, Ctrl+P", i18n.T("戻る")},
