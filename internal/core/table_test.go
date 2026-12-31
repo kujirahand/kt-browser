@@ -72,7 +72,7 @@ func TestTableLinksAndFields(t *testing.T) {
 		seen := map[string]bool{}
 		for _, l := range page.Lines {
 			for _, sp := range l.Links {
-				if label := fmt.Sprintf("[%02d]", sp.Index); strings.HasPrefix(cutColumns(l.Text, sp.Start, sp.End), label) {
+				if label := fmt.Sprintf("%02d", sp.Index); strings.HasPrefix(cutColumns(l.Text, sp.Start, sp.End), label) {
 					seen[label] = true
 				}
 			}
@@ -102,7 +102,7 @@ func TestContentRoot(t *testing.T) {
 		"フォームに属さない欄だけのrole=main": {`<div role=main><input name=q></div><p>本文</p>`, "本文"},
 		"articleには絞らない":          {`<p>前</p><article>記事</article>`, "前\n記事"},
 		"headerの見出しは残す":          {`<main><header><div><h1>題名</h1></div><p>日付</p><nav><h2>目次</h2></nav></header><p>本文</p></main>`, "# 題名\n\n本文"},
-		"headerの見出しのリンク":         {`<header><h1><a href=/>題名</a></h1></header>`, "# [01]題名"},
+		"headerの見出しのリンク":         {`<header><h1><a href=/>題名</a></h1></header>`, "# 01題名"},
 		"headerの中のmainは候補にしない":   {`<header><main>x</main></header><p>本文</p>`, "本文"},
 	} {
 		got := strings.ReplaceAll(pageText(renderWidth(t, tt[0], 40)), "\n\n記事", "\n記事")
@@ -174,7 +174,7 @@ func TestTableCharsOrder(t *testing.T) {
 		}
 		before := 0
 		for i, l := range page.Lines {
-			if strings.HasPrefix(l.Text, "[02]B") {
+			if strings.HasPrefix(l.Text, "02B") {
 				break
 			}
 			before += page.Chars[i]

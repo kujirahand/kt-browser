@@ -108,7 +108,7 @@ terminal is available it prints an error and exits with status 1.
 
 ```text
 Title | https://example.com/               <- top bar
-...page text, links shown as [01]link...   <- body
+...page text, links shown as 01link...     <- body
 [●] Reload  [←] Back  [→] Forward  [i] URL/search  [:] Command  [q] Quit [Main only] status
 ```
 
@@ -130,7 +130,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `k` / `j`, `↑` / `↓` | Scroll one line |
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
 | `Home` / `End` | Top / bottom of the page |
-| two digits (e.g. `0` `7`) | Follow link `[07]` (a non-digit key after the first digit cancels) |
+| two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `:` or `：` | Command mode |
 | mouse wheel | Scroll |
 

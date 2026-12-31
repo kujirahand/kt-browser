@@ -124,10 +124,10 @@ var messages = map[string][3]string{
 		"没有编号为 %02d 的链接",
 		"%02d번 링크가 없습니다",
 	},
-	"リンク番号: %c_": {
-		"Link number: %c_",
-		"链接编号: %c_",
-		"링크 번호: %c_",
+	"リンク番号: %s_": {
+		"Link number: %s_",
+		"链接编号: %s_",
+		"링크 번호: %s_",
 	},
 	"リンク番号の入力を取り消しました": {
 		"Link number canceled",

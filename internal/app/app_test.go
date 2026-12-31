@@ -201,10 +201,10 @@ func TestDrawTextManyCombining(t *testing.T) {
 	checkCells(t, s, 1, []wantCell{{0, ' ', kept}})
 
 	// リンク内の文字でもスタイルを保ったまま付く
-	line := core.Line{Text: "[01]x" + string(comb), Links: []core.LinkSpan{{Start: 0, End: 5, Index: 1}}}
+	line := core.Line{Text: "01x" + string(comb), Links: []core.LinkSpan{{Start: 0, End: 3, Index: 1, Label: 2}}}
 	a.drawLine(2, 20, line)
-	checkCells(t, s, 2, []wantCell{{0, '[', nil}, {4, 'x', kept}})
-	if _, _, style, _ := s.GetContent(4, 2); style != styleLink {
+	checkCells(t, s, 2, []wantCell{{0, '0', nil}, {2, 'x', kept}})
+	if _, _, style, _ := s.GetContent(2, 2); style != styleLink {
 		t.Errorf("結合文字を付けたリンク本文のスタイルが違う")
 	}
 }
@@ -223,7 +223,7 @@ func TestDrawLineClipsMultipleLinks(t *testing.T) {
 		for _, span := range line.Links {
 			if x >= span.Start && x < span.End {
 				want = styleLink
-				if x < span.Start+4 {
+				if x < span.Start+2 {
 					want = styleLinkLabel
 				}
 			}
@@ -248,16 +248,16 @@ func TestDrawLineEmojiBeforeLink(t *testing.T) {
 		t.Fatalf("Lines = %#v", page.Lines)
 	}
 	line := page.Lines[0]
-	if span := line.Links[0]; span.Start != 2 || span.End != 8 {
-		t.Fatalf("LinkSpan = %#v, want Start 2, End 8", span)
+	if span := line.Links[0]; span.Start != 2 || span.End != 6 {
+		t.Fatalf("LinkSpan = %#v, want Start 2, End 6", span)
 	}
 	a, s := newTestApp(t, 20, 1)
 	a.drawLine(0, 20, line)
-	checkCells(t, s, 0, []wantCell{{0, '🚀', nil}, {2, '[', nil}, {6, 'G', nil}, {7, 'o', nil}})
+	checkCells(t, s, 0, []wantCell{{0, '🚀', nil}, {2, '0', nil}, {4, 'G', nil}, {5, 'o', nil}})
 	if _, _, style, _ := s.GetContent(2, 0); style != styleLinkLabel {
 		t.Errorf("リンク番号のスタイルが違う")
 	}
-	if _, _, style, _ := s.GetContent(6, 0); style != styleLink {
+	if _, _, style, _ := s.GetContent(4, 0); style != styleLink {
 		t.Errorf("リンク本文のスタイルが違う")
 	}
 }
@@ -265,15 +265,15 @@ func TestDrawLineEmojiBeforeLink(t *testing.T) {
 func TestDrawLineCombiningBeforeLink(t *testing.T) {
 	a, s := newTestApp(t, 20, 1)
 	line := core.Line{
-		Text:  "が[01]x",
-		Links: []core.LinkSpan{{Start: 2, End: 7, Index: 1}},
+		Text:  "が01x",
+		Links: []core.LinkSpan{{Start: 2, End: 5, Index: 1, Label: 2}},
 	}
 	a.drawLine(0, 20, line)
-	checkCells(t, s, 0, []wantCell{{0, 'か', []rune{'゙'}}, {2, '[', nil}, {6, 'x', nil}})
+	checkCells(t, s, 0, []wantCell{{0, 'か', []rune{'゙'}}, {2, '0', nil}, {4, 'x', nil}})
 	if _, _, style, _ := s.GetContent(2, 0); style != styleLinkLabel {
 		t.Errorf("リンク番号のスタイルが違う")
 	}
-	if _, _, style, _ := s.GetContent(6, 0); style != styleLink {
+	if _, _, style, _ := s.GetContent(4, 0); style != styleLink {
 		t.Errorf("リンク本文のスタイルが違う")
 	}
 }
@@ -281,26 +281,26 @@ func TestDrawLineCombiningBeforeLink(t *testing.T) {
 func TestDrawLineLeadingCombiningLink(t *testing.T) {
 	// core は行頭の結合文字を幅0として数えるので、リンク範囲は桁0から始まる
 	line := core.Line{
-		Text:  "゙[01]xy",
-		Links: []core.LinkSpan{{Start: 0, End: 6, Index: 1}},
+		Text:  "゙01xy",
+		Links: []core.LinkSpan{{Start: 0, End: 4, Index: 1, Label: 2}},
 	}
-	if w := core.DisplayWidth(line.Text); w != 6 {
-		t.Fatalf("DisplayWidth = %d, want 6", w)
+	if w := core.DisplayWidth(line.Text); w != 4 {
+		t.Fatalf("DisplayWidth = %d, want 4", w)
 	}
 	a, s := newTestApp(t, 20, 1)
 	a.drawLine(0, 20, line)
-	checkCells(t, s, 0, []wantCell{{0, '[', []rune{'゙'}}, {3, ']', nil}, {4, 'x', nil}, {5, 'y', nil}})
-	for x := 0; x < 4; x++ {
+	checkCells(t, s, 0, []wantCell{{0, '0', []rune{'゙'}}, {1, '1', nil}, {2, 'x', nil}, {3, 'y', nil}})
+	for x := 0; x < 2; x++ {
 		if _, _, style, _ := s.GetContent(x, 0); style != styleLinkLabel {
 			t.Errorf("桁 %d: リンク番号のスタイルが違う", x)
 		}
 	}
-	for x := 4; x < 6; x++ {
+	for x := 2; x < 4; x++ {
 		if _, _, style, _ := s.GetContent(x, 0); style != styleLink {
 			t.Errorf("桁 %d: リンク本文のスタイルが違う", x)
 		}
 	}
-	if _, _, style, _ := s.GetContent(6, 0); style == styleLink {
+	if _, _, style, _ := s.GetContent(4, 0); style == styleLink {
 		t.Errorf("リンク範囲の外までリンクのスタイルになった")
 	}
 }
@@ -501,7 +501,7 @@ func TestResizeCancelsLinkNumber(t *testing.T) {
 		requests = append(requests, r.URL.Path)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, `<pre>xx<a href="/hidden">long link</a></pre>`)
+		fmt.Fprint(w, `<pre>xxxx<a href="/hidden">long link</a></pre>`)
 		for i := 0; i < 12; i++ {
 			fmt.Fprintf(w, `<p><a href="/link%d">link</a></p>`, i)
 		}
@@ -518,8 +518,8 @@ func TestResizeCancelsLinkNumber(t *testing.T) {
 	if len(a.page.Links) == 0 || !strings.HasSuffix(a.page.Links[0].URL, "/link0") {
 		t.Fatalf("resized links = %v", a.page.Links)
 	}
-	if a.digit != 0 || !strings.Contains(a.status, "取り消し") {
-		t.Fatalf("digit = %q, status = %q", a.digit, a.status)
+	if a.digits != "" || !strings.Contains(a.status, "取り消し") {
+		t.Fatalf("digit = %q, status = %q", a.digits, a.status)
 	}
 	a.draw()
 	ch, _, _, _ := screen.GetContent(0, 23)
@@ -591,8 +591,8 @@ func TestClickModeCancelsLinkNumber(t *testing.T) {
 		t.Fatal("mode label not drawn")
 	}
 	a.click(hit.x0, hit.y)
-	if a.digit != 0 {
-		t.Fatalf("digit = %q", a.digit)
+	if a.digits != "" {
+		t.Fatalf("digit = %q", a.digits)
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', 0))
 	if count.Load() != 1 {
@@ -636,12 +636,12 @@ func TestTinyBarStatusClickCancelsLinkNumber(t *testing.T) {
 		t.Fatalf("status row = %q", got)
 	}
 	a.click(1, 23)
-	if a.digit != 0 || a.status != "" {
-		t.Fatalf("digit = %q, status = %q", a.digit, a.status)
+	if a.digits != "" || a.status != "" {
+		t.Fatalf("digit = %q, status = %q", a.digits, a.status)
 	}
 	a.handleKey(tcell.NewEventKey(tcell.KeyRune, '2', 0))
-	if requests.Load() != 1 || a.digit != '2' || a.status != "リンク番号: 2_" {
-		t.Fatalf("requests = %d, digit = %q, status = %q", requests.Load(), a.digit, a.status)
+	if requests.Load() != 1 || a.digits != "2" || a.status != "リンク番号: 2_" {
+		t.Fatalf("requests = %d, digit = %q, status = %q", requests.Load(), a.digits, a.status)
 	}
 }
 
@@ -683,8 +683,8 @@ func TestEnterInputClearsLinkNumberStatus(t *testing.T) {
 				t.Fatalf("status row = %q", got)
 			}
 			tt.enter(a)
-			if a.mode != tt.want || a.digit != 0 || a.status != "リンク番号の入力を取り消しました" {
-				t.Fatalf("mode = %v, digit = %q, status = %q", a.mode, a.digit, a.status)
+			if a.mode != tt.want || a.digits != "" || a.status != "リンク番号の入力を取り消しました" {
+				t.Fatalf("mode = %v, digit = %q, status = %q", a.mode, a.digits, a.status)
 			}
 			a.draw()
 			if got := rowText(screen, 23, 120); strings.Contains(got, "リンク番号: 1_") {
@@ -1373,6 +1373,43 @@ func TestInputWidthTooSmall(t *testing.T) {
 		a.resize()
 		if a.mode != modeView || len(a.input) != 0 || !strings.Contains(a.status, "幅") {
 			t.Fatalf("resize mode=%v status=%q", a.mode, a.status)
+		}
+	}
+}
+
+// 折り返した2行目が番号と同じ数字で始まっても、番号の表示にしない。
+func TestDrawLineWrappedDigitsAreNotLabel(t *testing.T) {
+	page, err := core.Render(strings.NewReader(`<a href="https://e.x/">hello 01234</a>`), nil, false, 8)
+	if err != nil || len(page.Lines) != 2 || page.Lines[1].Text != "01234" {
+		t.Fatalf("page = %#v, err = %v", page, err)
+	}
+	a, s := newTestApp(t, 8, 1)
+	a.drawLine(0, 8, page.Lines[1])
+	if _, _, style, _ := s.GetContent(0, 0); style != styleLink {
+		t.Errorf("本文の数字が番号のスタイルになった")
+	}
+}
+
+// リンクが100個以上あるページでは、画面の番号のとおり3桁で入力する。
+func TestThreeDigitLinkNumber(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		for i := 1; i <= 120; i++ {
+			fmt.Fprintf(w, `<p><a href="/link%d">link</a></p>`, i)
+		}
+	}))
+	defer srv.Close()
+	for keys, want := range map[string]string{"012": "/link12", "115": "/link115"} {
+		a, _ := newTestApp(t, 80, 24)
+		a.open(srv.URL + "/page")
+		for i, r := range keys {
+			a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
+			if i == 1 && a.status != "リンク番号: "+keys[:2]+"_" {
+				t.Errorf("%s: 2桁目の後の status = %q", keys, a.status)
+			}
+		}
+		if a.digits != "" || !strings.HasSuffix(a.res.FinalURL, want) {
+			t.Errorf("%s: digits = %q, URL = %s", keys, a.digits, a.res.FinalURL)
 		}
 	}
 }

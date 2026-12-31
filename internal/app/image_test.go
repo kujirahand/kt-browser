@@ -418,7 +418,7 @@ func TestKittyImagesInPage(t *testing.T) {
 	if main, _, _, _ := s.GetContent(10, 2); main == placeholder {
 		t.Error("画像の右にはみ出した")
 	}
-	if got := rowText(s, 8, 80); !strings.HasPrefix(got, "[01]link") {
+	if got := rowText(s, 8, 80); !strings.HasPrefix(got, "01link") {
 		t.Errorf("画像の下 = %q", got)
 	}
 	if n := strings.Count(out.String(), "a=T"); n != 2 {
