@@ -11,6 +11,8 @@ You can read pages, follow links and submit [forms](#forms). It also shows
 [images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. You can [search within a page](#find-in-page) and
 keep [bookmarks](#bookmarks). The screen is available in [four languages](#display-language).
 
+Screenshots of pages opened in KTB are available in the [Gallery](docs/gallery.md).
+
 ## Install
 
 macOS / Linux:
