@@ -36,6 +36,11 @@ const (
 	maxRenderWork   = 50000000 // 再描画全体のノード・文字・URL解決の処理量上限
 	maxRenderPasses = 1000     // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
 
+	// MaxImages は1ページで扱う画像の URL の種類の上限。超えた画像は説明の文字だけを表示する。
+	MaxImages = 50
+
+	maxImageTags = 1000 // URL を調べる <img> の数の上限。同じ画像を並べたページで行数と処理量を抑える
+
 	maxFallbackTitleBytes = 4096 // フォールバック描画で <title> から取り込むバイト数の上限
 )
 
@@ -44,6 +49,9 @@ type Page struct {
 	Title string
 	Lines []Line
 	Links []Link
+
+	// Images は表示する画像。RenderWithImages で描画したときだけ入り、Line の昇順に並ぶ。
+	Images []Image
 
 	// Simplified は、HTML パーサーが失敗したためリンクなしの簡易表示になっていることを示す。
 	Simplified bool
@@ -67,6 +75,12 @@ type Link struct {
 	Index int
 	URL   string
 	Text  string
+}
+
+// Image はページ内の画像。画像は Lines[Line] のすぐ下に表示する。
+type Image struct {
+	URL  string
+	Line int
 }
 
 // cell は描画前の1文字。link はリンク番号（0 ならリンク外）。
@@ -96,6 +110,13 @@ type renderer struct {
 	labelBroken  []bool
 	pushed       int
 	linkSeqs     []int // links[i] のアンカー候補の通し番号
+
+	showImages    bool // <img> の説明を表示し、images に記録する
+	images        []Image
+	pendingImages []string        // 説明を出したが、まだ下に置く行が決まっていない画像の URL
+	imageURLs     map[string]bool // 記録した画像の URL（MaxImages 種類まで）
+	imageTags     int             // URL を調べた <img> の数
+	tableDepth    int             // 辿っている表の深さ。0 でない間は画像の位置を決めない
 
 	runs    []cell // 組み立て中の段落
 	zeroRun int    // runs の末尾に連続する幅0の文字の数
@@ -133,11 +154,21 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 	return renderWithCellBudget(r, base, contentOnly, width, maxRenderCells)
 }
 
+// RenderWithImages は Render と同じ描画に加え、画像の位置に「[画像: 説明]」を表示し、
+// 画像の URL と位置を Page.Images に記録する。簡易表示になったときは画像を扱わない。
+func RenderWithImages(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, error) {
+	return renderPage(r, base, contentOnly, true, width, maxRenderCells, maxRenderWork)
+}
+
 func renderWithCellBudget(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget int) (*Page, error) {
 	return renderWithBudgets(r, base, contentOnly, width, cellBudget, maxRenderWork)
 }
 
 func renderWithBudgets(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget, workBudget int) (*Page, error) {
+	return renderPage(r, base, contentOnly, false, width, cellBudget, workBudget)
+}
+
+func renderPage(r io.Reader, base *url.URL, contentOnly, images bool, width, cellBudget, workBudget int) (*Page, error) {
 	// パーサーが失敗したときに読み直せるよう、先に全体を読む。読み込みエラーはここで返るので、
 	// 以降のエラーは入れ子の上限超過などパーサー内部のものに限られる。
 	src, err := io.ReadAll(r)
@@ -169,7 +200,7 @@ func renderWithBudgets(r io.Reader, base *url.URL, contentOnly bool, width, cell
 	consistent := false
 	totalCells := 0
 	for pass := 0; pass < maxRenderPasses; pass++ {
-		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, disabled: disabled, work: &workBudget}
+		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: images, disabled: disabled, work: &workBudget}
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
@@ -187,12 +218,32 @@ func renderWithBudgets(r io.Reader, base *url.URL, contentOnly bool, width, cell
 		}
 	}
 	if !consistent {
-		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, disabled: disabled, disableAll: true}
+		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: images, disabled: disabled, disableAll: true}
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
 	}
-	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links}, nil
+	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines)}, nil
+}
+
+// placedImages は記録した画像の位置を、trimLines で先頭の空行を除いた lines に合わせて返す。
+// 行数の上限で説明の行が残らなかった画像は除く。
+func (rd *renderer) placedImages(lines []Line) []Image {
+	if len(rd.images) == 0 {
+		return nil
+	}
+	skipped := 0
+	for skipped < len(rd.lines) && rd.lines[skipped].Text == "" {
+		skipped++
+	}
+	var images []Image
+	for _, img := range rd.images {
+		img.Line -= skipped
+		if img.Line >= 0 && img.Line < len(lines) {
+			images = append(images, img)
+		}
+	}
+	return images
 }
 
 // trimLines は行数を MaxLines までにし、先頭と末尾の空行を除く。
@@ -470,7 +521,9 @@ func (rd *renderer) walkNode(n *html.Node) {
 	case atom.A:
 		rd.anchor(n)
 	case atom.Img:
-		if rd.inAnchor > 0 {
+		if rd.showImages {
+			rd.image(n)
+		} else if rd.inAnchor > 0 {
 			if alt, _ := rd.attr(n, "alt"); alt != "" {
 				rd.addText(alt)
 			}
@@ -491,12 +544,87 @@ func (rd *renderer) walkNode(n *html.Node) {
 	case atom.Pre:
 		rd.preformatted(n)
 	case atom.Table:
+		rd.tableDepth++
 		rd.block(n, true)
+		rd.tableDepth--
+		rd.placeImages()
 	case atom.Tr:
 		rd.tableRow(n)
 	default:
 		rd.walkChildren(n)
 	}
+}
+
+// image は画像の説明を表示し、URL を記録する。
+func (rd *renderer) image(n *html.Node) {
+	alt, hasAlt := attr(n, "alt")
+	if !rd.chargeWork(len(alt)) {
+		return
+	}
+	alt = strings.Join(strings.Fields(alt), " ")
+	// alt="" は飾りの画像なので表示しない。ただしリンクの中では、リンクそのものが見えなくなるので表示する
+	if alt == "" && hasAlt && rd.inAnchor == 0 {
+		return
+	}
+	if alt == "" {
+		rd.addText("[画像]")
+	} else {
+		rd.addText("[画像: " + alt + "]")
+	}
+	if target, ok := rd.imageURL(n); ok {
+		rd.pendingImages = append(rd.pendingImages, target)
+	}
+}
+
+// imageURL は画像の取得先を返す。遅延読み込みのページでは src が仮の画像（data:）で、
+// 本物が data-src にあることが多いので、src が使えなければ data-src を使う。
+func (rd *renderer) imageURL(n *html.Node) (string, bool) {
+	if rd.imageTags >= maxImageTags {
+		return "", false
+	}
+	rd.imageTags++
+	for _, name := range []string{"src", "data-src"} {
+		src, _ := attr(n, name)
+		src = strings.TrimSpace(src)
+		// 数MBの data: URL を処理量に数えると、埋め込み画像の多いページのリンクが無効になるので、
+		// 辿れない長さの URL は中身を見る前に除く
+		if src == "" || len(src) > maxURLBytes {
+			continue
+		}
+		target, ok := rd.resolve(src)
+		if !ok {
+			continue
+		}
+		if !rd.imageURLs[target] {
+			if len(rd.imageURLs) >= MaxImages {
+				return "", false
+			}
+			if rd.imageURLs == nil {
+				rd.imageURLs = make(map[string]bool)
+			}
+			rd.imageURLs[target] = true
+		}
+		return target, true
+	}
+	return "", false
+}
+
+// placeImages は説明を出し終えた画像の位置を、最後に出力した行の下に決める。
+// 表の中では、行の間に画像が入って表が崩れないよう、表が終わるまで待つ。
+func (rd *renderer) placeImages() {
+	if len(rd.pendingImages) == 0 || rd.tableDepth > 0 || len(rd.runs) > 0 || rd.stopped {
+		return
+	}
+	line := len(rd.lines) - 1
+	for line > 0 && rd.lines[line].Text == "" { // 表の後の空行より上に置く
+		line--
+	}
+	if line >= 0 {
+		for _, target := range rd.pendingImages {
+			rd.images = append(rd.images, Image{URL: target, Line: line})
+		}
+	}
+	rd.pendingImages = nil
 }
 
 func (rd *renderer) block(n *html.Node, blank bool) {
@@ -807,6 +935,7 @@ func (rd *renderer) flush() bool {
 		rd.cells = MaxCells // 予算に収まらない行があったので、以降は出力しない
 	}
 	rd.prefix = rd.indent
+	rd.placeImages()
 	return true
 }
 
@@ -862,6 +991,7 @@ func (rd *renderer) flushPre() {
 	for len(rd.lines) > start && rd.lines[len(rd.lines)-1].Text == "" {
 		rd.lines = rd.lines[:len(rd.lines)-1]
 	}
+	rd.placeImages()
 }
 
 func (rd *renderer) blankLine() {

@@ -22,7 +22,7 @@ func run(args []string) int {
 	fs.SetOutput(io.Discard)
 	// flag パッケージは -name と --name の両方を受け付けるので、1回の定義で
 	// -no-images / --no-images、-h / --help の両方に対応できる。
-	noImages := fs.Bool("no-images", false, "画像を表示しない（画像表示は段階4で対応予定）")
+	noImages := fs.Bool("no-images", false, "画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）")
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintln(out, "使い方: ktb [オプション] [URL または検索語句]")
