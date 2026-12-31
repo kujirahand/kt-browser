@@ -304,14 +304,21 @@ func (a *App) fetchApproved(target string) (*Result, error) {
 	if a.approved[canonicalURL(target)] {
 		return a.fetcher.FetchApproved(target)
 	}
+	// 認めた URL のページの中で "#..." へ移動した後の、再読込など。"#" 以降は送らないので、認めた要求と同じになる
+	if page := withoutFragment(target); page != target && a.approved[canonicalURL(page)] {
+		res, err := a.fetcher.FetchApproved(page)
+		if err == nil && res.FinalURL == page {
+			res.FinalURL = target
+		}
+		return res, err
+	}
 	return a.fetcher.Fetch(target)
 }
 
 func (a *App) navigate(target string, fetch func(string) (*Result, error)) {
 	a.leaveInput()
 	if frag, ok := a.anchorOnly(target); ok {
-		// TODO: ページ内アンカーへのスクロールに対応する
-		a.setStatus(i18n.T("ページ内リンク（#%s）への移動は未対応です", redactURLPasswords(frag)))
+		a.jump(target, frag)
 		return
 	}
 	if a.loadWith(target, fetch) {
@@ -363,6 +370,7 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 		return false
 	}
 	a.resetImages()
+	res.FinalURL = inheritFragment(res.FinalURL, target)
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
 	a.formValues = nil
 	a.requestImages()
@@ -376,6 +384,11 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 			msg = i18n.T("%s・簡易表示（リンク不可）", msg)
 		}
 		a.setError(msg)
+	}
+	if frag := fragmentOf(res.FinalURL); frag != "" {
+		if _, switched := a.scrollToAnchor(frag); switched && a.status == "" {
+			a.showJumpStatus(true)
+		}
 	}
 	return true
 }
@@ -405,19 +418,19 @@ func (a *App) rerender() {
 		a.setError(i18n.T("表示に失敗しました: %v", err))
 		return
 	}
-	top, _, _ := a.rowAt(a.scroll)
+	pos := a.position()
 	a.page, a.renderWidth = page, w
 	a.requestImages()
 	a.layoutImages()
-	a.scroll = a.rowOfLine(top)
-	a.clampScroll()
+	a.scrollTo(pos)
 }
 
 func renderResult(res *Result, opts core.RenderOptions) (*core.Page, error) {
 	if !res.IsHTML() {
 		return textPage(res.Body, opts.Width), nil
 	}
-	return core.RenderPage(bytes.NewReader(res.Body), parseURLOr(res.FinalURL, nil), opts)
+	// 今の "#..." を、href="" のリンクなどに引き継がない
+	return core.RenderPage(bytes.NewReader(res.Body), parseURLOr(withoutFragment(res.FinalURL), nil), opts)
 }
 
 // textPage はプレーンテキストを逐次処理し、表示資源の上限で打ち切る。
@@ -515,7 +528,12 @@ func (a *App) back() {
 		return
 	}
 	a.leaveInput()
+	doc := a.history.Doc()
+	a.history.SetPosition(a.position())
 	u, _ := a.history.Back()
+	if a.moveInPage(doc, u) {
+		return
+	}
 	if !a.load(u) {
 		a.history.Forward()
 		return
@@ -530,7 +548,12 @@ func (a *App) forward() {
 		return
 	}
 	a.leaveInput()
+	doc := a.history.Doc()
+	a.history.SetPosition(a.position())
 	u, _ := a.history.Forward()
+	if a.moveInPage(doc, u) {
+		return
+	}
 	if !a.load(u) {
 		a.history.Back()
 		return
@@ -551,8 +574,9 @@ func (a *App) reload() {
 	}
 }
 
-// syncHistory は履歴の現在位置を、リダイレクト等で変わった表示中ページの最終URLに合わせる。
+// syncHistory は読み直した後に、履歴の現在位置を、リダイレクト等で変わった表示中ページの最終URLに合わせる。
 func (a *App) syncHistory() {
+	a.history.NewDoc()
 	if cur, ok := a.history.Current(); ok && a.res != nil && cur != a.res.FinalURL {
 		a.history.ReplaceCurrent(a.res.FinalURL)
 	}
@@ -560,9 +584,13 @@ func (a *App) syncHistory() {
 
 func (a *App) toggle() {
 	a.digit = 0
+	atAnchor := a.position().AtAnchor
 	a.contentOnly = !a.contentOnly
 	a.rerender()
 	a.scroll = 0
+	if row, ok := a.anchorRow(); ok && atAnchor {
+		a.scroll = row
+	}
 	if a.page != nil && a.page.Simplified {
 		// リンクが使えない理由が分かるよう、切り替えても案内を残す。狭い画面で切れないよう先に書く
 		if a.contentOnly {

@@ -941,7 +941,7 @@ func TestAnchorNoticeRedactsPassword(t *testing.T) {
 	a, screen := newTestApp(t, 120, 24)
 	a.open(srv.URL + "/page")
 	a.open(srv.URL + "/page#https://user:secret@b.example/")
-	if !strings.Contains(a.status, "未対応") || strings.Contains(a.status, "secret") {
+	if !strings.Contains(a.status, "見つかりません") || strings.Contains(a.status, "secret") {
 		t.Fatalf("status = %q", a.status)
 	}
 	a.draw()

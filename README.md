@@ -177,6 +177,9 @@ KTB opens a page showing its main content only. Press `Ctrl+T` to switch to the 
 - The main content is a non-empty `<main>`, or an element with `role="main"`, or otherwise the whole page.
 - In every case, navigation, footers and sidebars are removed. Only the headings are kept from headers.
 
+A link to a place within the page (`#...`) scrolls there without loading the page again, and going back returns to
+where you were. If the place is outside the main content, KTB switches to the full page.
+
 Tables are shown with aligned columns.
 
 - A table wider than the screen is shown as `column: value`, one line per cell. A header row containing links or fields is also shown as it is.
@@ -306,7 +309,7 @@ to a confirmation.
   Neither can a malformed form in a table when KTB cannot tell which fields belong to it, for example because an SVG on
   the page contains input fields.
 - A textarea is edited on a single line, with line breaks shown as `↵`. You cannot enter new line breaks.
-- Jumping to in-page anchors (`#...`) is not supported yet.
+- In the simplified view and in plain text, links to a place within a page (`#...`) can only go to the top (`#` and `#top`).
 - Long lines in `<pre>` are not wrapped; horizontal scrolling is not supported,
   so they are cut off at the right edge of the screen.
 - Fetching a page (including redirects and meta refresh) times out after
