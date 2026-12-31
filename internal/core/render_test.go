@@ -88,7 +88,7 @@ func TestRenderLines(t *testing.T) {
 		{
 			name: "表",
 			src:  "<table><tr><th>Name</th><th>Age</th></tr><tr><td> Alice </td><td>30</td></tr></table>",
-			want: []string{"Name | Age", "Alice | 30"},
+			want: []string{"Name  | Age", "------+----", "Alice | 30"},
 		},
 		{
 			name:  "英語の折り返し",
