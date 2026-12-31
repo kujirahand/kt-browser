@@ -203,18 +203,27 @@ func (a *App) followCursorLink() {
 	a.showSelectionHelp()
 }
 
-// cursorLink はカーソルモードのカーソル位置にあるリンクの番号を返す。なければ 0。
+// cursorLink はカーソルモードで画面に表示しているカーソル位置のリンク番号を返す。なければ 0。
 func (a *App) cursorLink() int {
-	s := a.selecting()
-	if s == nil || a.page == nil || s.cursor.Line < 0 || s.cursor.Line >= len(a.page.Lines) {
+	w, top, bottom := a.layout()
+	x, y, ok := a.cursorPos(top, bottom, w)
+	if !ok {
 		return 0
 	}
-	for _, sp := range a.page.Lines[s.cursor.Line].Links {
-		if s.cursor.Col >= sp.Start && s.cursor.Col < sp.End {
-			return sp.Index
-		}
+	return a.linkAt(x, y)
+}
+
+// cursorPos は画面に表示しているカーソルの位置を返す。画面外なら false を返す。
+func (a *App) cursorPos(top, bottom, w int) (x, y int, ok bool) {
+	s := a.selecting()
+	if s == nil || a.mode != modeView || w <= 0 {
+		return 0, 0, false
 	}
-	return 0
+	y = top + a.rowOfLine(s.cursor.Line) - a.scroll
+	if y < top || y >= bottom {
+		return 0, 0, false
+	}
+	return min(s.cursor.Col, w-1), y, true
 }
 
 // cancelSelection は選択をやめる。カーソルモードで始めた選択なら、カーソルモードに戻る。
@@ -292,12 +301,8 @@ func (a *App) selectionMark(i int) (findMark, bool) {
 
 // showSelectionCursor は、選択の動かしている端に端末のカーソルを出す。空行や番号の上でも位置が分かるようにするため。
 func (a *App) showSelectionCursor(top, bottom, w int) {
-	s := a.selecting()
-	if s == nil || a.mode != modeView {
-		return
-	}
-	if y := top + a.rowOfLine(s.cursor.Line) - a.scroll; y >= top && y < bottom {
-		a.screen.ShowCursor(min(s.cursor.Col, w-1), y)
+	if x, y, ok := a.cursorPos(top, bottom, w); ok {
+		a.screen.ShowCursor(x, y)
 	}
 }
 

@@ -409,4 +409,34 @@ func TestCursorModeEnterLink(t *testing.T) {
 	if !strings.HasSuffix(a.res.FinalURL, "#target") || a.selecting() != nil || a.scroll == 0 {
 		t.Errorf("ページ内リンクで Enter: url = %q, scroll = %d, sel = %+v", a.res.FinalURL, a.scroll, a.sel)
 	}
+
+	// カーソルの行をマウスホイールで画面外へ送ると、カーソルが見えないので Enter で開かない
+	a, s, _ := newSelectApp(t, `<p><a href="/top">top</a>`+numbered(30, 1))
+	startURL = a.res.FinalURL
+	pressRune(a, 'a')
+	mouse(a, 0, 1, tcell.WheelDown)
+	a.draw()
+	if _, _, visible := s.GetCursor(); visible {
+		t.Fatal("画面外のカーソルが表示されている")
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || a.selecting() == nil {
+		t.Errorf("画面外のリンクを開いた: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
+
+	// <pre> の折り返しを無効にし、リンク末尾の全角文字が画面幅（40桁）で切れて右端が空白になった位置では開かない
+	// "01"(2桁) + "a"×37(37桁) = 39桁。続く "あ"(2桁) は描かれず、右端の39桁目は空白になる
+	a, s, _ = newSelectApp(t, `<pre><a href="/clipped">`+strings.Repeat("a", 37)+`あ</a></pre>`)
+	startURL = a.res.FinalURL
+	pressRune(a, 'w')
+	pressRune(a, 'a')
+	pressKey(a, tcell.KeyEnd)
+	a.draw()
+	if x, _, visible := s.GetCursor(); !visible || x != 39 {
+		t.Fatalf("カーソル位置 = %d, visible = %v", x, visible)
+	}
+	pressKey(a, tcell.KeyEnter)
+	if a.res.FinalURL != startURL || a.selecting() == nil {
+		t.Errorf("画面端で切れたリンクを開いた: url = %q, sel = %+v", a.res.FinalURL, a.sel)
+	}
 }
