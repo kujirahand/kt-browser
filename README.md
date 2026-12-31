@@ -7,8 +7,9 @@ It fetches a page, renders the HTML as wrapped text with numbered links, and
 lets you browse with the keyboard or the mouse. Input that does not look like a
 URL is sent to DuckDuckGo Lite as a search.
 
-This is **stage 1**: reading pages and following links. Forms, cookies, images
-and i18n are not implemented yet (see [Roadmap](#roadmap)).
+This is **stage 1**: reading pages and following links. It also shows
+[images](#images) in supporting terminals. Forms, cookies and i18n are not
+implemented yet (see [Roadmap](#roadmap)).
 
 ## Build and run
 
@@ -33,7 +34,7 @@ Usage:
 ```text
 ktb [options] [URL or search words]
 
-  -no-images, --no-images   do not show images (images are not implemented yet)
+  -no-images, --no-images   start with images off (they are not fetched)
   -h, --help                show help
 ```
 
@@ -63,7 +64,7 @@ the mode.
 | `Ctrl+N`, `→` | Forward |
 | `Ctrl+R` | Reload |
 | `Ctrl+T` | Toggle main content only / full page |
-| `Ctrl+G`, `Ctrl+I` | Images (not implemented; shows a notice) |
+| `Ctrl+G`, `Ctrl+I` | Turn images on / off |
 | `Esc` | Cancel input and return to the page |
 | `k` / `j`, `↑` / `↓` | Scroll one line |
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
@@ -105,6 +106,28 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
 | `:q`, `:quit` | Quit |
 
+## Images
+
+In terminals that support images, each image is shown below its `[画像: description]`
+label. Support is detected at startup, using one of these methods:
+
+- the kitty graphics protocol with Unicode placeholders (kitty, Ghostty)
+- Sixel (terminals that report Sixel support)
+
+In other terminals the page is shown as text only, and images are not fetched.
+
+- PNG, JPEG, GIF (first frame only) and WebP are supported.
+- Up to 50 images are fetched per page, in the background. Images larger than 5 MB
+  or 25 megapixels, or smaller than 32 pixels on either side, are not shown.
+- Images are shrunk to fit the screen width (up to 200 columns) and 20 rows.
+  Images in a table are shown below the table.
+- Opening a page also connects to the sites that host its images. Use `Ctrl+G` or
+  `--no-images` to turn images off; `[画像OFF]` is then shown in the bottom bar.
+- Credentials in image URLs are not sent, and image URLs that look like they
+  contain credentials are not fetched.
+- Inside tmux, images are shown only when tmux supports Sixel, and the terminal
+  running tmux must support it too.
+
 ## Roadmap
 
 | Stage | Content | Status |
@@ -112,7 +135,8 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 | 1 | Fetch and render pages, links, history, commands | **done** |
 | 2 | Forms | not implemented |
 | 3 | Cookies | not implemented |
-| 4 | Images | not implemented |
+| 4 | Images | **done** |
+| 4 | Better content extraction, table layout | not implemented |
 | 5 | i18n | not implemented |
 
 ## Limitations
@@ -136,7 +160,7 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 - Very large pages are truncated at 100,000 lines; only the first 10,000 links
   are numbered.
 - HTML with elements nested more than 512 levels deep is shown in a simplified,
-  text-only view: links are not available, and content nested too deeply is
+  text-only view: links and images are not available, and content nested too deeply is
   omitted.
 
 ## License
