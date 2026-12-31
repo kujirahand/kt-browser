@@ -946,6 +946,21 @@ var messages = map[string][3]string{
 		"选择中（y 复制 / v 字符 / V 行 / Esc 结束）",
 		"선택 중 (y 복사 / v 문자 / V 줄 / Esc 종료)",
 	},
+	"カーソルモード（v 文字を選択 / V 行を選択 / Esc 終了）": {
+		"Cursor mode (v select characters / V select lines / Esc end)",
+		"光标模式（v 选择字符 / V 选择行 / Esc 结束）",
+		"커서 모드 (v 문자 선택 / V 줄 선택 / Esc 종료)",
+	},
+	"カーソルモードを終了しました": {
+		"Cursor mode ended",
+		"已退出光标模式",
+		"커서 모드를 종료했습니다",
+	},
+	"カーソルモード（v / V で選択を始める）": {
+		"Cursor mode (v / V to start selecting)",
+		"光标模式（按 v / V 开始选择）",
+		"커서 모드 (v / V로 선택 시작)",
+	},
 	"選択をやめました": {
 		"Selection ended",
 		"已取消选择",
