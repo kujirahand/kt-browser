@@ -109,9 +109,13 @@ language() { # 期待する言語 環境変数...
   export HOME="$work/lang" SHELL=/bin/sh
   mkdir -p "$HOME"
   # PATH を絞るのは、利用者が入れている kt-browser への注意を出さないため。パスの日本語は翻訳漏れではないので除く
+  mkdir -p "$work/emptycurl"
+  printf '#!/bin/sh\nexit 1\n' >"$work/emptycurl/curl"
+  chmod 755 "$work/emptycurl/curl"
   out=$({
     for name in install uninstall uninstall; do env -u LANG PATH=/usr/bin:/bin "$@" sh "$root/$name.sh"; done
     for name in install uninstall; do env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/$name.sh" 2>&1 || true; done
+    env -u LANG -u KTB_DOWNLOAD_BASE PATH="$work/emptycurl:/usr/bin:/bin" "$@" sh "$root/install.sh" 2>&1 || true
   } | sed "s|$work||g")
   if [ "$want" = ja ]; then
     if printf '%s\n' "$out" | LC_ALL=C grep -qv '[^ -~]'; then fail "日本語になっていない（$*）: $out"; fi
@@ -154,5 +158,61 @@ printf '# >>> kt-browser >>>\nexport B=2\n' >"$HOME/.zshrc"
 sh "$root/install.sh"
 sh "$root/uninstall.sh"
 grep -q 'B=2' "$HOME/.zshrc" || fail "利用者の設定を消した"
+
+# 取得中に新しい版が公開されても、最初に確定したタグで配布ファイルと checksums.txt の両方を取る
+mkdir -p "$work/v1" "$work/v2" "$work/curlbin"
+cp dist/* "$work/v1/"
+cp dist/* "$work/v2/"
+for f in "$work"/v2/*.tar.gz; do echo x >>"$f"; done
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$work/v2" && sha256sum kt-browser_* | sed 's/ \*/  /' >checksums.txt)
+else
+  (cd "$work/v2" && shasum -a 256 kt-browser_* >checksums.txt)
+fi
+cat >"$work/curlbin/curl" <<'EOF'
+#!/bin/sh
+out="" write="" url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    -w) write=$2; shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+case "$url" in
+  */releases/latest)
+    # 1回目の確認では v0.1.0 を返し、その直後に v0.2.0 が公開された状態を再現する
+    tag=v0.1.0
+    [ ! -f "$FAKE_STATE" ] || tag=v0.2.0
+    : >"$FAKE_STATE"
+    [ "$write" != '%{url_effective}' ] || printf 'https://github.com/kujirahand/kt-browser/releases/tag/%s' "$tag"
+    ;;
+  */releases/download/v0.1.0/*) cp "$FAKE_V1/${url##*/}" "$out" ;;
+  */releases/download/v0.2.0/*) cp "$FAKE_V2/${url##*/}" "$out" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod 755 "$work/curlbin/curl"
+export HOME="$work/race"
+mkdir -p "$HOME"
+env -u KTB_DOWNLOAD_BASE PATH="$work/curlbin:$PATH" \
+  FAKE_STATE="$work/published" FAKE_V1="$work/v1" FAKE_V2="$work/v2" \
+  sh "$root/install.sh" || fail "公開中の競合でインストールに失敗した"
+"$HOME/.local/bin/kt-browser" --version | grep -q '^kt-browser ' || fail "競合時の --version"
+if env -u KTB_DOWNLOAD_BASE KTB_VERSION=v0.9.9 PATH="$work/curlbin:$PATH" \
+  FAKE_STATE="$work/published" FAKE_V1="$work/v1" FAKE_V2="$work/v2" \
+  sh "$root/install.sh" 2>/dev/null; then
+  fail "存在しないバージョンを受け付けた"
+fi
+
+# 存在しない場所へのリダイレクト（未公開）は拒否する
+cat >"$work/curlbin/curl" <<'EOF'
+#!/bin/sh
+printf 'https://github.com/kujirahand/kt-browser/releases'
+EOF
+if env -u KTB_DOWNLOAD_BASE PATH="$work/curlbin:$PATH" sh "$root/install.sh" 2>/dev/null; then
+  fail "タグのない URL を受け付けた"
+fi
 
 echo "インストーラーのテスト: OK"
