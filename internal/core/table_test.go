@@ -159,7 +159,7 @@ func TestTableChars(t *testing.T) {
 
 // 列名の行のうち、リンクのある行だけを出すときも、各行の前にある文字数は表の形によらない。
 func TestTableCharsOrder(t *testing.T) {
-	const src = `<table><thead><tr><th><a href=/a>A</a><th>X<tr><th><a href=/b>B</a><th>Y<tr><th>LongName<th>Z</thead><tr><td>x<td>y<img alt="abcdefghijklmnopqrstuvwxyz"></table>`
+	const src = `<table><thead><tr><th><a href=/a>A</a><th>X<tr><th>Middle<th>Z<tr><th><a href=/b>B</a><th>Y<tr><th>LongName<th>Z</thead><tr><td>x<td>y<img alt="abcdefghijklmnopqrstuvwxyz"></table>`
 	for _, images := range []bool{false, true} {
 		page, err := RenderPage(strings.NewReader(src), mustURL(t, "https://h.test/"), RenderOptions{Width: 20, Images: images})
 		if err != nil {
@@ -172,7 +172,7 @@ func TestTableCharsOrder(t *testing.T) {
 			}
 			before += page.Chars[i]
 		}
-		if before != 2 {
+		if before != 9 {
 			t.Errorf("images=%v: B の前 = %d 文字\n%s", images, before, pageText(page))
 		}
 	}

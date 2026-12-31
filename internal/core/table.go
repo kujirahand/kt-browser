@@ -500,7 +500,8 @@ func (rd *renderer) emitRecords(t *tableData) {
 			rd.lines = append(rd.lines, Line{})
 		}
 		if row.hidden > 0 { // 画像の切り替えで表の形が変わっても、本文の位置を数え違えないようにする
-			rd.countChars(len(rd.lines), row.hidden)
+			// この行を画面の先頭に置いたとき「読み終えた文字」に入るよう、前の行（行の間の空行など）に数える
+			rd.countChars(max(len(rd.lines)-1, 0), row.hidden)
 		}
 		if row.plain {
 			rd.emitJoinedRow(row)
