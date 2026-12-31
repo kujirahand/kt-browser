@@ -10,9 +10,31 @@ CMD="kt-browser"
 MARK_BEGIN="# >>> kt-browser >>>"
 MARK_END="# <<< kt-browser <<<"
 
-say() { printf '%s\n' "$*"; }
+japanese=""
 
-# 次の2つは install.sh と同じ処理
+# 文言は「日本語」「英語」の組で渡す
+say() {
+  if [ -n "$japanese" ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi
+}
+
+# detect_language は本体（internal/i18n/detect.go）と同じ順に環境変数を調べ、日本語か英語を選ぶ
+detect_language() {
+  langs="${LANGUAGE:-}:${LC_ALL:-}:${LC_MESSAGES:-}:${LANG:-}:"
+  # LC_ALL=C などがあれば、LC_CTYPE は効かない
+  [ -n "${LC_ALL:-}" ] || langs="$langs${LC_CTYPE:-}:"
+  while [ -n "$langs" ]; do
+    case "${langs%%:*}" in
+      [Jj][Aa] | [Jj][Aa][-_.@]*)
+        japanese=1
+        return
+        ;;
+      [Ee][Nn] | [Ee][Nn][-_.@]*) return ;;
+    esac
+    langs="${langs#*:}"
+  done
+}
+
+# 次の2つと、上の say と detect_language は install.sh と同じ処理
 
 # remove_block 設定ファイル: 目印で囲んだ部分のうち、$dir のものだけを消す（別の場所にも入れていることがある）。
 # 戻り値は、消したら 0、該当がなければ 1、目印の対応が崩れていれば 2、書き込めなければ 3。
@@ -43,7 +65,8 @@ remove_block() {
   if cmp -s "$1" "$backup"; then
     rm -f "$backup"
   else
-    say "注意: $1 の書き込みに失敗しました。元の内容は $backup にあります。"
+    say "注意: $1 の書き込みに失敗しました。元の内容は $backup にあります。" \
+      "Warning: could not write $1. Its original contents are in $backup."
   fi
   return 3
 }
@@ -59,11 +82,17 @@ zsh_dir() {
 }
 
 main() {
-  dir="${KTB_INSTALL_DIR:-${HOME:?HOME が設定されていません}/.local/bin}"
+  detect_language
+  if [ -z "${HOME:-}" ]; then # シェルの設定ファイルを探すのにも使う
+    say "エラー: HOME が設定されていません" "Error: HOME is not set" >&2
+    exit 1
+  fi
+  dir="${KTB_INSTALL_DIR:-$HOME/.local/bin}"
   case "$dir" in
     /*) ;;
     *)
-      say "エラー: KTB_INSTALL_DIR は絶対パスで指定してください" >&2
+      say "エラー: KTB_INSTALL_DIR は絶対パスで指定してください" \
+        "Error: KTB_INSTALL_DIR must be an absolute path" >&2
       exit 1
       ;;
   esac
@@ -75,9 +104,9 @@ main() {
 
   if [ -f "$bin" ] || [ -L "$bin" ]; then
     rm -f "$bin"
-    say "$bin を削除しました。"
+    say "$bin を削除しました。" "Removed $bin."
   else
-    say "$bin はありません。"
+    say "$bin はありません。" "$bin does not exist."
   fi
 
   # インストール後にシェルを変えていても残らないよう、書き込む可能性のあるファイルをすべて調べる
@@ -91,9 +120,15 @@ main() {
     result=0
     remove_block "$rc" || result=$?
     case "$result" in
-      0) say "$rc から PATH の設定を削除しました。" ;;
-      3) say "注意: $rc に書き込めないため、kt-browser の設定が残っています。" ;;
-      2) say "注意: $rc の kt-browser の設定は形が変わっているため、手で削除してください。" ;;
+      0) say "$rc から PATH の設定を削除しました。" "Removed the PATH setting from $rc." ;;
+      3)
+        say "注意: $rc に書き込めないため、kt-browser の設定が残っています。" \
+          "Warning: cannot write to $rc, so the kt-browser settings are still there."
+        ;;
+      2)
+        say "注意: $rc の kt-browser の設定は形が変わっているため、手で削除してください。" \
+          "Warning: the kt-browser settings in $rc have been edited. Please remove them by hand."
+        ;;
     esac
   done
   # fish 用のファイルはインストーラーが作ったものなので、空になったら消す
@@ -101,7 +136,8 @@ main() {
 
   found=$(command -v "$CMD" 2>/dev/null || true)
   if [ -n "$found" ] && [ "$found" != "$bin" ]; then
-    say "注意: 別の場所に $CMD が残っています: $found"
+    say "注意: 別の場所に $CMD が残っています: $found" \
+      "Warning: another $CMD is still installed: $found"
   fi
 }
 

@@ -8,6 +8,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export KTB_DOWNLOAD_BASE="$root/dist"
 unset KTB_INSTALL_DIR KTB_VERSION KTB_NO_MODIFY_PATH ZDOTDIR XDG_CONFIG_HOME
+unset LANGUAGE LC_ALL LC_MESSAGES LC_CTYPE
+export LANG=ja_JP.UTF-8
 
 fail() {
   echo "失敗: $*" >&2
@@ -98,6 +100,35 @@ if [ "$(id -u)" != 0 ]; then
   sh "$root/uninstall.sh" | grep -q '設定が残っています' || fail "書き込めないことを知らせない"
 fi
 [ -z "$(find "$work" -name '.kt-browser.*' -o -name '*-backup.*')" ] || fail "一時ファイルが残っている"
+
+# 言語の判定。どの環境でも、入れてから消すまでの文言が1つの言語にそろうこと
+language() { # 期待する言語 環境変数...
+  want=$1
+  shift
+  export HOME="$work/lang" SHELL=/bin/sh
+  mkdir -p "$HOME"
+  out=$(for name in install uninstall uninstall; do env -u LANG "$@" sh "$root/$name.sh"; done
+    env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/install.sh" 2>&1 || true
+    env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/uninstall.sh" 2>&1 || true)
+  if [ "$want" = ja ]; then
+    # 日本語を含まない行がないこと
+    [ -z "$(printf '%s\n' "$out" | LC_ALL=C grep -v '[^ -~]')" ] ||
+      fail "日本語になっていない（$*）: $out"
+  elif printf '%s\n' "$out" | LC_ALL=C grep -q '[^ -~]'; then
+    fail "英語になっていない（$*）: $out"
+  fi
+}
+language en LANG=
+language en LANG=C.UTF-8
+language en LANG=en_US.UTF-8 LC_CTYPE=ja_JP.UTF-8
+language en LANG=ja_JP.UTF-8 LC_ALL=en_US.UTF-8
+language en LANG=zh_CN.UTF-8
+language en LANG=jam_JM.UTF-8
+language en LC_ALL=C LC_CTYPE=ja_JP.UTF-8
+language ja LANG=ja_JP.UTF-8
+language ja LANG=ja
+language ja LANGUAGE=ko:ja:en LANG=en_US.UTF-8
+language ja LC_CTYPE=ja_JP.UTF-8
 
 # 同じ名前のディレクトリがあれば中止する
 export HOME="$work/dir"

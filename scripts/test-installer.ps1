@@ -21,6 +21,8 @@ $before = Get-UserPath
 # ユーザーの PATH がないアカウントもある
 $hadPath = (Get-Item 'HKCU:\Environment').GetValueNames() -contains 'Path'
 $beforeKind = if ($hadPath) { (Get-Item 'HKCU:\Environment').GetValueKind('Path') }
+$languageNames = 'LANGUAGE', 'LC_ALL', 'LC_MESSAGES', 'LANG', 'LC_CTYPE'
+foreach ($name in $languageNames) { [Environment]::SetEnvironmentVariable($name, $null) }
 try {
     # 展開されずに残ることを確かめるため、変数を含む項目を足しておく
     $base = "%USERPROFILE%\ktb-test;$before".TrimEnd(';')
@@ -55,6 +57,24 @@ try {
         if ((Get-UserPath) -ne $base) { throw "${shell}: 共有フォルダーの PATH が残っている" }
         Remove-Item -LiteralPath $env:KTB_INSTALL_DIR -Recurse -Force
         Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $base -Type ExpandString
+
+        # 文言が、環境変数で選んだ言語になること（英語は ASCII だけ）
+        foreach ($case in @('en', 'LANG', 'en_US.UTF-8'), @('en', 'LC_ALL', 'en'), @('ja', 'LANG', 'ja_JP.UTF-8'), @('ja', 'LANGUAGE', 'ko:ja:en')) {
+            [Environment]::SetEnvironmentVariable($case[1], $case[2])
+            $texts = foreach ($name in 'install.ps1', 'uninstall.ps1') {
+                # 出力の文字コードは PowerShell の版と端末で違うので、文字の番号で受け取る
+                $file = Join-Path $root $name
+                $codes = & $shell -NoProfile -Command "`$t = (& { [IO.File]::ReadAllText('$file') | iex } 6>&1) -join ' '; (`$t.ToCharArray() | ForEach-Object { [int]`$_ }) -join ' '"
+                if ($LASTEXITCODE -ne 0) { throw "${shell}: $name に失敗（$case）" }
+                -join ("$codes" -split ' ' | ForEach-Object { [char][int]$_ })
+            }
+            [Environment]::SetEnvironmentVariable($case[1], $null)
+            $expected = if ($case[0] -eq 'ja') { 'インストールしました', '削除しました' } else { 'Installed ', 'Removed ' }
+            foreach ($i in 0, 1) {
+                if (-not $texts[$i].Contains($expected[$i])) { throw "${shell}: 言語が違う（$case）: $($texts[$i])" }
+                if ($case[0] -eq 'en' -and $texts[$i] -match '[^\x00-\x7F]') { throw "${shell}: 英語でない文言がある: $($texts[$i])" }
+            }
+        }
 
         # 現在の場所に依存するパスと、同じ名前のフォルダーは拒否する
         $good = $env:KTB_INSTALL_DIR

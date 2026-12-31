@@ -15,10 +15,32 @@ CMD="kt-browser"
 MARK_BEGIN="# >>> kt-browser >>>"
 MARK_END="# <<< kt-browser <<<"
 
-say() { printf '%s\n' "$*"; }
+japanese=""
+
+# 文言は「日本語」「英語」の組で渡す
+say() {
+  if [ -n "$japanese" ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi
+}
 die() {
-  printf 'エラー: %s\n' "$*" >&2
+  say "エラー: $1" "Error: $2" >&2
   exit 1
+}
+
+# detect_language は本体（internal/i18n/detect.go）と同じ順に環境変数を調べ、日本語か英語を選ぶ
+detect_language() {
+  langs="${LANGUAGE:-}:${LC_ALL:-}:${LC_MESSAGES:-}:${LANG:-}:"
+  # LC_ALL=C などがあれば、LC_CTYPE は効かない
+  [ -n "${LC_ALL:-}" ] || langs="$langs${LC_CTYPE:-}:"
+  while [ -n "$langs" ]; do
+    case "${langs%%:*}" in
+      [Jj][Aa] | [Jj][Aa][-_.@]*)
+        japanese=1
+        return
+        ;;
+      [Ee][Nn] | [Ee][Nn][-_.@]*) return ;;
+    esac
+    langs="${langs#*:}"
+  done
 }
 
 detect_target() {
@@ -27,13 +49,16 @@ detect_target() {
   case "$os" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
-    MINGW* | MSYS* | CYGWIN*) die "Windows では PowerShell 用の install.ps1 を使ってください" ;;
-    *) die "対応していない OS です: $os" ;;
+    MINGW* | MSYS* | CYGWIN*) die "Windows では PowerShell 用の install.ps1 を使ってください" "On Windows, use install.ps1 in PowerShell" ;;
+    *) die "対応していない OS です: $os" "Unsupported OS: $os" ;;
   esac
   case "$arch" in
     x86_64 | amd64) arch=amd64 ;;
     arm64 | aarch64) arch=arm64 ;;
-    *) die "対応していない CPU です: ${arch}（Go があれば go install github.com/$REPO@latest で入れられます）" ;;
+    *)
+      die "対応していない CPU です: ${arch}（Go があれば go install github.com/$REPO@latest で入れられます）" \
+        "Unsupported CPU: $arch (if you have Go, you can run: go install github.com/$REPO@latest)"
+      ;;
   esac
   # Rosetta で動くシェルは Apple シリコンでも x86_64 と答える
   if [ "$os/$arch" = darwin/amd64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
@@ -44,16 +69,17 @@ detect_target() {
 # fetch 名前 保存先
 fetch() {
   if [ -n "${KTB_DOWNLOAD_BASE:-}" ]; then
-    cp "$KTB_DOWNLOAD_BASE/$1" "$2" || die "$1 がありません"
+    cp "$KTB_DOWNLOAD_BASE/$1" "$2" || die "$1 がありません" "$1 not found"
     return
   fi
-  command -v curl >/dev/null 2>&1 || die "curl が必要です"
+  command -v curl >/dev/null 2>&1 || die "curl が必要です" "curl is required"
   if [ -n "${KTB_VERSION:-}" ]; then
     url="https://github.com/$REPO/releases/download/$KTB_VERSION/$1"
   else
     url="https://github.com/$REPO/releases/latest/download/$1"
   fi
-  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$2" "$url" || die "ダウンロードできませんでした: $url"
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$2" "$url" ||
+    die "ダウンロードできませんでした: $url" "Download failed: $url"
 }
 
 sha256_of() {
@@ -62,7 +88,7 @@ sha256_of() {
   elif command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$1" | awk '{print $1}'
   else
-    die "SHA-256 を計算するコマンド（sha256sum か shasum）が必要です"
+    die "SHA-256 を計算するコマンド（sha256sum か shasum）が必要です" "sha256sum or shasum is required"
   fi
 }
 
@@ -95,7 +121,8 @@ remove_block() {
   if cmp -s "$1" "$backup"; then
     rm -f "$backup"
   else
-    say "注意: $1 の書き込みに失敗しました。元の内容は $backup にあります。"
+    say "注意: $1 の書き込みに失敗しました。元の内容は $backup にあります。" \
+      "Warning: could not write $1. Its original contents are in $backup."
   fi
   return 3
 }
@@ -113,13 +140,14 @@ zsh_dir() {
 add_to_path() {
   case ":$PATH:" in *":$dir:"*) return ;; esac
   if [ "${KTB_NO_MODIFY_PATH:-}" = 1 ]; then
-    say "$dir を PATH に追加してください。"
+    say "$dir を PATH に追加してください。" "Add $dir to your PATH."
     return
   fi
   # 設定ファイルには単一引用符で囲んで書くので、それを破る文字を含む場所は扱わない
   case "$dir" in
     *[\'\\]*)
-      say "$dir を PATH に追加してください（特殊な文字を含むため自動では追加しません）。"
+      say "$dir を PATH に追加してください（特殊な文字を含むため自動では追加しません）。" \
+        "Add $dir to your PATH (not added automatically because it contains special characters)."
       return
       ;;
   esac
@@ -154,36 +182,43 @@ write_rc() {
     # 終わりの目印がない古い設定に追記すると、アンインストールのときに
     # 新しい目印までの間にある利用者の設定も消えてしまう
     if [ "$result" = 2 ]; then
-      say "注意: $1 の kt-browser の設定は形が変わっているため、変更しませんでした。"
-      say "  「${MARK_BEGIN}」の行を削除して、$dir を PATH に追加してください。"
+      say "注意: $1 の kt-browser の設定は形が変わっているため、変更しませんでした。" \
+        "Warning: the kt-browser settings in $1 have been edited, so the file was left unchanged."
+      say "  「${MARK_BEGIN}」の行を削除して、$dir を PATH に追加してください。" \
+        "  Delete the line \"$MARK_BEGIN\" and add $dir to your PATH."
       return
     fi
     if [ "$result" = 3 ] || [ ! -w "$1" ]; then
-      say "注意: $1 に書き込めません。$dir を PATH に追加してください。"
+      say "注意: $1 に書き込めません。$dir を PATH に追加してください。" \
+        "Warning: cannot write to $1. Add $dir to your PATH."
       return
     fi
     # 最後の行に改行がないと、目印がその行につながってしまう
     if [ -n "$(tail -c 1 "$1")" ]; then echo >>"$1"; fi
   fi
   printf '%s\n%s\n%s\n' "$MARK_BEGIN" "$line" "$MARK_END" >>"$1"
-  say "$1 に PATH の設定を追加しました。新しい端末を開くと有効になります。"
+  say "$1 に PATH の設定を追加しました。新しい端末を開くと有効になります。" \
+    "Added the PATH setting to $1. It takes effect in new terminals."
 }
 
 # 途中までしか届かなかったスクリプトを実行しないよう、全体を関数にして最後に呼ぶ
 main() {
+  detect_language
   detect_target
-  dir="${KTB_INSTALL_DIR:-${HOME:?HOME が設定されていません}/.local/bin}"
+  [ -n "${KTB_INSTALL_DIR:-}${HOME:-}" ] || die "HOME が設定されていません" "HOME is not set"
+  dir="${KTB_INSTALL_DIR:-${HOME:-}/.local/bin}"
   case "$dir" in
-    *:*) die "KTB_INSTALL_DIR に : は使えません" ;;
+    *:*) die "KTB_INSTALL_DIR に : は使えません" "KTB_INSTALL_DIR cannot contain a colon (:)" ;;
     /*) ;;
-    *) die "KTB_INSTALL_DIR は絶対パスで指定してください" ;;
+    *) die "KTB_INSTALL_DIR は絶対パスで指定してください" "KTB_INSTALL_DIR must be an absolute path" ;;
   esac
   dir="${dir%/}"
   # 空のままだと、PATH に空の項目（現在のディレクトリ）が入ってしまう
-  [ -n "$dir" ] || die "KTB_INSTALL_DIR に / は使えません"
+  [ -n "$dir" ] || die "KTB_INSTALL_DIR に / は使えません" "KTB_INSTALL_DIR cannot be /"
 
   # mv はディレクトリの中へ移動して成功してしまう
-  [ ! -d "$dir/$CMD" ] || die "$dir/$CMD というディレクトリがあるため、インストールできません"
+  [ ! -d "$dir/$CMD" ] ||
+    die "$dir/$CMD というディレクトリがあるため、インストールできません" "Cannot install: $dir/$CMD is a directory"
 
   newdir=""
   tmp=$(mktemp -d)
@@ -191,33 +226,35 @@ main() {
   trap 'exit 1' HUP INT TERM
 
   asset="${CMD}_${os}_${arch}.tar.gz"
-  say "$asset を取得しています..."
+  say "$asset を取得しています..." "Downloading $asset..."
   fetch "$asset" "$tmp/$asset"
   fetch checksums.txt "$tmp/checksums.txt"
   want=$(awk -v n="$asset" '$2 == n { print $1 }' "$tmp/checksums.txt")
-  [ -n "$want" ] || die "checksums.txt に $asset がありません"
-  [ "$(sha256_of "$tmp/$asset")" = "$want" ] || die "チェックサムが一致しません。インストールを中止しました"
+  [ -n "$want" ] || die "checksums.txt に $asset がありません" "$asset is not listed in checksums.txt"
+  [ "$(sha256_of "$tmp/$asset")" = "$want" ] ||
+    die "チェックサムが一致しません。インストールを中止しました" "Checksum mismatch. Installation canceled"
   tar -xzf "$tmp/$asset" -C "$tmp" "$CMD"
 
-  mkdir -p "$dir" || die "$dir を作れません"
+  mkdir -p "$dir" || die "$dir を作れません" "Cannot create $dir"
   # 入れる場所で動作を確かめてから置き換える。失敗しても前の版が残る
   # 共有の場所でも、ほかの利用者のファイルと入れ替わらないよう専用のディレクトリを作る
-  newdir=$(mktemp -d "$dir/.$CMD.XXXXXX") || die "$dir に書き込めません"
+  newdir=$(mktemp -d "$dir/.$CMD.XXXXXX") || die "$dir に書き込めません" "Cannot write to $dir"
   new="$newdir/$CMD"
-  cp "$tmp/$CMD" "$new" || die "$dir に書き込めません"
+  cp "$tmp/$CMD" "$new" || die "$dir に書き込めません" "Cannot write to $dir"
   chmod 755 "$new"
   if [ "$os" = darwin ]; then
     # チェックサムを確かめたこのファイルに限り、Gatekeeper の隔離属性を外す
     xattr -d com.apple.quarantine "$new" 2>/dev/null || true
   fi
-  installed=$("$new" --version) || die "取得したバイナリを実行できません"
+  installed=$("$new" --version) || die "取得したバイナリを実行できません" "The downloaded binary does not run"
   mv -f "$new" "$dir/$CMD"
 
-  say "$installed を $dir/$CMD にインストールしました。"
+  say "$installed を $dir/$CMD にインストールしました。" "Installed $installed to $dir/$CMD."
   add_to_path
   found=$(command -v "$CMD" 2>/dev/null || true)
   if [ -n "$found" ] && [ "$found" != "$dir/$CMD" ]; then
-    say "注意: 別の $CMD が先に見つかります: $found"
+    say "注意: 別の $CMD が先に見つかります: $found" \
+      "Warning: another $CMD comes first in your PATH: $found"
   fi
 }
 
