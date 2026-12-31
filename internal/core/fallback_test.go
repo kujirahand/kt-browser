@@ -45,6 +45,36 @@ func TestFallbackMatchesNormal(t *testing.T) {
 		{"入れ子の表", `<table><tr><td>a</td><td><table><tr><td>b<td>c</table></td><td>d</table>`},
 		{"表の直下のform", `<table><form><tr><td>a<td>b</tr></form></table><form>f</form><p>after</p>`},
 		{"trの省略", `<table><td>a<td>b<tr><td>c</table>`},
+		{"見出し", `<h1>a</h1><h2>b</h2><h3>c</h3><h4>d</h4><h5>e</h5><h6>f</h6><p>after</p>`},
+		{"見出しの折り返し", `<h2>` + strings.Repeat("word ", 40) + `</h2><p>after</p>`},
+		{"見出しの終了タグの不一致", `<h1>a</h3>b<h2>c<h3>d</h3><p>after</p>`},
+		{"リスト", `<p>before</p><ul><li>a</li><li>b</li></ul><ol><li>c</ol><p>after</p>`},
+		{"入れ子のリスト", `<ul><li>a<ul><li>b<ol><li>c</ol><li>d</ul>x<li>e</ul><p>after</p>`},
+		{"リストの折り返し", `<ul><li>` + strings.Repeat("word ", 40) + `<ul><li>` + strings.Repeat("word ", 40) + `</ul></ul>`},
+		{"リスト内のブロック", `<ul><li><p>a</p><p>b</p><h3>c</h3><pre>d` + "\n" + `  e</pre>f</ul><p>after</p>`},
+		{"ulのないli", `<li>a<li>b</li><p>after</p>`},
+		{"リスト内の表", `<ul><li><table><tr><td>a<td>b</table><li>x<table><tr><td>c</table>y</ul>`},
+		{"リスト内の表の外に出る文字", `<ul><li><table><tr><td>a</td></tr>out</table></ul>`},
+		{"セル内の見出しとリスト", `<table><tr><td><h2>a</h2><td><ul><li>b<li>c</ul></table>`},
+		{"captionの見出し", `<table><caption><h2>cap</h2></caption><tr><td>a</table>`},
+		{"formと交差したdiv", `<form>in<div>x</form>y</div><p>after</p>`},
+		{"formと交差したnav", `<form>in<nav>x</form>y</nav><p>after</p>`},
+		{"formの中の閉じ忘れ", `<form>in<p>x<ul><li>y</form>z</ul><p>after</p>`},
+		{"formの後の要素", `<form>in<div>x</form><p>y</p></div><div>z</div><p>after</p>`},
+		{"formの中のform", `<form>a<form>b</form>c</form>d<form>e</form><p>after</p>`},
+		{"先に閉じたform", `<div><form>a</div>b<form>c</form>d<p>after</p>`},
+		{"先頭のnoscript", `<noscript>lead</noscript><p>after</p>`},
+		{"先頭のnoscriptのタグ", `<noscript><link rel=stylesheet href=a.css><p>lead</p></noscript><p>after</p>`},
+		{"先頭のscript", `<script>secret()</script><noscript>lead</noscript><p>after</p>`},
+		{"先頭のtemplate", `<template>TMPL</br></head>TMPL2<div>x</div></template><p>after</p>`},
+		{"行の間の要素", `<table><tr><td>a</td></tr><main>m</main><tr><td>b</td></tr></table>`},
+		{"表の直下の文字", `<p>p</p>before<table>x<tr>y<td>a</td>z</tr><div>d</div></table>after`},
+		{"行の間の書式要素", `<table><tr><td>a</td></tr><b>x</b><br><b>y</b><tr><td>b</table>`},
+		{"入れ子の表の外に出る文字", `<table><tr><td>a<table>x<tr><td>b</table></td>y</tr></table>`},
+		{"表の中の閉じ忘れ", `<table><div>x<tr><td>a<div>b<td>c<tr><td>d</table><p>after</p>`},
+		{"セルの外の表", `<table><tr><td>a</td><table><tr><td>b</table><p>after</p>`},
+		{"SVG内のtr", `<svg><tr>x</svg><p>after</p>`},
+		{"相手のない終了タグ", `<div>a</p>b</br>c</h2>d</div>`},
 		{"閉じ忘れのp", strings.Repeat("<p><span>item", 600) + "<p>end</p>"},
 		{"閉じ忘れの書式要素", strings.Repeat("<font>w ", 400) + "<p>end</p>"},
 		{"閉じ忘れの行", "<table>" + strings.Repeat("<tr><td><p><span>c", 600) + "</table><p>end</p>"},
@@ -61,7 +91,8 @@ func TestFallbackMatchesNormal(t *testing.T) {
 					t.Fatal("比較対象が簡易描画になっている")
 				}
 				got := renderFallback(t, tt.src+tooDeep, contentOnly)
-				if g, w := strings.Join(lineTexts(got), "\n"), strings.Join(lineTexts(want), "\n"); g != w {
+				g, w := strings.Join(lineTexts(got), "\n"), strings.Join(lineTexts(want), "\n")
+				if g != w {
 					t.Errorf("contentOnly=%v:\n got %q\nwant %q", contentOnly, g, w)
 				}
 				if got.Title != want.Title {
@@ -95,7 +126,20 @@ func TestFallbackImageLinkAlt(t *testing.T) {
 // 終了タグごとに開いている要素を走査し直すと、入力長の2乗かかる。
 func TestFallbackLinearTime(t *testing.T) {
 	const n = 300000
+	// 開いた ul の中に項目が続く形。深さの上限ぎりぎりにして、接頭辞を最も長くする
+	uls := strings.Repeat("<ul>", 505)
+	cell := strings.Repeat("<table><tr><td>", 165)
 	for _, src := range []string{
+		uls + strings.Repeat("<li>", n),
+		uls + strings.Repeat("<li>x", n),
+		uls + strings.Repeat("<h2>", n),
+		"<form>" + strings.Repeat("<div></form><form>", n),
+		"<form>" + strings.Repeat("<div>", n) + strings.Repeat("</form></div>", n),
+		cell + strings.Repeat("x ", 500000) + strings.Repeat("</table>", 165),
+		cell + strings.Repeat("x ", 500000) + strings.Repeat("</table>y", 165),
+		strings.Repeat("<table>x<tr><td>", n),
+		strings.Repeat("<table>x</table>", n),
+		"<table>" + strings.Repeat("<tr><td>a</td></tr>x<div>y</div>", n),
 		"<span><div>" + strings.Repeat("<label>", n) + strings.Repeat("</span>", n),
 		"<p>" + strings.Repeat("<label>", n) + strings.Repeat("<hr>", n),
 		"<li><ul>" + strings.Repeat("<div>", n) + strings.Repeat("</li>", n),
@@ -107,5 +151,22 @@ func TestFallbackLinearTime(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Errorf("%.20q…: %v かかった", src, d)
 		}
+	}
+}
+
+// 表の途中で上限に達しても、それまでの行を表示し、上限も超えないこと。
+func TestFallbackLimitsInTable(t *testing.T) {
+	src := tooDeep + "<p>top</p><table>" + strings.Repeat("<tr><td>a</td></tr>x<br>", MaxLines)
+	if n := len(renderFallback(t, src, false).Lines); n != MaxLines {
+		t.Errorf("行数 = %d, want %d", n, MaxLines)
+	}
+
+	src = "<p>top</p><table>out<tr><td>cell<tr><td>" + strings.Repeat("x", 1000)
+	page, err := renderTokensFallback(strings.NewReader(src), false, 80, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(lineTexts(page), "\n"); got != "top\n\nout\n\ncell" {
+		t.Errorf("処理量の上限で打ち切った表示 = %q", got)
 	}
 }
