@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -37,8 +36,7 @@ const (
 	maxRenderWork   = 50000000 // 再描画全体のノード・文字・URL解決の処理量上限
 	maxRenderPasses = 1000     // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
 
-	maxFallbackBufferBytes = 10 << 20 // 非シーク入力でフォールバック用に保持するバイト数の上限
-	maxFallbackTitleBytes  = 4096     // フォールバック描画で <title> から取り込むバイト数の上限
+	maxFallbackTitleBytes = 4096 // フォールバック描画で <title> から取り込むバイト数の上限
 )
 
 // Page は描画済みのページ。
@@ -46,6 +44,9 @@ type Page struct {
 	Title string
 	Lines []Line
 	Links []Link
+
+	// Simplified は、HTML パーサーが失敗したためリンクなしの簡易表示になっていることを示す。
+	Simplified bool
 }
 
 // Line は表示1行分のテキストと、その行に含まれるリンク範囲。
@@ -137,40 +138,15 @@ func renderWithCellBudget(r io.Reader, base *url.URL, contentOnly bool, width, c
 }
 
 func renderWithBudgets(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget, workBudget int) (*Page, error) {
-	var (
-		rs       io.ReadSeeker
-		startPos int64
-		canSeek  bool
-		fallback *limitedBuffer
-	)
-	parseSrc := r
-	if s, ok := r.(io.ReadSeeker); ok {
-		if pos, err := s.Seek(0, io.SeekCurrent); err == nil {
-			rs, startPos, canSeek = s, pos, true
-		}
-	}
-	if !canSeek {
-		fallback = &limitedBuffer{limit: maxFallbackBufferBytes}
-		parseSrc = io.TeeReader(r, fallback)
-	}
-	tr := &trackReader{r: parseSrc}
-	doc, err := html.ParseWithOptions(tr, html.ParseOptionEnableScripting(false))
+	// パーサーが失敗したときに読み直せるよう、先に全体を読む。読み込みエラーはここで返るので、
+	// 以降のエラーは入れ子の上限超過などパーサー内部のものに限られる。
+	src, err := io.ReadAll(r)
 	if err != nil {
-		if tr.err != nil {
-			return nil, tr.err
-		}
-		var replay io.Reader
-		if canSeek {
-			if _, seekErr := rs.Seek(startPos, io.SeekStart); seekErr != nil {
-				return nil, err
-			}
-			replay = rs
-		} else if fallback.truncated {
-			replay = bytes.NewReader(fallback.buf.Bytes())
-		} else {
-			replay = io.MultiReader(bytes.NewReader(fallback.buf.Bytes()), r)
-		}
-		return renderTokensFallback(replay, contentOnly, width, workBudget)
+		return nil, err
+	}
+	doc, err := html.ParseWithOptions(bytes.NewReader(src), html.ParseOptionEnableScripting(false))
+	if err != nil {
+		return renderTokensFallback(bytes.NewReader(src), contentOnly, width, workBudget)
 	}
 	base = documentBase(doc, base)
 	baseLen := 0
@@ -1141,280 +1117,4 @@ func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {
 		col += w
 	}
 	return Line{Text: b.String(), Links: spans}
-}
-
-// trackReader は読み込み時の I/O エラー（EOF 以外）を記録する。
-// HTML パーサーの内部エラー（要素の入れ子上限超過など）と入力の読み込みエラーを区別するために使う。
-type trackReader struct {
-	r   io.Reader
-	err error
-}
-
-func (tr *trackReader) Read(p []byte) (int, error) {
-	n, err := tr.r.Read(p)
-	if err != nil && err != io.EOF && tr.err == nil {
-		tr.err = err
-	}
-	return n, err
-}
-
-// limitedBuffer は上限バイト数まで書き込めるバッファ。
-// 上限を超えた書き込みは捨てるが、io.TeeReader を止めないよう全バイト書いたことにして返す。
-type limitedBuffer struct {
-	buf       bytes.Buffer
-	limit     int
-	truncated bool
-}
-
-func (lb *limitedBuffer) Write(p []byte) (int, error) {
-	if remain := lb.limit - lb.buf.Len(); remain > 0 {
-		if len(p) > remain {
-			lb.buf.Write(p[:remain])
-			lb.truncated = true
-		} else {
-			lb.buf.Write(p)
-		}
-	} else if len(p) > 0 {
-		lb.truncated = true
-	}
-	return len(p), nil
-}
-
-// renderTokensFallback は HTML パーサーが失敗したとき（要素の入れ子が 512 段を超える場合など）の
-// フォールバック描画。トークナイザーでテキストだけを取り出し、リンクは付けずに表示する。
-// 深さが maxDepth に達した部分のテキストは通常描画と同じく出力しない。
-func renderTokensFallback(r io.Reader, contentOnly bool, width, workBudget int) (*Page, error) {
-	rd := &renderer{
-		width:       width,
-		contentOnly: contentOnly,
-		disableAll:  true,
-		work:        &workBudget,
-	}
-	z := html.NewTokenizer(r)
-
-	var (
-		stack     []atom.Atom
-		counts    = map[atom.Atom]int{}
-		overflow  int
-		titleBuf  strings.Builder
-		titleDone bool
-		inTitle   bool
-		rowCells  int
-	)
-
-	pushTag := func(tag atom.Atom) {
-		if overflow > 0 || len(stack) >= maxDepth {
-			overflow++
-			return
-		}
-		stack = append(stack, tag)
-		counts[tag]++
-	}
-	popOne := func() {
-		top := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		counts[top]--
-		if counts[top] == 0 {
-			delete(counts, top)
-		}
-		if top == atom.Title && inTitle {
-			inTitle = false
-			titleDone = true
-		}
-	}
-	// counts を見てスタックに存在するタグだけ後ろから閉じることで、
-	// 不一致な閉じタグが大量にあっても全体の計算量を線形に保つ。
-	popTag := func(tag atom.Atom) {
-		if counts[tag] == 0 {
-			return
-		}
-		for len(stack) > 0 {
-			top := stack[len(stack)-1]
-			popOne()
-			if top == tag {
-				return
-			}
-		}
-	}
-	skipping := func() bool {
-		if overflow > 0 || len(stack) >= maxDepth {
-			return true
-		}
-		if counts[atom.Head] > 0 || counts[atom.Script] > 0 || counts[atom.Style] > 0 ||
-			counts[atom.Template] > 0 || counts[atom.Title] > 0 {
-			return true
-		}
-		if contentOnly && (counts[atom.Nav] > 0 || counts[atom.Header] > 0 ||
-			counts[atom.Footer] > 0 || counts[atom.Aside] > 0 ||
-			counts[atom.Form] > 0 || counts[atom.Noscript] > 0) {
-			return true
-		}
-		return false
-	}
-
-	for len(rd.lines) < MaxLines && rd.cells < MaxCells && !rd.stopped {
-		tt := z.Next()
-		if tt == html.ErrorToken {
-			if err := z.Err(); err != nil && err != io.EOF {
-				return nil, err
-			}
-			break
-		}
-		// 生トークン長を処理量に計上し、巨大なコメントや属性でも予算内で止める
-		if !rd.chargeWork(max(len(z.Raw()), 1)) {
-			break
-		}
-		switch tt {
-		case html.TextToken:
-			if inTitle {
-				for _, r := range string(z.Text()) {
-					if titleBuf.Len()+utf8.RuneLen(r) > maxFallbackTitleBytes {
-						break
-					}
-					titleBuf.WriteRune(r)
-				}
-				continue
-			}
-			if skipping() {
-				continue
-			}
-			rd.addText(string(z.Text()))
-
-		case html.SelfClosingTagToken:
-			name, _ := z.TagName()
-			tag := atom.Lookup(name)
-			if !skipping() {
-				switch tag {
-				case atom.Br:
-					rd.lineBreak()
-				case atom.Hr:
-					rd.flush()
-				}
-			}
-
-		case html.StartTagToken:
-			name, _ := z.TagName()
-			tag := atom.Lookup(name)
-			// </head> が省略されて本文要素が始まった場合は head を閉じる
-			if overflow == 0 && counts[atom.Head] > 0 && !isHeadAllowedTag(tag) {
-				popTag(atom.Head)
-			}
-			// 閉じタグが省略されやすい要素の暗黙クローズ
-			if overflow == 0 && len(stack) > 0 {
-				top := stack[len(stack)-1]
-				switch {
-				case top == atom.P && isFallbackBlock(tag):
-					popOne()
-				case tag == atom.Li && top == atom.Li:
-					popOne()
-				case (tag == atom.Dt || tag == atom.Dd) && (top == atom.Dt || top == atom.Dd):
-					popOne()
-				case (tag == atom.Td || tag == atom.Th) && (top == atom.Td || top == atom.Th):
-					popOne()
-				case tag == atom.Tr:
-					if top == atom.Td || top == atom.Th {
-						popOne()
-					}
-					if len(stack) > 0 && stack[len(stack)-1] == atom.Tr {
-						popOne()
-					}
-				}
-			}
-			if !skipping() {
-				switch {
-				case tag == atom.Br:
-					rd.lineBreak()
-				case isFallbackBlankBlock(tag):
-					rd.flush()
-					rd.blankLine()
-				case tag == atom.Tr:
-					rd.flush()
-					rowCells = 0
-				case tag == atom.Td || tag == atom.Th:
-					if rowCells > 0 {
-						rd.cellSeparator()
-					}
-					rowCells++
-				case isFallbackBlock(tag):
-					rd.flush()
-				}
-			}
-			if isVoidElement(tag) {
-				continue
-			}
-			if tag == atom.Title && !titleDone && overflow == 0 && len(stack) < maxDepth && counts[atom.Template] == 0 {
-				inTitle = true
-			}
-			pushTag(tag)
-
-		case html.EndTagToken:
-			if overflow > 0 {
-				overflow--
-				continue
-			}
-			name, _ := z.TagName()
-			tag := atom.Lookup(name)
-			popTag(tag)
-			if !skipping() {
-				switch {
-				case isFallbackBlankBlock(tag):
-					rd.flush()
-					rd.blankLine()
-				case tag == atom.Tr || isFallbackBlock(tag):
-					rd.flush()
-				}
-			}
-		}
-	}
-
-	if rd.stopped {
-		// 処理量上限に達した場合も、直前まで読み込んだ段落は確定して表示する
-		rd.stopped = false
-	}
-	rd.flush()
-	return &Page{
-		Title: strings.Join(strings.Fields(titleBuf.String()), " "),
-		Lines: trimLines(rd.lines),
-	}, nil
-}
-
-func isVoidElement(a atom.Atom) bool {
-	switch a {
-	case atom.Area, atom.Base, atom.Br, atom.Col, atom.Embed, atom.Hr, atom.Img,
-		atom.Input, atom.Link, atom.Meta, atom.Param, atom.Source, atom.Track, atom.Wbr:
-		return true
-	}
-	return false
-}
-
-func isHeadAllowedTag(a atom.Atom) bool {
-	switch a {
-	case atom.Html, atom.Head, atom.Title, atom.Base, atom.Link, atom.Meta,
-		atom.Style, atom.Script, atom.Noscript, atom.Template:
-		return true
-	}
-	return false
-}
-
-func isFallbackBlankBlock(a atom.Atom) bool {
-	switch a {
-	case atom.P, atom.Blockquote, atom.Table, atom.Pre,
-		atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
-		return true
-	}
-	return false
-}
-
-func isFallbackBlock(a atom.Atom) bool {
-	if isFallbackBlankBlock(a) {
-		return true
-	}
-	switch a {
-	case atom.Address, atom.Article, atom.Aside, atom.Caption, atom.Dd, atom.Details,
-		atom.Div, atom.Dl, atom.Dt, atom.Fieldset, atom.Figcaption, atom.Figure,
-		atom.Footer, atom.Form, atom.Header, atom.Hr, atom.Li, atom.Main, atom.Nav,
-		atom.Noscript, atom.Ol, atom.Section, atom.Summary, atom.Ul:
-		return true
-	}
-	return false
 }

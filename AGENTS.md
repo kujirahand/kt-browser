@@ -43,6 +43,7 @@ go test -race ./... -count=1
 | `internal/core/` | UI にも通信にも依存しない処理 |
 | `internal/core/url.go` | 入力から URL・検索 URL への変換、URL の検証、認証情報の検出 |
 | `internal/core/render.go` | HTML から `Page`（行とリンク）への変換、折り返し、各種上限 |
+| `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
