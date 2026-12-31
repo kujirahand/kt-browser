@@ -25,6 +25,9 @@ func TestReview53PathQueryCredentialGate(t *testing.T) {
 		"https://example.test/user%3Asec?ret%40example.test",
 		"https://example.test/user%253Asec?ret%2540example.test",
 		"https://example.test/user:sec?a=1&b=ret@example.test",
+		"https://example.test/app/login:sec?ret@example.test",
+		"https://example.test/user%25253Asec?ret%252540example.test",
+		"https://example.test/user%EF%BC%9Asec?ret%EF%BC%A0example.test",
 	}
 	for _, raw := range blocked {
 		before := reached
@@ -34,6 +37,9 @@ func TestReview53PathQueryCredentialGate(t *testing.T) {
 	}
 	allowed := []string{
 		"https://example.test/wiki/Help:Contents?page=1",
+		"https://en.wikipedia.org/wiki/Special:Search?search=alice@example.com",
+		"https://web.archive.org/web/2020/https://example.com/a?mail=a@example.com",
+		"https://github.com/a/b/compare/main...user:branch?x=@me",
 		core.SearchURL("see https://example.test/docs:stable alice@example.com"),
 		core.SearchURL("see https://example.test/Help:Contents alice@example.com"),
 	}

@@ -919,6 +919,23 @@ func isAuthContextWord(word string) bool {
 	return false
 }
 
+// HasAuthContextColon は、パスのいずれかのセグメントが "user:" のように認証文脈の語とコロンで始まるなら
+// true を返す。パーセントエンコードは containsDecodedCredentials と同じく最大3回までデコードして調べる。
+func HasAuthContextColon(path string) bool {
+	for round := 0; ; round++ {
+		for segment := range strings.SplitSeq(path, "/") {
+			if i := strings.IndexAny(segment, ":\uff1a"); i >= 0 && isAuthContextWord(segment[:i]) {
+				return true
+			}
+		}
+		next := decodePercentOnce(path)
+		if round == 3 || next == path {
+			return false
+		}
+		path = next
+	}
+}
+
 // exemptURLPathColons は "://" を含む語の中で、"://" の後ろで最初に現れる "/" "?" "#" より後ろのコロン
 // （"https://en.wikipedia.org/wiki/Help:Contents" の "Help:"、クエリ・フラグメント内のコロンを含む）を
 // exempt と weak に加える。weak のコロンは、同じ語の中の "@" か、第1パスセグメントが認証文脈の語の場合の
