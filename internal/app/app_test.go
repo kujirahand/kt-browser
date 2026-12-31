@@ -1323,8 +1323,16 @@ func TestTruncatedInputCannotSubmit(t *testing.T) {
 			t.Fatalf("mode=%v status=%q result=%v", a.mode, a.status, a.res)
 		}
 		a.handleInputKey(tcell.NewEventKey(tcell.KeyBackspace2, 0, 0))
+		if !a.inputTruncated {
+			t.Fatal("deletion cleared truncation")
+		}
+		a.handleInputKey(tcell.NewEventKey(tcell.KeyEnter, 0, 0))
+		if a.mode != m {
+			t.Fatal("truncated input submitted after deletion")
+		}
+		a.handleInputKey(tcell.NewEventKey(tcell.KeyCtrlU, 0, 0))
 		if a.inputTruncated {
-			t.Fatal("deletion did not clear truncation")
+			t.Fatal("empty input did not clear truncation")
 		}
 	}
 }

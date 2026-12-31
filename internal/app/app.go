@@ -545,7 +545,7 @@ func (a *App) leaveInput() {
 
 func (a *App) submitInput() {
 	if a.inputTruncated {
-		a.setError(fmt.Sprintf("入力が上限を超えました。%d 文字未満まで削除してください", maxInputRunes))
+		a.setError("入力が上限を超えました。入力を消してから入力し直してください")
 		return
 	}
 	text := string(a.input)
@@ -724,7 +724,7 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 		a.input = append(a.input[:a.cursor], append([]rune{ev.Rune()}, a.input[a.cursor:]...)...)
 		a.cursor++
 	}
-	if len(a.input) < maxInputRunes {
+	if len(a.input) == 0 {
 		a.inputTruncated = false
 	}
 }
@@ -1183,38 +1183,55 @@ func redactLeadingAuthority(s string) string {
 // redactAuthorities は空白で区切られた範囲内の認証情報を伏せる。
 // 引用符などもパスワードに含まれうるため、伏せ漏れを避けて範囲を広めに取る。
 func redactAuthorities(s string) string {
+	// Decode percent escapes as bytes first, retaining the source boundaries for each byte.
+	decoded := make([]byte, 0, len(s))
+	ends := make([]int, 0, len(s))
+	starts := make([]int, 0, len(s))
+	for i := 0; i < len(s); {
+		start := i
+		b := s[i]
+		if b == '%' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				b = byte(v)
+				i += 2
+			}
+		}
+		i++
+		decoded = append(decoded, b)
+		starts = append(starts, start)
+		ends = append(ends, i)
+	}
 	colon := -1
 	diff := make([]int, len(s)+1)
 	hidden := false
-	for i := 0; i < len(s); {
+	afterAt := false
+	for i := 0; i < len(decoded); {
 		start := i
-		r, size := utf8.DecodeRuneInString(s[i:])
-		escaped := false
-		if s[i] == '%' && i+2 < len(s) {
-			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
-				r, size = rune(v), 3
-				escaped = true
-			}
-		}
+		r, size := utf8.DecodeRune(decoded[i:])
 		i += size
 		switch {
-		case unicode.IsSpace(r) && !escaped:
-			colon = -1
+		case unicode.IsSpace(r) && afterAt:
+			colon, afterAt = -1, false
 		case r == ':' || r == '\uFF1A':
 			if colon < 0 {
-				// スキームのコロンだけを飛ばし、既存の伏字の起点は維持する。
-				tail := strings.ToLower(s[i:min(len(s), i+6)])
-				if strings.HasPrefix(tail, "//") || strings.HasPrefix(tail, "%2f%2f") || strings.HasPrefix(tail, "/%2f") || strings.HasPrefix(tail, "%2f/") {
+				if i < len(decoded) {
+					next, _ := utf8.DecodeRune(decoded[i:])
+					if unicode.IsSpace(next) {
+						continue
+					}
+				}
+				if i+1 < len(decoded) && decoded[i] == '/' && decoded[i+1] == '/' {
 					continue
 				}
-				colon = i
+				colon = ends[i-1]
 			}
 		case r == '@' || r == '\uFF20':
-			if colon >= 0 && colon < start {
+			if colon >= 0 && colon < starts[start] {
 				diff[colon]++
-				diff[start]--
+				diff[starts[start]]--
 				hidden = true
 			}
+			afterAt = true
 		}
 	}
 	if !hidden {

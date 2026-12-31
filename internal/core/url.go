@@ -472,6 +472,19 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		}
 		return atWordStart(at)
 	}
+	// 同じメール候補は複数のバージョン表記から参照される。
+	emailCache := make(map[int]bool)
+	versionEmail := func(colon, end, at int) bool {
+		if !isVersion(s[colon+1 : end]) {
+			return false
+		}
+		result, ok := emailCache[at]
+		if !ok {
+			result = versionFollowedByEmail(s, end, at)
+			emailCache[at] = result
+		}
+		return result
+	}
 	// revoked は免除の i のコロンを、次の "@" によって候補に戻すなら true を返す。
 	// URL のパス・クエリ内のコロン（weak）は、"@" が同じ語の中にあれば戻す（"https://a.example/user:secret@intranet"
 	// "https://a.example/user:secret@"。別の語のメールアドレス "https://en.wikipedia.org/wiki/Help:Contents alice@example.com"
@@ -487,7 +500,7 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		case at >= n:
 			return false
 		case weak[i]:
-			if firstPath[i] && at >= nextSpace[i] && versionFollowedByEmail(s, i, nextSpace[i], at) {
+			if firstPath[i] && at >= nextSpace[i] && versionEmail(i, nextSpace[i], at) {
 				return false
 			}
 			return at < nextSpace[i] || firstPath[i]
@@ -588,8 +601,7 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 }
 
 // versionFollowedByEmail は短いバージョン表記と後続の独立したメールを区別する。
-func versionFollowedByEmail(s string, colon, end, at int) bool {
-	version := s[colon+1 : end]
+func isVersion(version string) bool {
 	if len(version) == 0 || len(version) > 8 {
 		return false
 	}
@@ -605,6 +617,10 @@ func versionFollowedByEmail(s string, colon, end, at int) bool {
 			return false
 		}
 	}
+	return true
+}
+
+func versionFollowedByEmail(s string, end, at int) bool {
 	start := at
 	for start > end && !unicode.IsSpace(rune(s[start-1])) {
 		start--

@@ -259,11 +259,52 @@ type requestTrackingTransport struct {
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if core.ContainsDecodedCredentials(req.URL.RawQuery) {
-		return nil, errors.New("認証情報を含むクエリは使用できません")
+	for _, path := range []string{req.URL.EscapedPath(), req.URL.Path} {
+		for _, segment := range strings.Split(path, "/") {
+			decoded, err := url.PathUnescape(segment)
+			if err != nil {
+				decoded = segment
+			}
+			if colon := strings.IndexByte(decoded, ':'); colon >= 0 && strings.Contains(decoded[colon+1:], "@") {
+				return nil, errors.New("認証情報を含むパスは使用できません")
+			}
+		}
+	}
+	for _, field := range strings.Split(req.URL.RawQuery, "&") {
+		for _, part := range strings.SplitN(field, "=", 2) {
+			decoded, err := url.QueryUnescape(part)
+			if err != nil {
+				decoded = part
+			}
+			if core.ContainsDecodedCredentials(decoded) || querySlashedCredentials(decoded) {
+				return nil, errors.New("認証情報を含むクエリは使用できません")
+			}
+		}
 	}
 	t.lastURL = req.URL.String()
 	return t.transport.RoundTrip(req)
+}
+
+// querySlashedCredentials catches an attached credential whose secret contains a slash and spaces.
+func querySlashedCredentials(s string) bool {
+	attached, slash := false, false
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ':':
+			if i+1 < len(s) && s[i+1] != ' ' && s[i+1] != '\t' {
+				attached = true
+			}
+		case '/':
+			if attached {
+				slash = true
+			}
+		case '@':
+			if slash {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // decodeBody は本文を UTF-8 にデコードする Reader を返す。
@@ -373,7 +414,7 @@ func refreshTargetParsed(res *Result) (string, bool) {
 		return "", false
 	}
 	ref, err := url.Parse(target)
-	if err != nil {
+	if err != nil || ref.User != nil {
 		return "", false
 	}
 	resolveBase := base

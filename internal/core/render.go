@@ -271,10 +271,8 @@ func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
 	if docURL != nil {
 		ref := u
 		u = docURL.ResolveReference(ref)
-		if ref.Host == "" && ref.User == nil {
-			u.User = nil
-		}
 	}
+	u.User = nil
 	if ValidateURL(u) != nil {
 		return docURL
 	}
@@ -682,16 +680,15 @@ func (rd *renderer) resolve(href string) (string, bool) {
 			rd.resolveBytes += cost
 		}
 	}
-	if !u.IsAbs() && containsDecodedCredentials(href) {
+	u.User = nil
+	if !u.IsAbs() && containsDecodedCredentials(u.String()) {
 		return "", false
 	}
 	if rd.base != nil {
 		ref := u
 		u = rd.base.ResolveReference(ref)
-		if ref.Host == "" && ref.User == nil {
-			u.User = nil
-		}
 	}
+	u.User = nil
 	if ValidateURL(u) != nil {
 		return "", false
 	}
