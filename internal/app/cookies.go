@@ -26,11 +26,12 @@ import (
 )
 
 const (
-	maxCookieBytes      = 4096     // 名前と値を合わせたバイト数の上限。超えたものは受け取らない
-	maxCookiesPerDomain = 100      // 同じ Domain で覚える数の上限。超えたら古いものから消す
-	maxCookies          = 3000     // 全体で覚える数の上限
-	maxSetCookies       = 200      // 1つの応答で受け取る数の上限。何万個も並べた応答で画面が止まらないようにする
-	maxCookieFileBytes  = 32 << 20 // 保存ファイルを読む上限
+	maxCookieBytes      = 4096           // 名前と値を合わせたバイト数の上限。超えたものは受け取らない
+	maxCookiesPerDomain = 100            // 同じ Domain で覚える数の上限。超えたら古いものから消す
+	maxCookies          = 3000           // 全体で覚える数の上限
+	maxSetCookies       = 200            // 1つの応答で受け取る数の上限。何万個も並べた応答で画面が止まらないようにする
+	maxPendingCookies   = 4 * maxCookies // 保存できない間、保存待ちにする数の上限
+	maxCookieFileBytes  = 32 << 20       // 保存ファイルを読む上限
 
 	maxCookieAge = 400 * 24 * time.Hour // 期限の上限（RFC 6265bis）。何十年も先の期限を付けるサイトがある
 
@@ -70,6 +71,14 @@ func (s *cookieSet) set(k cookieKey, d cookieData) {
 		s.order = append(s.order, k)
 	}
 	s.data[k] = d
+}
+
+// pruneHuge は、別のプログラムが書いた極端に大きいファイルのときだけ、反映に時間がかからないよう先に減らす。
+// 普段は、http の応答を受け入れるかどうかを決める前に https 用の Cookie を消さないよう、反映してから減らす。
+func (s *cookieSet) pruneHuge(now time.Time) {
+	if len(s.order) > 4*maxCookies {
+		s.prune(now)
+	}
 }
 
 func (s *cookieSet) remove(k cookieKey) {
@@ -261,19 +270,17 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		// 応答のたびに待たされないよう、しばらくはメモリ上だけで使う
 		j.retryAt = j.now().Add(cookieRetryInterval)
 	}
-	if j.path != "" {
-		j.refresh(now)
-	}
+	fresh := j.path != "" && j.refresh(now)
 	for _, up := range updates {
 		_, existed := j.set.data[up.key]
 		if !j.set.apply(up, now) || j.path == "" {
 			continue // 拒否したものを保存待ちに入れると、後で状況が変わったときに保存してしまう
 		}
-		if !existed && up.data.expired(now) {
+		if fresh && !existed && up.data.expired(now) {
 			continue // ない Cookie の削除を大量に指示されても、保存待ちをあふれさせない
 		}
 		j.pending = slices.DeleteFunc(j.pending, func(p cookieUpdate) bool { return p.key == up.key })
-		if len(j.pending) >= maxCookies {
+		if len(j.pending) >= maxPendingCookies {
 			// 削除の指示から捨てる。覚えている Cookie は maxCookies 個までなので、その保存は失われない
 			drop := max(slices.IndexFunc(j.pending, func(p cookieUpdate) bool { return p.data.expired(now) }), 0)
 			j.pending = slices.Delete(j.pending, drop, drop+1)
@@ -290,25 +297,26 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 
 // refresh は、保存できない間も別の ktb の変更に合わせて受け入れるかどうかを決められるよう、メモリの内容を
 // 「最新のファイルに保存待ちのものを反映した状態」にする。ファイルの置き換えは一度に行われるので、読むだけなら
-// ロックは要らない。読めなければ今の内容を使い続ける。
-func (j *cookieJar) refresh(now time.Time) {
+// ロックは要らない。読めなければ今の内容を使い続け、false を返す。
+func (j *cookieJar) refresh(now time.Time) bool {
 	path, err := resolveLink(j.path)
 	if err != nil {
-		return
+		return false
 	}
 	if _, err := os.Stat(path); err != nil {
-		return
+		return false
 	}
 	set, err := readCookieFile(path)
 	if err != nil {
-		return
+		return false
 	}
-	set.prune(now) // 大きすぎるファイルでも、反映にかかる時間を抑える
+	set.pruneHuge(now)
 	for _, up := range j.pending {
 		set.apply(up, now)
 	}
 	set.prune(now)
 	j.set = set
+	return true
 }
 
 // flush は、まだ保存できていない Cookie をもう一度保存してみる。終了するときに呼ぶ。
@@ -567,7 +575,7 @@ func (j *cookieJar) save(updates []cookieUpdate) error {
 		return err
 	}
 	now, changed := j.now(), false
-	merged.prune(now) // 大きすぎるファイルでも、反映にかかる時間を抑える
+	merged.pruneHuge(now)
 	for _, list := range [][]cookieUpdate{j.pending, updates} {
 		for _, up := range list {
 			old, existed := merged.data[up.key]
