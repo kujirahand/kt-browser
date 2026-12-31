@@ -422,6 +422,36 @@ func TestCookieEvictionKeepsSecure(t *testing.T) {
 	}
 }
 
+// https 用の Cookie が上限まであるサイトで受け取ったログイン Cookie も、再起動後に残る。
+func TestCookieEvictionSaved(t *testing.T) {
+	const url = "https://a.test/"
+	full := cookieFileHeader + "\n"
+	for i := range maxCookiesPerDomain {
+		full += fmt.Sprintf("a.test\tFALSE\t/\tTRUE\t\tc%d\t1\n", i)
+	}
+	for name, tt := range map[string]struct {
+		extra string
+		retry bool
+	}{
+		"保存の再試行":  {"", true},
+		"同じ値の再発行": {"a.test\tFALSE\t/\tFALSE\t\tsid\tlogin\n", false},
+	} {
+		path := filepath.Join(t.TempDir(), "cookies.txt")
+		if err := os.WriteFile(path, []byte(full+tt.extra), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		j := newCookieJar(path)
+		if tt.retry {
+			j.retryAt = time.Now().Add(time.Hour)
+		}
+		receive(t, j, url, "sid=login; Path=/")
+		j.flush()
+		if got := newCookieJar(path).header(cookieURL(t, url)); !strings.Contains(got, "sid=login") {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
