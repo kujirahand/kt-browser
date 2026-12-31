@@ -19,6 +19,7 @@ var (
 	ErrTooManyBookmarks = i18n.Error("ブックマークが多すぎるため追加できません")
 	ErrConfigSyntax     = i18n.Error("設定ファイルの形式が正しくありません")
 	ErrBookmarkTable    = i18n.Error("設定ファイルの [bookmark] を読み取れません")
+	ErrFrontPage        = i18n.Error("FrontPage の値は、引用符で囲んで1行に書いてください")
 )
 
 // Bookmark は設定ファイル（TOML）の [bookmark] にある `0 = {"title" = "…", "url" = "…", "memo" = "…"}` の1行。
@@ -34,6 +35,9 @@ type configFile struct {
 	entries []bookmarkLine
 	next    int // 次に追加するブックマークの番号。使われている番号より大きい
 	last    int // [bookmark] の最後の項目が終わる行。項目がなければ header
+
+	frontPage    string // [ui] の FrontPage
+	badFrontPage bool   // FrontPage が、1行に書いた文字列でない
 }
 
 type bookmarkLine struct {
@@ -45,6 +49,7 @@ type bookmarkLine struct {
 func parseConfig(src string) (*configFile, error) {
 	c := &configFile{header: -1, last: -1}
 	table, root := false, true // [bookmark] の中か、最初の見出しより前か
+	ui := false                // [ui] の中か
 	quote, depth := "", 0      // 行をまたいで開いている文字列の引用符と、括弧の数
 	for line := range strings.Lines(src) {
 		n := len(c.lines)
@@ -79,6 +84,7 @@ func parseConfig(src string) (*configFile, error) {
 				return nil, ErrConfigSyntax
 			}
 			table = keys[0] == "bookmark"
+			ui = keys[0] == "ui" && len(keys) == 1 && !array
 			if table {
 				if array || len(keys) > 1 || c.header >= 0 {
 					return nil, ErrBookmarkTable
@@ -97,6 +103,10 @@ func parseConfig(src string) (*configFile, error) {
 		rest = strings.TrimSpace(rest)
 		if quote, depth, ok = scanValue(rest, "", 0); !ok || rest == "" {
 			return nil, ErrConfigSyntax
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "FrontPage") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
+			value, after, ok := parseConfigString(rest)
+			c.frontPage, c.badFrontPage = strings.TrimSpace(value), !ok || !blankOrComment(after)
 		}
 		if !table {
 			continue
@@ -310,6 +320,18 @@ func ParseBookmarks(src string) ([]Bookmark, error) {
 		list = append(list, e.Bookmark)
 	}
 	return list, nil
+}
+
+// ParseFrontPage は設定ファイルの内容 src から、起動直後に開くページ（[ui] の FrontPage）を返す。なければ空文字。
+func ParseFrontPage(src string) (string, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badFrontPage {
+		err = ErrFrontPage
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.frontPage, nil
 }
 
 // AddBookmark は src の [bookmark] の最後に b を加えた内容を返す。[bookmark] がなければ、ファイルの末尾に作る。

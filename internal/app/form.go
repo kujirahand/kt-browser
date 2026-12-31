@@ -189,6 +189,13 @@ func (a *App) submitForm(n int) {
 
 // submit はフォームを送信する。入力した文字に認証情報らしいものがあれば、アドレス欄と同じく先に確認する。
 func (a *App) submit(ref core.FieldRef) {
+	if a.onStartPage() { // 起動画面のフォームは検索ボックスだけ。アドレス欄と同じく、URL も入力できる
+		box := core.FieldRef{Form: ref.Form}
+		if err := a.openInput(a.page.Forms[box.Form].Fields[box.Field].CurrentText(a.formValues, box)); err != nil {
+			a.setError(err.Error())
+		}
+		return
+	}
 	page := a.currentURL()
 	req, err := core.BuildFormRequest(page, a.page.Forms, a.formValues, ref)
 	if err != nil {

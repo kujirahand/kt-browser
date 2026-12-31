@@ -123,3 +123,29 @@ func TestBookmarkLimit(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestParseFrontPage(t *testing.T) {
+	for _, c := range []struct {
+		src, want string
+		bad       bool
+	}{
+		{"", "", false},
+		{"[ui]\nFrontPage = \"https://h.test/#a\" # c\n", "https://h.test/#a", false},
+		{"[ui]\nfrontpage = 'C:\\a.md'\n", `C:\a.md`, false},
+		{"ui.FrontPage = \"C:\\\\a.md\"\n", `C:\a.md`, false},
+		{"FrontPage = \"a.md\"\n[x]\nFrontPage = \"b.md\"\n[[ui]]\nFrontPage = \"c.md\"\n", "", false},
+		{"[x]\na = \"\"\"\n[ui]\nFrontPage = \"b.md\"\n\"\"\"\n", "", false},
+		{"[bookmark]\n0 = {\"url\" = \"https://b.test/\"}\n[ui]\nFrontPage = \"a.md\"\n", "a.md", false},
+		{"[ui]\nFrontPage = 1\n", "", true},
+		{"[ui]\nFrontPage = \"\"\"a.md\"\"\"\n", "", true},
+		{"[ui\n", "", true},
+	} {
+		if got, err := ParseFrontPage(c.src); got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: %q, %v", c.src, got, err)
+		}
+	}
+	// FrontPage の誤りで、ブックマークまで使えなくしない
+	if list, err := ParseBookmarks("[ui]\nFrontPage = 1\n[bookmark]\n0 = {\"url\" = \"https://b.test/\"}\n"); err != nil || len(list) != 1 {
+		t.Errorf("list = %v, %v", list, err)
+	}
+}

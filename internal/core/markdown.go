@@ -13,6 +13,12 @@ import (
 // README で使う記法（見出し、段落、入れ子のない箇条書き、表、``` のコード、`コード`、**太字**、[文字](URL)）だけを扱う。
 // link はリンク先の書き換えで、nil ならそのまま使う。
 func MarkdownToHTML(src string, link func(string) string) string {
+	return MarkdownTemplateToHTML(src, link, nil)
+}
+
+// MarkdownTemplateToHTML は MarkdownToHTML と同じ変換をし、{{$名前}} とだけ書かれた行を vars が返す HTML に置き換える。
+// 書き誤りに気付けるよう、vars にない名前は文字のまま残す。
+func MarkdownTemplateToHTML(src string, link func(string) string, vars map[string]func() string) string {
 	if link == nil {
 		link = func(s string) string { return s }
 	}
@@ -22,6 +28,11 @@ func MarkdownToHTML(src string, link func(string) string) string {
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		trimmed := strings.TrimSpace(line)
+		if v := mdVariable.FindStringSubmatch(trimmed); v != nil && vars[v[1]] != nil {
+			m.closeList()
+			m.out.WriteString(vars[v[1]]() + "\n")
+			continue
+		}
 		switch {
 		case strings.HasPrefix(trimmed, "```"):
 			m.closeList()
@@ -73,6 +84,7 @@ func MarkdownToHTML(src string, link func(string) string) string {
 }
 
 var (
+	mdVariable  = regexp.MustCompile(`^\{\{\s*\$([a-z]+)\s*\}\}$`)
 	mdHeading   = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*$`)
 	mdTableRule = regexp.MustCompile(`^\s*\|(\s*:?-+:?\s*\|)+\s*$`)
 	mdItem      = regexp.MustCompile(`^([-*]|[0-9]+\.)\s+(.+)$`)

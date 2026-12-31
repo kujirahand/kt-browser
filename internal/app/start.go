@@ -48,12 +48,7 @@ func (a *App) builtinPage(target string) (*Result, bool) {
 	if err != nil {
 		return nil, false
 	}
-	body := "<main>" + core.MarkdownToHTML(string(src), func(link string) string {
-		if strings.HasPrefix(link, "#") || strings.Contains(link, "://") || slices.Contains(readmes, link) {
-			return link
-		}
-		return githubURL + link // 埋め込んでいない docs/release.md など
-	}) + "</main>"
+	body := "<main>" + core.MarkdownToHTML(string(src), docLink(".")) + "</main>"
 	return htmlResult(startURL+name, body), true
 }
 
@@ -71,30 +66,46 @@ func (a *App) onStartPage() bool {
 	return a.res != nil && withoutFragment(a.res.FinalURL) == startURL
 }
 
-// startPage は起動画面を HTML で作る。検索ボックスや折り返しなどを、普通のページと同じ処理で扱うため。
+// startPage は起動画面を Markdown から作る。検索ボックスや折り返しなどを、普通のページと同じ処理で扱うため、HTML にする。
 func (a *App) startPage() *Result {
+	src, link, err := a.frontPageSource()
 	var b strings.Builder
-	text := func(s string) string { return html.EscapeString(s) }
-	fmt.Fprintf(&b, "<main><h1>KTB (kt-browser)</h1>")
-	fmt.Fprintf(&b, `<form action="%s"><p>%s <input name="q"> <button>%s</button></p></form>`,
-		text(strings.TrimSuffix(core.SearchURLPrefix, "?q=")), text(i18n.T("DuckDuckGo で検索")), text(i18n.T("検索")))
-	// 読めないときの理由は一覧のページで示し、起動の妨げにしない
-	if list, err := a.bookmarks.list(); err != nil || len(list) > 0 {
-		fmt.Fprintf(&b, "<h2>%s</h2>", text(i18n.T("ブックマーク")))
-		writeBookmarks(&b, list[:min(len(list), startPageBookmarks)])
-		if err != nil || len(list) > startPageBookmarks {
-			fmt.Fprintf(&b, `<p><a href="%s">%s</a></p>`, bookmarksURL, text(i18n.T("すべてのブックマーク")))
-		}
+	b.WriteString("<main>")
+	if err != nil {
+		fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(i18n.T("設定ファイルの FrontPage を表示できません: %v", err)))
 	}
-	fmt.Fprintf(&b, "<h2>%s</h2><ul>", text(i18n.T("使い方")))
-	for _, s := range []string{
-		i18n.T("検索ボックスは、クリックするか f 1 の順にキーを押すと使えます。Enter で検索します。"),
-		i18n.T("i を押すと、URL か検索語句を入力してページを開けます。Esc で取り消します。"),
-		i18n.T("リンクは、クリックするか番号（例: 01）を入力すると開きます。"),
-	} {
-		fmt.Fprintf(&b, "<li>%s</li>", text(s))
+	b.WriteString(core.MarkdownTemplateToHTML(src, link, a.frontPageVars()))
+	b.WriteString("</main>")
+	return htmlResult(startURL, b.String())
+}
+
+// frontPageVars は、起動画面の Markdown に {{$searchbox}} のように書いて埋め込める部品。
+// 変えたら、README の表も直す。
+func (a *App) frontPageVars() map[string]func() string {
+	return map[string]func() string{"searchbox": searchBox, "bookmarks": a.startBookmarks, "keys": mainKeys, "readme": readmeLinks}
+}
+
+func searchBox() string {
+	return fmt.Sprintf(`<form action="%s"><p><input name="q"> <button>%s</button></p></form>`,
+		html.EscapeString(strings.TrimSuffix(core.SearchURLPrefix, "?q=")), html.EscapeString(i18n.T("検索")))
+}
+
+// startBookmarks は新しいブックマークの一覧を作る。見出しは Markdown に書くので、見出しだけが残らないよう、1件もなければそう示す。
+func (a *App) startBookmarks() string {
+	list, err := a.bookmarks.list()
+	if err == nil && len(list) == 0 {
+		return "<p>" + html.EscapeString(i18n.T("ブックマークはありません。ページを開いて :bookmark と入力すると追加できます。")) + "</p>"
 	}
-	b.WriteString("</ul>")
+	var b strings.Builder
+	writeBookmarks(&b, list[:min(len(list), startPageBookmarks)])
+	if err != nil || len(list) > startPageBookmarks { // 読めないときの理由は一覧のページで示し、起動の妨げにしない
+		fmt.Fprintf(&b, `<p><a href="%s">%s</a></p>`, bookmarksURL, html.EscapeString(i18n.T("すべてのブックマーク")))
+	}
+	return b.String()
+}
+
+func mainKeys() string {
+	var b strings.Builder
 	writeHelpTable(&b, i18n.T("キー"), [][2]string{
 		{"i, Ctrl+L", i18n.T("URL・検索語句の入力")},
 		{"f 1", i18n.T("フォームの欄 F1 の操作")},
@@ -108,17 +119,22 @@ func (a *App) startPage() *Result {
 		{":help", i18n.T("キーとコマンドの一覧")},
 		{"q, Ctrl+Q", i18n.T("終了")},
 	})
-	fmt.Fprintf(&b, "<h2>%s</h2><ul>", text(i18n.T("詳しい説明")))
+	return b.String()
+}
+
+func readmeLinks() string {
 	names := map[string]string{"README.md": "English", "README-ja.md": "日本語"}
 	order := slices.Clone(readmes)
 	if i18n.Language() == "ja" {
 		slices.Reverse(order)
 	}
+	var b strings.Builder
+	b.WriteString("<ul>")
 	for _, name := range order {
-		fmt.Fprintf(&b, `<li><a href="%s">README (%s)</a></li>`, name, names[name])
+		fmt.Fprintf(&b, `<li><a href="%s">README (%s)</a></li>`, startURL+name, names[name])
 	}
-	b.WriteString("</ul></main>")
-	return htmlResult(startURL, b.String())
+	b.WriteString("</ul>")
+	return b.String()
 }
 
 // writeHelpTable は、キーやコマンドと動作の表を書く。head は1列目の列名。

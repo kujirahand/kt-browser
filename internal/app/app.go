@@ -23,7 +23,7 @@ type Options struct {
 	Start    core.Target // 最初に開く移動先（URL が空なら起動画面を出す）
 	NoImages bool        // 画像を OFF にして始める
 	NoCache  bool        // キャッシュを使わない
-	Docs     fs.FS       // 起動画面から開く README
+	Docs     fs.FS       // 起動画面（docs/FrontPage*.md）と、そこから開く README
 	graphics graphics    // 端末に画像を表示する方法（Run が端末に問い合わせて決める）
 }
 
@@ -184,7 +184,7 @@ func (a *App) run(start core.Target) {
 	if start.URL != "" {
 		a.visit(start)
 	} else {
-		a.openApproved(startURL)
+		a.openFrontPage()
 	}
 	for !a.quit {
 		if !a.statusErr { // ページのエラーを隠さず、消えてから知らせる
@@ -1410,7 +1410,10 @@ func (a *App) draw() {
 }
 
 func (a *App) topBarText() string {
-	if a.res == nil || a.onStartPage() {
+	if a.onStartPage() {
+		return "kt-browser" // 入力の案内は、ページの中にある
+	}
+	if a.res == nil {
 		return "kt-browser | " + i18n.T("URLか検索語句を入力してください")
 	}
 	if name, ok := builtinName(a.res.FinalURL); ok {
