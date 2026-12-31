@@ -23,7 +23,8 @@ go test ./...                     # 全テスト（just test）
 go test ./internal/core -run TestReview53   # 一部だけ実行
 ```
 
-CI はまだありません（Issue #7）。コミット前に次をすべて手元で実行してください。
+PR と main への push では、CI（`.github/workflows/ci.yml`）が次の4つと `govulncheck ./...` を
+実行します。コミット前に、次をすべて手元でも実行してください。
 
 ```sh
 gofmt -l .                        # 出力がないこと
