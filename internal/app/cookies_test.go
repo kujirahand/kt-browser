@@ -56,7 +56,10 @@ func TestCookieScope(t *testing.T) {
 		{"https://a.test/", "__Host-n=v; Secure; Path=/", "https://a.test/", "__Host-n=v"},
 		{"https://a.test/", "__Host-n=v; Secure; Path=/; Domain=a.test", "https://a.test/", ""},
 		{"https://a.test/login", "__Host-n=v; Secure", "https://a.test/", ""}, // Path=/ の明示が必要
-		{"https://i.test/", "n=v", "https://İ.test/", ""},                     // 小文字にすると同じになる別のホスト
+		{"http://[fe80::1%25lanA]/", "n=v", "http://[fe80::1%25lana]/", ""},   // ゾーンは大文字と小文字を区別する
+		{"http://[::1]/", "n=v", "http://[::1]:8080/", "n=v"},
+		{"https://a.test/", "n=v; Domain=a.test.", "https://sub.a.test/", ""},
+		{"https://i.test/", "n=v", "https://İ.test/", ""}, // 小文字にすると同じになる別のホスト
 		{"http://a.test/", "n=v; Domain=a.test", "http://[fe80::1%25z.a.test]/", ""},
 		{"https://a.test/", "__Secure-n=v", "https://a.test/", ""},
 		{"https://a.test/", "n=v; Max-Age=60", "https://a.test/", "n=v"},
@@ -187,6 +190,13 @@ func TestCookieSaveRetry(t *testing.T) {
 	j := newCookieJar(path)
 	receive(t, j, "https://a.test/", "a=1")
 	receive(t, j, "https://a.test/", "b=2")
+	receive(t, j, "https://a.test/", "big="+strings.Repeat("x", 1<<20))
+	for range maxCookies + 10 { // 同じ Cookie を何度受け取っても、他の変更を押し出さない
+		receive(t, j, "https://a.test/", "b=2")
+	}
+	if len(j.pending) != 2 {
+		t.Errorf("保存待ち = %d", len(j.pending))
+	}
 	if got := j.header(cookieURL(t, "https://a.test/")); got != "a=1; b=2" {
 		t.Errorf("メモリ上 = %q", got)
 	}
@@ -212,6 +222,40 @@ func TestCookieFileSymlink(t *testing.T) {
 		}
 	}
 	if got := newCookieJar(target).header(cookieURL(t, "https://a.test/")); got != "a=1; b=2" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// ".." を含むリンクは、OS と同じように、途中のリンクをたどってから親へ進む。
+func TestCookieFileSymlinkParent(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "real", "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sep := string(filepath.Separator)
+	if err := os.Symlink("real"+sep+"sub", filepath.Join(dir, "alias")); err != nil {
+		t.Skip(err)
+	}
+	link := filepath.Join(dir, "cookies.txt")
+	if err := os.Symlink("alias"+sep+".."+sep+"jar.txt", link); err != nil {
+		t.Skip(err)
+	}
+	receive(t, newCookieJar(link), "https://a.test/", "a=1")
+	if _, err := os.Stat(filepath.Join(dir, "real", "jar.txt")); err != nil {
+		t.Error(err)
+	}
+}
+
+// 途中で切れたファイルを、読めた分だけで書き直さない。
+func TestCookieFileBroken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	const body = "# Netscape HTTP Cookie File\na.test\tFALSE\t/\tFAL"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "n=v")
+	if got, _ := os.ReadFile(path); string(got) != body || j.takeError() == nil {
 		t.Errorf("got %q", got)
 	}
 }
@@ -248,6 +292,9 @@ func TestParseCookieLine(t *testing.T) {
 		if k, d, ok := parseCookieLine(line); ok {
 			t.Errorf("%q を読んだ: %+v %+v", line, k, d)
 		}
+	}
+	if k, _, ok := parseCookieLine(".127.0.0.1\tTRUE\t/\tFALSE\t\tn\tv"); !ok || !k.hostOnly {
+		t.Errorf("IP アドレスをサブドメインにも送る: %+v %v", k, ok)
 	}
 	// Python 版が書いた行
 	if k, d, ok := parseCookieLine(".a.test\tTRUE\t/\tTRUE\t1900000000\tn\tv"); !ok || k.hostOnly || !d.secure || d.expires != 1900000000 {

@@ -153,6 +153,7 @@ redirects).
 - Cookies are not attached to a POST from a form on another site (to prevent CSRF), even with `SameSite=None`.
 - No cookies are exchanged for images hosted on another site (to prevent tracking).
 - You can run several KTBs at once. If two of them change the same cookie, the one received later is kept.
+- Permissions `0600` apply to macOS, Linux and so on. On Windows, the file inherits the permissions of its folder.
 - If cookies cannot be saved, KTB shows the reason in the status area and keeps them in memory until it quits. It does not
   overwrite the specified file if it is not a cookie file.
 
