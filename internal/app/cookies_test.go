@@ -505,6 +505,10 @@ func TestCookieEvictionIgnoresRejected(t *testing.T) {
 	receive(t, j, "https://a.test/", lines...)
 	j.retryAt = now.Add(time.Second)
 	receive(t, j, "https://a.test/app", "sid=login; Path=/app")
+	receive(t, j, "http://a.test/app", "sid=changed; Path=/app")
+	if got := j.header(cookieURL(t, "https://a.test/app")); !strings.HasPrefix(got, "sid=login") {
+		t.Errorf("再試行待ち: got %q", got)
+	}
 	j.now = func() time.Time { return now.Add(2 * time.Second) }
 	receive(t, j, "http://a.test/app", "sid=changed; Path=/app")
 	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/app")); !strings.HasPrefix(got, "sid=login") {
