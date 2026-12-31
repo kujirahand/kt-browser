@@ -8,6 +8,10 @@
 *.so
 *.dylib
 /ktb
+/kt-browser
+
+# scripts/build-release.sh の出力
+/dist/
 
 # Test binary, built with `go test -c`
 *.test
