@@ -155,10 +155,12 @@ type renderer struct {
 	values    FormValues
 	fields    []FieldRef // 番号を付けた欄
 
-	pendingImages []string        // 説明を出したが、まだ下に置く行が決まっていない画像の URL
-	imageURLs     map[string]bool // 記録した画像の URL（MaxImages 種類まで）
-	imageTags     int             // URL を調べた <img> の数
-	tableDepth    int             // 辿っている表の深さ。0 でない間は画像の位置を決めない
+	pendingImages []string            // 説明を出したが、まだ下に置く行が決まっていない画像の URL
+	imageURLs     map[string]bool     // 記録した画像の URL（MaxImages 種類まで）
+	imageTags     int                 // URL を調べた <img> の数
+	dataTables    map[*html.Node]bool // 調べた表が、データの表かどうか
+	plainTables   bool
+	tableDepth    int // 辿っている表の深さ。0 でない間は画像の位置を決めない
 
 	runs    []cell // 組み立て中の段落
 	zeroRun int    // runs の末尾に連続する幅0の文字の数
@@ -181,8 +183,9 @@ type renderer struct {
 
 // Render は HTML を解析してテキスト表示用の Page を作る。
 // 相対リンクは文書内の最初の <base href>（なければ base）を基準に解決する。
-// contentOnly が true のときは <main> があればそれだけを表示し、なければ本文全体を表示する。
+// contentOnly が true のときは <main> があればそれだけを表示し、なければ本文全体を表示する（contentRoot を参照）。
 // このときナビゲーション・ヘッダー・フッター・サイドバー・noscript は除去する。
+// ただし、記事の題名が入っていることが多いので、ヘッダーの中の見出しは残す。
 // contentOnly が false のときはページ全体を表示し、これらの要素も表示する
 // （script・style・template と head 内の要素はどちらの場合も表示しない）。
 // width が 0 以下なら折り返さない。
@@ -208,6 +211,8 @@ type RenderOptions struct {
 	Images      bool // RenderWithImages と同じ
 	Width       int
 	Values      FormValues // フォームの欄に入れた値
+
+	plainTables bool // 表の列をそろえない（簡易描画と比べるテスト用）
 }
 
 // RenderPage は opts に従って HTML を描画する。
@@ -244,18 +249,16 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	}
 	root := doc
 	if contentOnly {
-		// article は記事一覧で複数並ぶことがあるので、1つだけに絞り込むことはしない
-		if n := findFirst(doc, 0, func(n *html.Node) bool { return n.DataAtom == atom.Main }, skipForMain); n != nil {
-			root = n
-		}
+		root = contentRoot(doc, opts.Images)
 	}
 
 	// 無効化するアンカーは単調に増えるので、不整合がなくなるまで描き直せば収束する。
 	// 回数または処理量の上限に達したらリンクなしで描き直す。
 	disabled := map[int]bool{}
+	dataTables := map[*html.Node]bool{}
 	newRenderer := func() *renderer {
 		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images,
-			disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values}
+			disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables}
 	}
 	var rd *renderer
 	var lines []Line
@@ -445,21 +448,6 @@ func findElement(n *html.Node, a atom.Atom) *html.Node {
 	return findFirst(n, 0, func(n *html.Node) bool { return n.DataAtom == a }, nil)
 }
 
-// skipForMain は本文候補（<main>）を探すときに子孫へ入らない要素なら true を返す。
-func skipForMain(n *html.Node) bool {
-	return n.DataAtom == atom.Head || skipForMainContent(n)
-}
-
-// skipForMainContent は本文候補の探索から除外する要素を返す。
-func skipForMainContent(n *html.Node) bool {
-	switch n.DataAtom {
-	case atom.Nav, atom.Header, atom.Footer, atom.Aside, atom.Script, atom.Style,
-		atom.Form, atom.Template, atom.Noscript:
-		return true
-	}
-	return false
-}
-
 // findFirst は文書順で最初に match を満たす HTML 要素を返す。maxDepth より深い部分は探さない。
 // skip が nil でなければ、skip を満たす要素の子孫は探さない。
 func findFirst(n *html.Node, depth int, match, skip func(*html.Node) bool) *html.Node {
@@ -596,6 +584,9 @@ func (rd *renderer) walkNode(n *html.Node) {
 		return
 	case atom.Noscript, atom.Nav, atom.Header, atom.Footer, atom.Aside:
 		if rd.contentOnly {
+			if n.DataAtom == atom.Header {
+				rd.headerHeadings(n)
+			}
 			return
 		}
 	}
@@ -646,10 +637,7 @@ func (rd *renderer) walkNode(n *html.Node) {
 	case atom.Pre:
 		rd.preformatted(n)
 	case atom.Table:
-		rd.tableDepth++
-		rd.block(n, true)
-		rd.tableDepth--
-		rd.placeImages()
+		rd.table(n)
 	case atom.Tr:
 		rd.tableRow(n)
 	default:

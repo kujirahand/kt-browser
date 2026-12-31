@@ -96,7 +96,8 @@ func TestFallbackMatchesNormal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, contentOnly := range []bool{false, true} {
-				want, err := Render(strings.NewReader(tt.src), nil, contentOnly, 80)
+				// 簡易描画は表の列をそろえないので、そろえない描画と比べる
+				want, err := RenderPage(strings.NewReader(tt.src), nil, RenderOptions{ContentOnly: contentOnly, Width: 80, plainTables: true})
 				if err != nil {
 					t.Fatal(err)
 				}

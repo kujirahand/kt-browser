@@ -109,6 +109,21 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 | `:submit`, `:submit N` | Submit the first (Nth) form of the page |
 | `:q`, `:quit` | Quit |
 
+## Main content and tables
+
+KTB opens a page showing its main content only. Press `Ctrl+T` to switch to the full page.
+
+- The main content is a non-empty `<main>`, or an element with `role="main"`, or otherwise the whole page.
+- In every case, navigation, footers and sidebars are removed. Only the headings are kept from headers.
+
+Tables are shown with aligned columns.
+
+- A table wider than the screen is shown as `column: value`, one line per cell. Links in the column names become plain text.
+  If the table has no column names, its cells are joined with ` | ` and wrapped.
+- A cell that spans rows is shown only in its first row when the columns are aligned, and in every row in the `column: value` form.
+- A table that contains another table, or one without column names that arranges headings, lists and so on, is treated as
+  page layout, and its content is shown as ordinary text.
+
 ## Forms
 
 Fields inside a `<form>` are shown with numbers such as `[F1]` and `[F2]`. Click a field, or type a command such as
@@ -188,8 +203,7 @@ In other terminals the page is shown as text only, and images are not fetched.
 | 1 | Fetch and render pages, links, history, commands | **done** |
 | 2 | Forms | **implemented** |
 | 3 | Cookies | **implemented** |
-| 4 | Images | **done** |
-| 4 | Better content extraction, table layout | not implemented |
+| 4 | Images, better content extraction, table layout | **implemented** |
 | 5 | i18n | not implemented |
 
 ## Limitations
