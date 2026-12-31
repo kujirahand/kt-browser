@@ -2,6 +2,7 @@ package core
 
 import (
 	"io"
+	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -14,26 +15,45 @@ import (
 // 境界を毎回探すと「<span><div><label>…</span></span>…」で入力長の2乗かかるため、積むときに求めておく。
 type fallbackEntry struct {
 	tag     atom.Atom
-	scope   int32 // 通常の要素の境界（td や object など）
-	table   int32 // 表の部品の境界（table と template）
-	item    int32 // li・dt・dd の暗黙の終了の境界
-	special int32 // span などインライン要素の境界（ブロック要素など）
-	effect  bool  // 開始時に改行などを出力したので、終了時にも対応する処理をする
+	scope   int32     // 通常の要素の境界（td や object など）
+	table   int32     // 表の部品の境界（table と template）
+	item    int32     // li・dt・dd の暗黙の終了の境界
+	special int32     // span などインライン要素の境界（ブロック要素など）
+	effect  bool      // 開始時に改行などを出力したので、終了時にも対応する処理をする
+	ended   bool      // 終了タグは来たが、内側の要素が残っているので中身がまだ続いている（form だけ）
+	out     *renderer // 中身の出力先
 }
+
+// fallbackTable は開いている表の出力。パーサーは、表の中のセルの外に書かれた文字や要素を表の前に移す。
+// 同じ順に表示するため、表の中身は rd にためておき、表が閉じたときに outer へ移す。
+type fallbackTable struct {
+	outer  *renderer
+	rd     *renderer
+	prefix string // 表が始まったときの接頭辞
+}
+
+// fallbackPrefix は見出しや li の開始前の接頭辞と字下げ。
+type fallbackPrefix struct{ prefix, indent string }
 
 // fallback はトークン列から本文を取り出す簡易描画の状態。
 type fallback struct {
-	rd          *renderer
+	rd          *renderer // 最も外側の出力先
+	active      *renderer // 最後に使った出力先。表示幅の合計はここに引き継ぐ
 	contentOnly bool
 
 	stack    []fallbackEntry
 	open     map[atom.Atom][]int32 // 開いている要素の stack 上の位置
 	skips    int                   // 開いている要素のうち、中身を表示しないものの数
 	rowCells []int                 // 開いている tr ごとのセル数
+	tables   []fallbackTable       // 出力をためている表
+	prefixes []fallbackPrefix      // 開いている見出しと li ごとの、開始前の接頭辞
+	items    []fallbackPrefix      // リストの深さごとの li の接頭辞。項目ごとに作ると処理量が深さに比例する
 	root     int                   // 表示対象の最も外側の要素の位置（<main> に絞り込むまでは 0）
 	inMain   bool
+	done     bool // <main> が閉じたので、以降は表示しない
 	inAnchor bool
-	headSeen bool
+	headSeen bool // head が始まったか、head なしで本文が始まった
+	formSeen bool // form が始まり、まだ </form> が来ていない
 
 	title     strings.Builder
 	titleDone bool
@@ -48,8 +68,9 @@ func renderTokensFallback(r io.Reader, contentOnly bool, width, workBudget int) 
 		contentOnly: contentOnly,
 		open:        map[atom.Atom][]int32{},
 	}
+	f.active = f.rd
 	z := html.NewTokenizer(r)
-	for len(f.rd.lines) < MaxLines && f.rd.cells < MaxCells && !f.rd.stopped {
+	for len(f.active.lines) < MaxLines && f.active.cells < MaxCells && !f.active.stopped {
 		tt := z.Next()
 		if tt == html.ErrorToken {
 			if err := z.Err(); err != nil && err != io.EOF {
@@ -58,7 +79,7 @@ func renderTokensFallback(r io.Reader, contentOnly bool, width, workBudget int) 
 			break
 		}
 		// 生トークン長を処理量に計上し、巨大なコメントや属性でも予算内で止める
-		if !f.rd.chargeWork(max(len(z.Raw()), 1)) {
+		if !f.active.chargeWork(max(len(z.Raw()), 1)) {
 			break
 		}
 		switch tt {
@@ -70,16 +91,19 @@ func renderTokensFallback(r io.Reader, contentOnly bool, width, workBudget int) 
 			name, _ := z.TagName()
 			f.endTag(atom.Lookup(name))
 		}
-		if f.inMain && len(f.stack) <= f.root {
-			break // <main> が閉じたので、以降は表示しない
+		if f.done {
+			break
 		}
 	}
 
 	// 処理量上限に達した場合も、直前まで読み込んだ段落は確定して表示する
+	workBudget = math.MaxInt
 	f.rd.stopped = false
-	f.rd.work = nil
-	f.popTo(f.root)
-	f.rd.flush()
+	for _, e := range f.stack {
+		e.out.stopped = false
+	}
+	f.popTo(f.root) // 開いたままの要素を閉じ、ためておいた表も出力する
+	f.use(f.rd).flush()
 	return &Page{
 		Title:      strings.Join(strings.Fields(f.title.String()), " "),
 		Lines:      trimLines(f.rd.lines),
@@ -97,9 +121,28 @@ func (f *fallback) last(tag atom.Atom) int32 {
 
 func (f *fallback) top() fallbackEntry {
 	if len(f.stack) == 0 {
-		return fallbackEntry{scope: -1, table: -1, item: -1, special: -1}
+		return fallbackEntry{scope: -1, table: -1, item: -1, special: -1, out: f.rd}
 	}
 	return f.stack[len(f.stack)-1]
+}
+
+// use は出力先を rd に切り替える。MaxCells を全体で守るため、表示幅の合計を引き継ぐ。
+func (f *fallback) use(rd *renderer) *renderer {
+	if rd != f.active {
+		rd.cells = f.active.cells
+		f.active = rd
+	}
+	return rd
+}
+
+// outside は、いまの位置に書かれた文字や要素の出力先を返す。
+// 「<table>文字<tr>」のようにセルの外にあるものは、表の前に出す。
+func (f *fallback) outside() *renderer {
+	top := f.top()
+	if isTableContext(top.tag) && top.table >= 0 && f.stack[top.table].effect { // SVG 内の tr には表がない
+		return f.use(f.tables[len(f.tables)-1].outer)
+	}
+	return f.use(top.out)
 }
 
 // foreign は SVG・MathML の中（foreignObject 内の HTML を除く）なら true を返す。
@@ -108,7 +151,7 @@ func (f *fallback) foreign() bool {
 }
 
 func (f *fallback) skipping() bool {
-	return f.skips > 0 || len(f.stack)-f.root >= maxDepth
+	return f.done || f.skips > 0 || len(f.stack)-f.root >= maxDepth
 }
 
 func (f *fallback) skipTag(tag atom.Atom) bool {
@@ -133,11 +176,23 @@ func (f *fallback) text(s string) {
 		return
 	}
 	// 「<head><title>t</title>本文」のように </head> を省略して本文の文字が始まった場合
-	if (top == atom.Head || top == atom.Noscript) && f.last(atom.Template) < 0 && strings.TrimSpace(s) != "" {
-		f.closeFrom(f.last(atom.Head), 0)
+	blank := strings.TrimSpace(s) == ""
+	if !blank {
+		if (top == atom.Head || top == atom.Noscript) && f.last(atom.Template) < 0 {
+			f.closeFrom(f.last(atom.Head), 0)
+		}
+		if top == atom.Colgroup {
+			f.popTo(len(f.stack) - 1)
+		}
+		f.headSeen = true
 	}
-	if !f.skipping() {
-		f.rd.addText(s)
+	if f.skipping() {
+		return
+	}
+	if blank {
+		f.use(f.top().out).addText(s) // 空白だけなら、表の中にあっても移さない
+	} else {
+		f.outside().addText(s)
 	}
 }
 
@@ -164,6 +219,14 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 		f.closeFrom(f.last(atom.Head), 0)
 	}
 
+	if !f.headSeen && tag != atom.Html && tag != atom.Head {
+		// 「<noscript>文字</noscript><p>」のように <head> を省略した場合も、head の中として扱う
+		f.headSeen = true
+		if isHeadAllowedTag(tag) {
+			f.push(atom.Head)
+		}
+	}
+
 	switch tag {
 	case 0, atom.Html, atom.Body:
 		return
@@ -174,7 +237,7 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 		f.headSeen = true
 	case atom.Br:
 		if !f.skipping() {
-			f.rd.lineBreak()
+			f.outside().lineBreak()
 		}
 		return
 	case atom.Img:
@@ -195,7 +258,7 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	}
 	if isVoidElement(tag) {
 		if tag == atom.Hr && !f.skipping() {
-			f.openEffect(tag)
+			f.openEffect(f.outside(), tag)
 		}
 		return
 	}
@@ -206,9 +269,12 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	if tag == atom.Main && f.contentOnly && !f.inMain && !f.skipping() {
 		// 通常描画と同じく最初の <main> だけを表示するため、それまでの出力を捨てる
 		f.rd = &renderer{width: f.rd.width, contentOnly: true, disableAll: true, work: f.rd.work}
+		f.active = f.rd
+		f.rowCells, f.tables, f.prefixes = nil, nil, nil
 		f.inMain, f.root = true, len(f.stack)
 		for i := range f.stack { // 外側の要素の終了処理が、新しい出力に影響しないようにする
 			f.stack[i].effect = false
+			f.stack[i].out = f.rd
 		}
 		f.push(tag)
 		return
@@ -221,7 +287,7 @@ func (f *fallback) imageAlt(z *html.Tokenizer, more bool) {
 		var key, val []byte
 		key, val, more = z.TagAttr()
 		if string(key) == "alt" {
-			f.rd.addText(string(val))
+			f.outside().addText(string(val))
 			return
 		}
 	}
@@ -233,10 +299,24 @@ func (f *fallback) imageAlt(z *html.Tokenizer, more bool) {
 func (f *fallback) closeImplied(tag atom.Atom) bool {
 	switch tag {
 	case atom.Form:
-		// 「<table><form><tr>」の form は、パーサーでは中身のない要素になる
-		switch f.top().tag {
-		case atom.Table, atom.Tbody, atom.Thead, atom.Tfoot, atom.Tr:
+		if f.last(atom.Template) >= 0 {
+			break
+		}
+		if f.formSeen {
+			return false // form の中の form は無視される
+		}
+		f.formSeen = true
+		if f.betweenCells() {
+			// 「<table><form><tr>」の form は、パーサーでは中身のない要素になる。改行だけする
+			if !f.contentOnly && !f.skipping() {
+				f.openEffect(f.use(f.top().out), atom.Hr)
+			}
 			return false
+		}
+	case atom.Table:
+		// 「<table><tr><table>」のようにセルの外で次の表が始まったら、前の表は終わる
+		if f.betweenCells() {
+			f.popTo(int(f.top().table))
 		}
 	case atom.Li:
 		f.closeFrom(f.last(atom.Li), f.top().item)
@@ -247,27 +327,45 @@ func (f *fallback) closeImplied(tag atom.Atom) bool {
 		if tag == atom.Optgroup {
 			f.closeFrom(f.last(atom.Optgroup), f.top().special)
 		}
-	case atom.Td, atom.Th, atom.Tr, atom.Tbody, atom.Thead, atom.Tfoot, atom.Caption:
-		if f.last(atom.Table) < 0 {
+	case atom.Td, atom.Th, atom.Tr, atom.Tbody, atom.Thead, atom.Tfoot, atom.Caption, atom.Colgroup:
+		table := f.top().table
+		if table < 0 || f.stack[table].tag != atom.Table {
 			return false // パーサーと同じく、表の外にある表の部品は無視する
 		}
-		f.closeFrom(f.last(atom.Caption), f.top().table)
-		f.closeFrom(max(f.last(atom.Td), f.last(atom.Th)), f.top().table)
-		if tag == atom.Td || tag == atom.Th {
-			if f.last(atom.Tr) < max(f.top().table, 0) {
-				f.push(atom.Tr) // <tr> の省略
-			}
+		// 「<table><div><tr>」の div のような、間で開いたままの要素もまとめて閉じる
+		parent := table
+		if tag == atom.Td || tag == atom.Th || tag == atom.Tr {
+			parent = max(parent, f.last(atom.Tbody), f.last(atom.Thead), f.last(atom.Tfoot))
+		}
+		cell := tag == atom.Td || tag == atom.Th
+		if tr := f.last(atom.Tr); cell && tr > parent {
+			f.popTo(int(tr) + 1)
 			return true
 		}
-		f.closeFrom(f.last(atom.Tr), f.top().table)
-		if tag != atom.Tr {
-			f.closeFrom(max(f.last(atom.Tbody), f.last(atom.Thead), f.last(atom.Tfoot)), f.top().table)
+		f.popTo(int(parent) + 1)
+		if cell {
+			f.push(atom.Tr) // <tr> の省略
 		}
+		return true
 	}
 	if isFallbackBlock(tag) {
 		f.closeFrom(f.last(atom.P), f.top().scope)
 	}
+	if headingLevel(tag) > 0 && headingLevel(f.top().tag) > 0 {
+		f.popTo(len(f.stack) - 1)
+	}
 	return true
+}
+
+// betweenCells は、表の中でセルにも caption にも入っていなければ true を返す。
+func (f *fallback) betweenCells() bool {
+	table := f.last(atom.Table)
+	return table >= 0 && table == f.top().table &&
+		max(f.last(atom.Td), f.last(atom.Th), f.last(atom.Caption)) < table
+}
+
+func (f *fallback) lastHeading() int32 {
+	return max(f.last(atom.H1), f.last(atom.H2), f.last(atom.H3), f.last(atom.H4), f.last(atom.H5), f.last(atom.H6))
 }
 
 func (f *fallback) endTag(tag atom.Atom) {
@@ -276,8 +374,28 @@ func (f *fallback) endTag(tag atom.Atom) {
 	switch tag {
 	case atom.A:
 		f.inAnchor = false
-	case atom.Template, atom.Head, atom.Svg, atom.Math:
+	case atom.Br: // 「</br>」は <br> として扱われる
+		if f.last(atom.Template) < 0 {
+			f.closeFrom(f.last(atom.Head), 0)
+		}
+		if !f.skipping() {
+			f.outside().lineBreak()
+		}
+	case atom.P:
+		if pos < 0 || pos < top.scope {
+			// 対応する <p> がない「</p>」は、空の段落として扱われる
+			pos = int32(len(f.stack))
+			f.push(tag)
+		}
+		f.popTo(int(pos))
+	case atom.Form:
+		f.endForm(pos)
+	case atom.Head:
+		f.closeFrom(pos, f.last(atom.Template)) // template の中の「</head>」は無視する
+	case atom.Template, atom.Svg, atom.Math:
 		f.closeFrom(pos, 0)
+	case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+		f.closeFrom(f.lastHeading(), top.scope) // 「<h1>…</h3>」でも閉じる
 	case atom.Table, atom.Tr, atom.Td, atom.Th, atom.Tbody, atom.Thead, atom.Tfoot, atom.Caption:
 		f.closeFrom(pos, top.table)
 	case atom.Li:
@@ -291,6 +409,30 @@ func (f *fallback) endTag(tag atom.Atom) {
 	}
 }
 
+// endForm は </form> を処理する。「<form><div></form>続き</div>」では、パーサーは form だけを
+// 開いている要素から外し、div は form の子のまま残す。同じく div が閉じるまでは form の中として扱う。
+func (f *fallback) endForm(pos int32) {
+	if f.last(atom.Template) < 0 {
+		if !f.formSeen {
+			return
+		}
+		f.formSeen = false
+	}
+	if pos < 0 || pos < f.top().scope {
+		return
+	}
+	for n := len(f.stack) - 1; n > int(pos) && hasImpliedEnd(f.stack[n].tag); n-- {
+		f.popTo(n)
+	}
+	if len(f.stack) == int(pos)+1 {
+		f.popTo(int(pos))
+		return
+	}
+	f.stack[pos].ended = true
+	s := f.open[atom.Form]
+	f.open[atom.Form] = s[:len(s)-1]
+}
+
 // closeFrom は pos にある要素と、その内側の要素をすべて閉じる。
 // pos が負（該当なし）か、境界 stop より外側なら何もしない。
 func (f *fallback) closeFrom(pos, stop int32) {
@@ -301,11 +443,13 @@ func (f *fallback) closeFrom(pos, stop int32) {
 
 // popTo は開いている要素が n 個になるまで内側から閉じる。
 func (f *fallback) popTo(n int) {
-	for len(f.stack) > n {
+	for len(f.stack) > n || (len(f.stack) > f.root && f.top().ended) {
 		e := f.top()
 		f.stack = f.stack[:len(f.stack)-1]
-		s := f.open[e.tag]
-		f.open[e.tag] = s[:len(s)-1]
+		if !e.ended {
+			s := f.open[e.tag]
+			f.open[e.tag] = s[:len(s)-1]
+		}
 		if f.skipTag(e.tag) {
 			f.skips--
 		}
@@ -313,15 +457,22 @@ func (f *fallback) popTo(n int) {
 			f.titleDone = true
 		}
 		if e.effect {
-			f.closeEffect(e.tag)
+			f.closeEffect(e)
 		}
 	}
+	f.done = f.inMain && len(f.stack) <= f.root
 }
 
 func (f *fallback) push(tag atom.Atom) {
 	pos := int32(len(f.stack))
+	var out *renderer
+	if isTablePart(tag) {
+		out = f.use(f.top().out)
+	} else {
+		out = f.outside()
+	}
 	e := f.top()
-	e.tag, e.effect = tag, false
+	e.tag, e.effect, e.ended, e.out = tag, false, false, out
 	switch tag {
 	case atom.Template, atom.Table:
 		e.scope, e.table = pos, pos
@@ -341,19 +492,82 @@ func (f *fallback) push(tag atom.Atom) {
 	}
 	isRoot := f.inMain && int(pos) == f.root
 	if !f.skipping() && !isRoot {
-		e.effect = f.openEffect(tag)
+		e.effect = f.openEffect(out, tag)
+		if e.effect && tag == atom.Table {
+			e.out = f.openTable(out)
+		}
 	}
 	f.stack = append(f.stack, e)
 	f.open[tag] = append(f.open[tag], pos)
 }
 
+// openTable は表の中身の出力先を作る。改行などの状態は表の外から引き継ぐ。
+func (f *fallback) openTable(outer *renderer) *renderer {
+	rd := &renderer{
+		width: outer.width, contentOnly: outer.contentOnly, disableAll: true, work: outer.work,
+		prefix: outer.prefix, indent: outer.indent, listDepth: outer.listDepth, inline: outer.inline,
+	}
+	if len(trimLeftSpace(outer.runs)) > 0 {
+		rd.prefix = rd.indent // 「<li>文字<table>」の「- 」は、先に文字のほうに付く
+	}
+	f.tables = append(f.tables, fallbackTable{outer: outer, rd: rd, prefix: rd.prefix})
+	return rd
+}
+
+// closeTable は、ためておいた表の中身を表の外の出力に移す。
+func (f *fallback) closeTable() {
+	t := f.tables[len(f.tables)-1]
+	f.tables = f.tables[:len(f.tables)-1]
+	f.use(t.rd).flushOutside()
+	outer := f.use(t.outer)
+	outer.chargeWork(len(t.rd.runs) + len(t.rd.lines))
+	if outer.inline > 0 {
+		outer.addText(" ")
+		if len(outer.runs) == 0 {
+			outer.runs = t.rd.runs // 入れ子の表のたびに複製しない
+		} else {
+			n := min(len(t.rd.runs), max(maxParagraphCells-len(outer.runs), 0))
+			outer.runs = append(outer.runs, t.rd.runs[:n]...)
+		}
+		outer.zeroRun = t.rd.zeroRun
+		outer.addText(" ")
+		return
+	}
+	outer.flush()
+	outer.blankLine()
+	if len(t.rd.lines) > 0 {
+		// 表の前に移した文字が先に「- 」を使っていたら、表の1行目は字下げにする
+		if rest, ok := strings.CutPrefix(t.rd.lines[0].Text, t.prefix); ok && t.prefix != outer.prefix {
+			t.rd.lines[0].Text = outer.prefix + rest
+		}
+		n := min(len(t.rd.lines), max(MaxLines-len(outer.lines), 0))
+		if len(outer.lines) == 0 {
+			outer.lines = t.rd.lines
+		} else {
+			outer.lines = append(outer.lines, t.rd.lines[:n]...)
+		}
+		if t.rd.prefix != t.prefix {
+			outer.prefix = t.rd.prefix
+		}
+	}
+	outer.blankLine()
+}
+
+// flushOutside は、行の中（段落を続ける場合）を除いて、組み立て中の段落を確定する。
+func (rd *renderer) flushOutside() {
+	if rd.inline == 0 {
+		rd.flush()
+	}
+}
+
 // openEffect は要素の開始に伴う改行や区切りを出力する。終了時の処理も必要なら true を返す。
-func (f *fallback) openEffect(tag atom.Atom) bool {
-	rd := f.rd
+func (f *fallback) openEffect(rd *renderer, tag atom.Atom) bool {
 	if rd.pre > 0 {
 		return false
 	}
 	switch {
+	case tag == atom.Table:
+		// 表の前に移す文字が後から来ることがあるので、改行などは closeTable で出力する
 	case tag == atom.Tr:
 		// 行の中のブロック要素で改行すると区切りだけの行ができるため、行全体を1段落にまとめる
 		if rd.inline > 0 {
@@ -378,41 +592,109 @@ func (f *fallback) openEffect(tag atom.Atom) bool {
 		rd.flush()
 		rd.blankLine()
 		rd.pre++
-	case isFallbackBlock(tag):
-		f.blockBreak(tag)
-	default:
+	case !isFallbackBlock(tag):
 		return false
+	case rd.inline > 0:
+		rd.addText(" ")
+	default:
+		rd.flush()
+		if isFallbackBlankBlock(tag) {
+			rd.blankLine()
+		}
+		switch tag {
+		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+			level := headingLevel(tag)
+			f.setPrefix(rd, fallbackPrefix{strings.Repeat("#", level) + " ", strings.Repeat(" ", level+1)})
+		case atom.Li:
+			f.setPrefix(rd, f.itemPrefix(max(rd.listDepth, 1)))
+		case atom.Ul, atom.Ol:
+			if rd.listDepth == 0 {
+				rd.blankLine()
+			}
+			rd.listDepth++
+		}
 	}
 	return true
 }
 
-func (f *fallback) closeEffect(tag atom.Atom) {
-	rd := f.rd
-	switch tag {
-	case atom.Tr:
+func (f *fallback) closeEffect(e fallbackEntry) {
+	if e.tag == atom.Table {
+		f.closeTable()
+		return
+	}
+	rd := f.use(e.out)
+	switch {
+	case e.tag == atom.Tr:
 		rd.inline--
 		f.rowCells = f.rowCells[:len(f.rowCells)-1]
 		if rd.inline == 0 {
 			rd.flush()
 		}
-	case atom.Pre:
+	case e.tag == atom.Pre:
 		rd.pre--
 		rd.flushPre()
 		rd.blankLine()
+	case rd.inline > 0:
+		rd.addText(" ")
 	default:
-		f.blockBreak(tag)
+		rd.flush()
+		switch e.tag {
+		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Li:
+			saved := f.prefixes[len(f.prefixes)-1]
+			f.prefixes = f.prefixes[:len(f.prefixes)-1]
+			rd.prefix, rd.indent = saved.prefix, saved.indent
+		case atom.Ul, atom.Ol:
+			rd.listDepth--
+			if rd.listDepth == 0 {
+				rd.blankLine()
+			}
+		}
+		if isFallbackBlankBlock(e.tag) {
+			rd.blankLine()
+		}
 	}
 }
 
-func (f *fallback) blockBreak(tag atom.Atom) {
-	if f.rd.inline > 0 {
-		f.rd.addText(" ")
-		return
+// setPrefix は接頭辞を p に変え、終了時に戻せるよう元の値を保存する。
+func (f *fallback) setPrefix(rd *renderer, p fallbackPrefix) {
+	f.prefixes = append(f.prefixes, fallbackPrefix{rd.prefix, rd.indent})
+	rd.prefix, rd.indent = p.prefix, p.indent
+}
+
+// itemPrefix は、深さ depth のリストの li の接頭辞を返す。
+func (f *fallback) itemPrefix(depth int) fallbackPrefix {
+	for n := len(f.items); n < depth; n++ {
+		indent := strings.Repeat("  ", n)
+		f.items = append(f.items, fallbackPrefix{indent + "- ", indent + "  "})
 	}
-	f.rd.flush()
-	if isFallbackBlankBlock(tag) {
-		f.rd.blankLine()
+	return f.items[depth-1]
+}
+
+// isTableContext は、直下の文字や要素が表の前に移される要素なら true を返す。
+func isTableContext(a atom.Atom) bool {
+	switch a {
+	case atom.Table, atom.Tbody, atom.Thead, atom.Tfoot, atom.Tr:
+		return true
 	}
+	return false
+}
+
+// isTablePart は、表の直下にあっても表の前に移されない要素なら true を返す。
+func isTablePart(a atom.Atom) bool {
+	switch a {
+	case atom.Caption, atom.Colgroup, atom.Tbody, atom.Thead, atom.Tfoot, atom.Tr, atom.Td, atom.Th:
+		return true
+	}
+	return false
+}
+
+// hasImpliedEnd は、終了タグを省略でき、</form> で一緒に閉じる要素なら true を返す。
+func hasImpliedEnd(a atom.Atom) bool {
+	switch a {
+	case atom.Dd, atom.Dt, atom.Li, atom.Option, atom.Optgroup, atom.P:
+		return true
+	}
+	return false
 }
 
 func isVoidElement(a atom.Atom) bool {
@@ -472,7 +754,7 @@ func isFallbackSpecial(a atom.Atom) bool {
 		return true
 	}
 	switch a {
-	case atom.Applet, atom.Button, atom.Center, atom.Dir, atom.Foreignobject, atom.Head,
+	case atom.Applet, atom.Button, atom.Center, atom.Colgroup, atom.Dir, atom.Foreignobject, atom.Head,
 		atom.Iframe, atom.Marquee, atom.Menu, atom.Object, atom.Script, atom.Select,
 		atom.Style, atom.Tbody, atom.Td, atom.Template, atom.Textarea, atom.Tfoot,
 		atom.Th, atom.Thead, atom.Title, atom.Tr:
