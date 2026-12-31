@@ -258,6 +258,9 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		// 応答のたびに待たされないよう、しばらくはメモリ上だけで使う
 		j.retryAt = j.now().Add(cookieRetryInterval)
 	}
+	if j.path != "" {
+		j.refresh(now)
+	}
 	for _, up := range updates {
 		if !j.set.apply(up, now) || j.path == "" {
 			continue // 拒否したものを保存待ちに入れると、後で状況が変わったときに保存してしまう
@@ -274,6 +277,28 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 			j.pending[i].data = cookieData{expires: 1}
 		}
 	}
+}
+
+// refresh は、保存できない間も別の ktb の変更に合わせて受け入れるかどうかを決められるよう、メモリの内容を
+// 「最新のファイルに保存待ちのものを反映した状態」にする。ファイルの置き換えは一度に行われるので、読むだけなら
+// ロックは要らない。読めなければ今の内容を使い続ける。
+func (j *cookieJar) refresh(now time.Time) {
+	path, err := resolveLink(j.path)
+	if err != nil {
+		return
+	}
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	set, err := readCookieFile(path)
+	if err != nil {
+		return
+	}
+	for _, up := range j.pending {
+		set.apply(up, now)
+	}
+	set.prune(now)
+	j.set = set
 }
 
 // flush は、まだ保存できていない Cookie をもう一度保存してみる。終了するときに呼ぶ。
