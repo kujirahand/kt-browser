@@ -143,6 +143,12 @@ func TestBuildFormRequest(t *testing.T) {
 		{"無効なパスワード欄は妨げない", `<form><input type=password name=p disabled></form>`, -1, "https://h.test/dir/page", "", false, false},
 		{"欄が多すぎる", `<form>` + strings.Repeat("<input name=a>", maxFormFields+1) + `</form>`, -1, "", "", false, true},
 		{"選択肢が多すぎる", `<form><select name=s>` + strings.Repeat("<option>a", maxSelectOptions+1) + `</select></form>`, -1, "", "", false, true},
+		{"表の中で閉じたform", `<table><form action=/old></form><tr><td><input name=q value=1></table>`, -1, "https://h.test/old", "", false, false},
+		{"表の中で閉じた後の欄", `<table><form action=/s><tr><td><input name=a value=1></form><td><input name=b value=2></table>`, -1, "https://h.test/s?a=1", "", false, false},
+		{"表の中の2つのform", `<table><form action=/s><tr><td><input name=a value=1></form><form action=/t><td><input name=b value=2></form></table>`, -1, "https://h.test/s?a=1", "", false, false},
+		{"dialogは送信しない", `<form method=dialog action=/s><button>x</button></form>`, 0, "", "", false, true},
+		{"formmethod=dialog", `<form action=/s><button formmethod=dialog>x</button></form>`, 0, "", "", false, true},
+		{"valueのない長い選択肢", `<form method=post><select name=s><option>` + strings.Repeat("a", 5000) + `</select></form>`, -1, "https://h.test/dir/page?x=1", "s=" + strings.Repeat("a", 5000), true, false},
 		{"template内の欄", `<form><template><input name=q></template></form>`, -1, "https://h.test/dir/page", "", false, false},
 	}
 	for _, tt := range tests {
@@ -185,6 +191,33 @@ func TestFormConfirm(t *testing.T) {
 	}
 }
 
+func TestFormInsecurePassword(t *testing.T) {
+	for page, want := range map[string]bool{"http://router.test/": true, "http://192.168.0.1/": true, "http://localhost:8080/": false, "http://[::1]/": false, "https://h.test/": false} {
+		u := mustURL(t, page)
+		p, err := RenderPage(strings.NewReader(`<form method=post><input type=password name=p></form>`), u, RenderOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req, err := BuildFormRequest(u, p.Forms, nil, FieldRef{0, -1}); err != nil || req.Insecure != want {
+			t.Errorf("%s: %+v, %v", page, req, err)
+		}
+	}
+}
+
+// 長い base と多くのフォームを組み合わせても、送信先の保持量が際限なく増えない。
+func TestFormResolveLimit(t *testing.T) {
+	page := formPage(t, `<base href="https://h.test/`+strings.Repeat("a", 8000)+`/">`+strings.Repeat("<form action=x></form>", 5000), nil)
+	total := 0
+	for _, f := range page.Forms {
+		if f.Action != nil {
+			total += len(f.Action.String())
+		}
+	}
+	if total == 0 || total > maxResolveBytes {
+		t.Errorf("total = %d", total)
+	}
+}
+
 // 画面に出ない欄を番号で操作できないようにする。
 func TestHiddenFieldNumbers(t *testing.T) {
 	page, err := RenderPage(strings.NewReader("<form><pre>"+strings.Repeat("x", 100)+"<input name=a>\n<input name=b></pre></form>"), nil, RenderOptions{Width: 40})
@@ -203,6 +236,7 @@ func TestFormPerformance(t *testing.T) {
 	for name, src := range map[string]string{
 		"欄の外の大量のinput": "<form>" + strings.Repeat("<div>", 400) + strings.Repeat("<input>", 100000),
 		"大量のform":      strings.Repeat("<form><input name=a></form>", 150000),
+		"表の中の大量のform":  "<table>" + strings.Repeat("<form><tr><td><input></form>", 50000) + "</table>",
 		"大量のoption":    "<form><select name=s>" + strings.Repeat("<option>", 500000) + "</select></form>",
 		"入れ子のbutton":   "<form>" + strings.Repeat("<button><table><tr><td>", 100) + strings.Repeat("x", 4<<20),
 		"大きなtextarea":  "<form><textarea name=t>" + strings.Repeat("x", 4<<20) + "</textarea></form>",

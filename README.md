@@ -106,7 +106,7 @@ Type `:` then a command and press `Enter`. The leading `:` is optional.
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
 | `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |
-| `:submit`, `:submit N` | Submit the first (Nth) form shown on the screen |
+| `:submit`, `:submit N` | Submit the first (Nth) form of the page |
 | `:q`, `:quit` | Quit |
 
 ## Forms
@@ -123,7 +123,8 @@ Fields inside a `<form>` are shown with numbers such as `[F1]` and `[F2]`. Click
 | `[F5][Submit]` | Submit button | Submits the form |
 
 - To set a select with `:fill`, give the value or the label of an item.
-- `:submit` submits the form as if its first submit button was pressed.
+- `:submit` submits the form as if its first submit button was pressed. Forms are counted from the top of the page in
+  the current view mode, including those scrolled off the screen.
 - Values you enter are kept when you change the view mode or the screen width, and are lost when you open another page.
 - Reloading a page opened with POST fetches the same URL with GET instead of submitting again.
 
@@ -132,9 +133,11 @@ To protect passwords and other secrets:
 - Passwords are shown as `●` both in the page and in the edit line. `:fill` refuses them because the command line is visible.
 - A form with a password field is not submitted with GET, because the password would end up in the URL, the history and
   server logs. It is not submitted from an https page to an http address either.
+- On an http page, KTB asks before sending a password without encryption (except to `localhost`).
+- Values of a GET form become part of the URL, so they are shown in the top bar and elsewhere.
 - If the text you entered looks like credentials, KTB asks before sending it, as described in
   [Confirming possible credentials](#confirming-possible-credentials).
-- Responses that forward the submitted data to another site (307 / 308) are not followed.
+- Responses that forward the submitted data to another site (307 / 308) are not followed. Within the same site, the data is sent again.
 
 ## Images
 
