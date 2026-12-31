@@ -143,6 +143,8 @@ func TestDetect(t *testing.T) {
 		{"複数行の文字列の中は見ない", "[other]\nnotes = '''\n[ui]\nlanguage = \"ko\"\n'''\n" + ja, nil, "ja"},
 		{"1行で終わる三重引用符", "a = \"\"\"x\"\"\"\n" + ja, nil, "ja"},
 		{"LC_ALLは一覧ではない", "", map[string]string{"LC_ALL": "ja_JP.UTF-8:ko_KR.UTF-8", "LANG": "ko_KR.UTF-8"}, "ko"},
+		{"コメントの中の三重引用符", "[other]\n# notes = \"\"\"\n" + ja, nil, "ja"},
+		{"LC_ALLがあればLC_CTYPEは見ない", "", map[string]string{"LC_ALL": "C", "LC_CTYPE": "ja_JP.UTF-8"}, "en"},
 		{"LC_CTYPEだけ", "", map[string]string{"LC_CTYPE": "ja_JP.UTF-8"}, "ja"},
 		{"LANGUAGEは一覧", "", map[string]string{"LANGUAGE": "fr:ja:en", "LC_ALL": "ko"}, "ja"},
 		{"LC_ALLはLANGより優先", "", map[string]string{"LC_ALL": "zh_TW", "LANG": "ja_JP"}, "zh"},

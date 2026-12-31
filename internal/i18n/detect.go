@@ -20,8 +20,13 @@ func Detect() string {
 			return lang
 		}
 	}
-	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"} {
+	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
 		if lang := normalize(os.Getenv(name)); lang != "" {
+			return lang
+		}
+	}
+	if os.Getenv("LC_ALL") == "" { // LC_ALL=C などがあれば、LC_CTYPE は効かない
+		if lang := normalize(os.Getenv("LC_CTYPE")); lang != "" {
 			return lang
 		}
 	}
@@ -78,6 +83,9 @@ func configLanguage(src string) string {
 			continue
 		}
 		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
 		if _, value, ok := strings.Cut(line, "="); ok {
 			value = strings.TrimSpace(value)
 			for _, quote := range []string{`"""`, "'''"} {
