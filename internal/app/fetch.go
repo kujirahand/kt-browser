@@ -259,6 +259,9 @@ type requestTrackingTransport struct {
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if core.ContainsDecodedCredentials(req.URL.RawQuery) {
+		return nil, errors.New("認証情報を含むクエリは使用できません")
+	}
 	t.lastURL = req.URL.String()
 	return t.transport.RoundTrip(req)
 }
@@ -380,6 +383,9 @@ func refreshTargetParsed(res *Result) (string, bool) {
 		}
 	}
 	next := resolveBase.ResolveReference(ref)
+	if ref.Host == "" && ref.User == nil {
+		next.User = nil
+	}
 	if core.ValidateURL(next) != nil {
 		return "", false
 	}

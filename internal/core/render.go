@@ -269,7 +269,11 @@ func documentBase(doc *html.Node, docURL *url.URL) *url.URL {
 		return docURL
 	}
 	if docURL != nil {
-		u = docURL.ResolveReference(u)
+		ref := u
+		u = docURL.ResolveReference(ref)
+		if ref.Host == "" && ref.User == nil {
+			u.User = nil
+		}
 	}
 	if ValidateURL(u) != nil {
 		return docURL
@@ -666,9 +670,6 @@ func (rd *renderer) resolve(href string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	if !u.IsAbs() && containsDecodedCredentials(href) {
-		return "", false
-	}
 	if rd.base != nil {
 		if !u.IsAbs() { // 絶対URLの解決は base を使わないので数えない
 			cost := rd.baseLen + len(href)
@@ -680,7 +681,16 @@ func (rd *renderer) resolve(href string) (string, bool) {
 			}
 			rd.resolveBytes += cost
 		}
-		u = rd.base.ResolveReference(u)
+	}
+	if !u.IsAbs() && containsDecodedCredentials(href) {
+		return "", false
+	}
+	if rd.base != nil {
+		ref := u
+		u = rd.base.ResolveReference(ref)
+		if ref.Host == "" && ref.User == nil {
+			u.User = nil
+		}
 	}
 	if ValidateURL(u) != nil {
 		return "", false

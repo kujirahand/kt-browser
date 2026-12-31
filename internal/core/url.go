@@ -4,6 +4,7 @@ package core
 import (
 	"errors"
 	"net"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -59,7 +60,11 @@ func NormalizeInput(input string, base *url.URL) (string, error) {
 				return invalid()
 			}
 			if ref, err := url.Parse(s); err == nil {
-				resolved := normalizeURL(base.ResolveReference(ref))
+				resolvedURL := base.ResolveReference(ref)
+				if ref.Host == "" && ref.User == nil {
+					resolvedURL.User = nil
+				}
+				resolved := normalizeURL(resolvedURL)
 				u, err := url.Parse(resolved)
 				if err != nil || ValidateURL(u) != nil {
 					return invalid()
@@ -158,6 +163,26 @@ func ContainsDecodedCredentials(s string) bool { return containsDecodedCredentia
 func containsDecodedCredentials(s string) bool {
 	if looksLikeCredentials(s) {
 		return true
+	}
+	if !strings.Contains(s, "%") {
+		return false
+	}
+	// デコード後にも両方の区切りがなければ、大きなバッファを作らない。
+	var colon, at bool
+	var recent uint32
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b == '%' && i+2 < len(s) && isHexDigit(s[i+1]) && isHexDigit(s[i+2]) {
+			v, _ := strconv.ParseUint(s[i+1:i+3], 16, 8)
+			b = byte(v)
+			i += 2
+		}
+		recent = recent<<8 | uint32(b)
+		colon = colon || b == ':' || recent&0xffffff == 0xefbc9a
+		at = at || b == '@' || recent&0xffffff == 0xefbca0
+	}
+	if !colon || !at {
+		return false
 	}
 	var decoded strings.Builder
 	decoded.Grow(len(s))
@@ -281,6 +306,9 @@ func looksLikeCredentials(s string) bool {
 // 後ろのコロンを候補から外す（"@" は入力全体で数える）。ただし "//" に続く権限部のコロン
 // （"/go?next=https://user:secret@b.example/" の "user:"）は候補のまま残す。相対参照の判定に使う。
 func credentialsIn(s string, queryColonsExempt bool) bool {
+	if !strings.ContainsAny(s, ":\uff1a") || !strings.ContainsAny(s, "@\uff20") {
+		return false
+	}
 	s = fullwidthCredentialMarks.Replace(spaceAfterFullwidthLabels(s))
 	exempt, portColon, atPort, weak, firstPath := exemptColons(s)
 	if queryColonsExempt {
@@ -459,6 +487,9 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		case at >= n:
 			return false
 		case weak[i]:
+			if firstPath[i] && at >= nextSpace[i] && versionFollowedByEmail(s, i, nextSpace[i], at) {
+				return false
+			}
 			return at < nextSpace[i] || firstPath[i]
 		case !portColon[i]:
 			return false
@@ -486,7 +517,7 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 	// コロンから最初の "/" まで空白がなければ（"user:sec/ret@intranet" "user:my.sec/ret@example.com"
 	// "user://secret@example.com" "user:a://b@example.com"）、最後の "/" の後ろから "@" までが（"@" の直前の空白を除いて）
 	// 空白を含まなければ true とする（"user:sec/ret @example.com"）。コロンと最初の "/" の間に空白があれば、区間に "://" がなく、
-	// 最後の "/" の後ろから "@" までが同様に空白を含まず、"@" のホスト部にドットがあるときだけ true とする
+	// 最後の "/" の後ろから "@" までが同様に空白を含まないとき true とする
 	// （"user:my secret/part @example.com" "user: my.secret/part@example.com"）。ただしラベルのコロンでは、最初の "/" の
 	// 手前の語がホストらしければ（"Note: see example.com/a/b@c.com" "Note: see localhost:8080/users/alice@example.com"）
 	// 除く。スキームの区切り（"https://"）は除く。区間は事前に求めた表で調べ、"/" の手前の語がホストらしいかは
@@ -507,7 +538,7 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		if space <= i {
 			return true
 		}
-		if schemeSepFrom[i+1]+len("://") <= at || !dotHost(at) {
+		if schemeSepFrom[i+1]+len("://") <= at {
 			return false
 		}
 		if !labelColon(i, wordStart) {
@@ -554,6 +585,37 @@ func credentialsIn(s string, queryColonsExempt bool) bool {
 		}
 	}
 	return false
+}
+
+// versionFollowedByEmail は短いバージョン表記と後続の独立したメールを区別する。
+func versionFollowedByEmail(s string, colon, end, at int) bool {
+	version := s[colon+1 : end]
+	if len(version) == 0 || len(version) > 8 {
+		return false
+	}
+	i := 0
+	for i < len(version) && (version[i] >= 'a' && version[i] <= 'z' || version[i] >= 'A' && version[i] <= 'Z') {
+		i++
+	}
+	if i == len(version) {
+		return false
+	}
+	for ; i < len(version); i++ {
+		if version[i] < '0' || version[i] > '9' {
+			return false
+		}
+	}
+	start := at
+	for start > end && !unicode.IsSpace(rune(s[start-1])) {
+		start--
+	}
+	finish := at + 1
+	for finish < len(s) && !unicode.IsSpace(rune(s[finish])) {
+		finish++
+	}
+	word := s[start:finish]
+	address, err := mail.ParseAddress(word)
+	return err == nil && address.Address == word && strings.Contains(s[at+1:finish], ".")
 }
 
 // markEmails は s[start:] にある語 token を "," ";" "、" で区切った各部分のうち、メールアドレスらしいもの

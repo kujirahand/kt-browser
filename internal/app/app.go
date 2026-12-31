@@ -810,7 +810,7 @@ func (a *App) topBarText() string {
 	if a.page != nil && a.page.Title != "" {
 		title = a.page.Title
 	}
-	return title + " | " + displayURL(a.res.FinalURL)
+	return redactAuthorities(title) + " | " + displayURL(a.res.FinalURL)
 }
 
 // rowWriter は1行に左から文字を描く。幅0の文字（結合濁点 U+3099 など）は捨てずに、
@@ -1041,6 +1041,7 @@ func (a *App) drawCandidates(y, w int) {
 			a.addHit(y, x0, x, func() {
 				a.input = []rune("open ")
 				a.cursor = len(a.input)
+				a.inputTruncated = false
 			})
 		} else {
 			a.addHit(y, x0, x, func() { a.execCommand(c) })
@@ -1188,14 +1189,16 @@ func redactAuthorities(s string) string {
 	for i := 0; i < len(s); {
 		start := i
 		r, size := utf8.DecodeRuneInString(s[i:])
+		escaped := false
 		if s[i] == '%' && i+2 < len(s) {
 			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
 				r, size = rune(v), 3
+				escaped = true
 			}
 		}
 		i += size
 		switch {
-		case unicode.IsSpace(r):
+		case unicode.IsSpace(r) && !escaped:
 			colon = -1
 		case r == ':' || r == '\uFF1A':
 			if colon < 0 {
