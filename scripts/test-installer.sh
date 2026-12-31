@@ -97,7 +97,7 @@ if [ "$(id -u)" != 0 ]; then
   sh "$root/install.sh" | grep -q '書き込めません' || fail "書き込めないことを知らせない"
   sh "$root/uninstall.sh" | grep -q '設定が残っています' || fail "書き込めないことを知らせない"
 fi
-[ -z "$(find "$work" -name '.kt-browser.*' -o -name '*-backup')" ] || fail "一時ファイルが残っている"
+[ -z "$(find "$work" -name '.kt-browser.*' -o -name '*-backup.*')" ] || fail "一時ファイルが残っている"
 
 # 同じ名前のディレクトリがあれば中止する
 export HOME="$work/dir"

@@ -32,8 +32,9 @@ remove_block() {
     { print }
     END { exit inside ? 2 : (removed ? 0 : 1) }' "$1" >"$tmp/rc" || result=$?
   [ "$result" = 0 ] || return "$result"
-  # 書き戻す途中で止まっても設定を失わないよう、終わるまで控えを隣に置く
-  backup="$1.kt-browser-backup"
+  # 書き戻す途中で止まっても設定を失わないよう、終わるまで控えを隣に置く。
+  # 前回の控えが残っていれば唯一の無事な内容かもしれないので、毎回別の名前にする
+  backup=$(mktemp "$1.kt-browser-backup.XXXXXX") || return 3
   cp -p "$1" "$backup" || return 3
   if cat "$tmp/rc" >"$1"; then
     rm -f "$backup"

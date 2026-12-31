@@ -18,7 +18,9 @@ function Invoke-Script($shell, $name, $after = '') {
 # 名前だけで起動でき、それがいま入れたものであること
 $check = '$ErrorActionPreference = "Stop"; if ((Get-Command kt-browser).Source -ne "$env:KTB_INSTALL_DIR\kt-browser.exe") { exit 1 }; kt-browser --version; exit $LASTEXITCODE'
 $before = Get-UserPath
-$beforeKind = (Get-Item 'HKCU:\Environment').GetValueKind('Path')
+# ユーザーの PATH がないアカウントもある
+$hadPath = (Get-Item 'HKCU:\Environment').GetValueNames() -contains 'Path'
+$beforeKind = if ($hadPath) { (Get-Item 'HKCU:\Environment').GetValueKind('Path') }
 try {
     # 展開されずに残ることを確かめるため、変数を含む項目を足しておく
     $base = "%USERPROFILE%\ktb-test;$before".TrimEnd(';')
@@ -79,7 +81,11 @@ try {
         }
     }
 } finally {
-    Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $before -Type $beforeKind
+    if ($hadPath) {
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $before -Type $beforeKind
+    } else {
+        Remove-ItemProperty 'HKCU:\Environment' -Name Path
+    }
 }
 Write-Host 'インストーラーのテスト: OK'
 exit 0
