@@ -202,6 +202,7 @@ func helpPage() *Result {
 	writeHelpTable(&b, i18n.T("キー"), [][2]string{
 		{"Enter / Esc", i18n.T("確定 / 取り消し")},
 		{"← / →", i18n.T("カーソルの移動")},
+		{"↑ / ↓", i18n.T("以前の入力 / 次の入力")},
 		{"Home / End, Ctrl+A / Ctrl+E", i18n.T("行の先頭 / 末尾")},
 		{"Backspace / Delete", i18n.T("1文字削除")},
 		{"Ctrl+U", i18n.T("行を消去")},

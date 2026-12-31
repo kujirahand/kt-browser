@@ -71,6 +71,7 @@ go test -race ./... -count=1
 | `internal/app/frontpage.go` | 設定ファイルの `FrontPage` の読み取りと、起動直後のページの選択 |
 | `internal/core/markdown.go` | README と起動画面の Markdown から HTML への変換。`{{$searchbox}}` などの変数の置き換え |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
+| `internal/app/history.go` | 入力欄の `↑` `↓` で呼び出す履歴。認証情報を含みうる入力は覚えない |
 | `internal/app/anchor.go` | ページ内リンクの移動 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |
 | `internal/app/cookies.go` | Cookie の受け取り・送信・保存（`lock_*.go` は保存ファイルのロック） |
@@ -150,7 +151,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 - 送信内容は `core.BuildFormRequest` で作る。パスワード欄のあるフォームを GET や、https のページから http へ送らない判定もここにある。
   http のページから http へ送るときは、暗号化されないことを確認する（`Insecure`）
-- 利用者が欄に入れた文字は、アドレス欄と同じ基準（`suspiciousText`）で確認する。ページが用意した値とパスワード欄は対象にしない
+- 利用者が欄に入れた文字は、アドレス欄と同じ基準（`SuspiciousText`）で確認する。ページが用意した値とパスワード欄は対象にしない
 - 欄の値や `:fill` の値を、状態欄やエラーに出さない。GET で送信した後の URL は、通常の URL と同じく伏字を通して表示する
 - POST を利用者の意図より多く送らない。送信中に溜まった操作は `discardInput` で捨て、再読込は GET にする。
   307 と 308 は、同じオリジンの中だけ HTTP の仕様どおり送り直す
