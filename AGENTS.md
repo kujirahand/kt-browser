@@ -56,6 +56,8 @@ go test -race ./... -count=1
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
+| `internal/app/start.go` | URL を指定せずに起動したときの画面（検索ボックス・使い方）と、埋め込んだ README の表示 |
+| `internal/core/markdown.go` | README の Markdown から HTML への変換 |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
 | `internal/app/anchor.go` | ページ内リンクの移動 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |

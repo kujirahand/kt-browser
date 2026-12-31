@@ -323,7 +323,7 @@ func TestDrawBottomBarNarrow(t *testing.T) {
 	a.setError(msg)
 	a.draw()
 	bar := rowText(s, 23, 80)
-	if !strings.HasPrefix(bar, "[●] [←] [→] [i] [:] [q] [本文のみ] ") {
+	if !strings.HasPrefix(bar, "[←] [i] [:] [q] [本文のみ] ") {
 		t.Errorf("短縮形のボタンになっていない: %q", bar)
 	}
 	// 状態メッセージは右端で切れるが、先頭から表示される
@@ -337,7 +337,7 @@ func TestDrawBottomBarNarrow(t *testing.T) {
 	}
 
 	// ボタンのクリック範囲も短縮形に合わせる
-	a.click(core.DisplayWidth("[●] [←] [→] [i] [:] ")+1, 23)
+	a.click(core.DisplayWidth("[←] [i] [:] ")+1, 23)
 	if !a.quit {
 		t.Errorf("[q] のクリックで終了しない")
 	}
@@ -346,14 +346,14 @@ func TestDrawBottomBarNarrow(t *testing.T) {
 	a, s = newTestApp(t, 56, 24)
 	a.setError(msg)
 	a.draw()
-	if bar := rowText(s, 23, 56); !strings.HasPrefix(bar, "[●] [←] [→] [i] [:] [q] [本文のみ] "+prefixByWidth(msg, 56-core.DisplayWidth("[●] [←] [→] [i] [:] [q] [本文のみ] "))) {
+	if bar := rowText(s, 23, 56); !strings.HasPrefix(bar, "[←] [i] [:] [q] [本文のみ] "+prefixByWidth(msg, 56-core.DisplayWidth("[←] [i] [:] [q] [本文のみ] "))) {
 		t.Errorf("幅56: %q", bar)
 	}
 
 	// 幅110以上は従来どおり
 	a, s = newTestApp(t, 110, 24)
 	a.draw()
-	if bar := rowText(s, 23, 110); !strings.HasPrefix(bar, "[●] 再読込  [←] 戻る  [→] 進む  [i] URL/検索語句入力  [:] コマンド  [q] 終了 [本文のみ]") {
+	if bar := rowText(s, 23, 110); !strings.HasPrefix(bar, "[←] 戻る  [i] URL入力  [:] コマンド  [q] 終了 [本文のみ]") {
 		t.Errorf("幅110: %q", bar)
 	}
 }
@@ -376,10 +376,10 @@ func TestDrawBottomBarTiny(t *testing.T) {
 	a.handleMouse(tcell.NewEventMouse(0, 9, tcell.Button1, 0))
 	a.handleMouse(tcell.NewEventMouse(0, 9, tcell.ButtonNone, 0))
 	a.draw()
-	if bar := rowText(s, 9, 32); !strings.HasPrefix(bar, "[●] [←] [→] [i]") {
+	if bar := rowText(s, 9, 32); !strings.HasPrefix(bar, "[←] [i]") {
 		t.Fatalf("状態消去後のボタン列: %q", bar)
 	}
-	a.handleMouse(tcell.NewEventMouse(core.DisplayWidth("[●] [←] [→] ")+1, 9, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(core.DisplayWidth("[←] ")+1, 9, tcell.Button1, 0))
 	a.draw()
 	if a.mode != modeURL || !strings.HasPrefix(rowText(s, 1, 32), "URL> ") {
 		t.Errorf("URL 入力に移行しない: mode = %v, row = %q", a.mode, rowText(s, 1, 32))
@@ -648,7 +648,7 @@ func TestTinyBarStatusClickCancelsLinkNumber(t *testing.T) {
 // bottomButtonX は幅 narrowBarWidth 以上の下部バーで、ボタン label の左端の桁を返す。
 func bottomButtonX(label string) int {
 	x := 0
-	for _, b := range []string{"[●] 再読込", "[←] 戻る", "[→] 進む", "[i] URL/検索語句入力", "[:] コマンド"} {
+	for _, b := range []string{"[←] 戻る", "[i] URL入力", "[:] コマンド"} {
 		if b == label {
 			return x
 		}
@@ -670,7 +670,7 @@ func TestEnterInputClearsLinkNumberStatus(t *testing.T) {
 		want  mode
 	}{
 		{"Ctrl+L", func(a *App) { a.handleKey(tcell.NewEventKey(tcell.KeyCtrlL, 0, 0)) }, modeURL},
-		{"[i] クリック", func(a *App) { a.click(bottomButtonX("[i] URL/検索語句入力"), 23) }, modeURL},
+		{"[i] クリック", func(a *App) { a.click(bottomButtonX("[i] URL入力"), 23) }, modeURL},
 		{"[:] クリック", func(a *App) { a.click(bottomButtonX("[:] コマンド"), 23) }, modeCommand},
 	}
 	for _, tt := range tests {
@@ -702,7 +702,7 @@ func TestReenterInputModePreservesInput(t *testing.T) {
 	}{
 		{"URL", modeURL, []func(a *App){
 			func(a *App) { a.handleKey(tcell.NewEventKey(tcell.KeyCtrlL, 0, 0)) },
-			func(a *App) { a.click(bottomButtonX("[i] URL/検索語句入力"), 23) },
+			func(a *App) { a.click(bottomButtonX("[i] URL入力"), 23) },
 		}},
 		{"コマンド", modeCommand, []func(a *App){
 			func(a *App) { a.click(bottomButtonX("[:] コマンド"), 23) },
@@ -1236,7 +1236,7 @@ func TestDisabledBottomButtonsPreserveURLInput(t *testing.T) {
 		a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, 0))
 	}
 	a.draw()
-	for _, x := range []int{0, core.DisplayWidth("[●] 再読込  "), core.DisplayWidth("[●] 再読込  [←] 戻る  ")} {
+	for _, x := range []int{0} {
 		a.handleMouse(tcell.NewEventMouse(x, 23, tcell.Button1, 0))
 		a.handleMouse(tcell.NewEventMouse(x, 23, tcell.ButtonNone, 0))
 		if a.mode != modeURL || string(a.input) != "example" {

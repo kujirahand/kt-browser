@@ -2,6 +2,7 @@
 package main
 
 import (
+	"embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,11 @@ import (
 	"github.com/kujirahand/kt-browser/internal/core"
 	"github.com/kujirahand/kt-browser/internal/i18n"
 )
+
+// readmes は起動画面から開く README。通信できなくても、入れたバージョンの説明を読めるよう埋め込む。
+//
+//go:embed README.md README-ja.md
+var readmes embed.FS
 
 // version は配布用のビルドで scripts/build-release.sh が -ldflags で埋め込む。
 var version string
@@ -75,7 +81,7 @@ func run(args []string) int {
 		return 2
 	}
 
-	opts := app.Options{NoImages: *noImages}
+	opts := app.Options{NoImages: *noImages, Docs: readmes}
 	if fs.NArg() == 1 {
 		if utf8.RuneCountInString(fs.Arg(0)) > app.MaxInputRunes {
 			fmt.Fprintln(os.Stderr, "ktb:", i18n.T("URL は %d 文字までです", app.MaxInputRunes))

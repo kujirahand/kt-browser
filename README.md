@@ -101,7 +101,8 @@ ktb [options] [URL or search words]
   -h, --help                show help
 ```
 
-If no URL is given, KTB starts in URL input mode. KTB needs a terminal; when no
+If no URL is given, KTB shows a start page with a search box, a short guide and links to the READMEs
+(built into KTB, so they open without a connection). In the search box (`[F1]`), `Enter` searches right away. Going back returns to the start page. KTB needs a terminal; when no
 terminal is available it prints an error and exits with status 1.
 
 ## Screen
@@ -109,7 +110,7 @@ terminal is available it prints an error and exits with status 1.
 ```text
 Title | https://example.com/               <- top bar
 ...page text, links shown as 01link...     <- body
-[●] Reload  [←] Back  [→] Forward  [i] URL/search  [:] Command  [q] Quit [Main only] status
+[←] Back  [i] Enter URL  [:] Command  [q] Quit [Main only] status
 ```
 
 Bottom bar buttons and links in the body can be clicked with the mouse. The
