@@ -176,19 +176,24 @@ the first match below the top of the screen. The bottom bar shows the count, suc
 
 ## Bookmarks
 
-`:bookmark` adds the current page to the bookmarks. `:bookmarks` shows the list, where you open a page by its link number or by
+`:bookmark` adds the current page to the bookmarks. You can add a memo, as in `:bookmark read later`.
+`:bookmarks` shows the list, where you open a page by its link number or by
 clicking it. The 10 newest ones are also shown on the start page.
 
 To remove a bookmark, type `:unbookmark` on that page, or give the link number in the list, as in `:unbookmark 3`.
 
-Bookmarks are saved in `[bookmark]` in the [configuration file](#display-language) `~/.config/kt-browser/config.toml`. Each one is a
-line of the form `"URL" = "title"`, so you can also edit them directly.
+Bookmarks are saved in `[bookmark]` in the [configuration file](#display-language) `~/.config/kt-browser/config.toml`. Each one
+takes one line, so you can also edit them directly.
 
 ```toml
 [bookmark]
-"https://example.com/" = "Example Domain"
+0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
+1 = {"title" = "example2", "url" = "https://example.com/2", "memo" = ""}
 ```
 
+- The list is ordered from the highest number (newest) to the lowest. A new bookmark gets the number after the highest one in
+  use. Removing a bookmark does not change the other numbers.
+- Inside `{ }`, KTB also reads `:` as the separator, as in `"title": "example"`, but the correct TOML form is `=`.
 - Adding or removing a bookmark changes only the lines in `[bookmark]`; other settings and comments are kept. If the file cannot
   be read as TOML, KTB shows an error and does not change it.
 - A URL that may contain credentials cannot be added, so that it is not left in the file. This includes a URL you opened by
@@ -229,7 +234,7 @@ return to the page you were reading.
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
 | `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |
 | `:submit`, `:submit N` | Submit the first (Nth) form of the page |
-| `:bookmark` | Add the current page to the [bookmarks](#bookmarks) |
+| `:bookmark`, `:bookmark MEMO` | Add the current page to the [bookmarks](#bookmarks) |
 | `:bookmarks` | Show the list of bookmarks |
 | `:unbookmark`, `:unbookmark N` | Remove the bookmark of the current page (of link N) |
 | `:clear-cache` | Clear all saved cache entries |

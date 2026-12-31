@@ -2,20 +2,22 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestAddBookmark(t *testing.T) {
-	b := Bookmark{URL: "https://b.test/?q=1#x", Title: `"引用" \ 題名`}
-	entry := `"https://b.test/?q=1#x" = "\"引用\" \\ 題名"` + "\n"
+	b := Bookmark{Title: `"引用" \ 題名`, URL: "https://b.test/?q=1#x", Memo: "メモ"}
+	const body = ` = {"title" = "\"引用\" \\ 題名", "url" = "https://b.test/?q=1#x", "memo" = "メモ"}` + "\n"
+	const entry = "0" + body
 	for _, c := range []struct{ name, src, want string }{
 		{"空", "", "[bookmark]\n" + entry},
 		{"ほかの設定だけ", "# c\n[ui]\nlanguage = \"ja\"", "# c\n[ui]\nlanguage = \"ja\"\n\n[bookmark]\n" + entry},
 		{"見出しだけ", "[bookmark]", "[bookmark]\n" + entry},
-		{"後ろに別の見出し", "[bookmark] # x\n\"https://a.test/\" = 'A'\n\n# 表示\n[ui]\nlanguage = \"ja\"\n",
-			"[bookmark] # x\n\"https://a.test/\" = 'A'\n" + entry + "\n# 表示\n[ui]\nlanguage = \"ja\"\n"},
+		{"後ろに別の見出し", "[bookmark] # x\n7 = {'title': 'A', url: 'https://a.test/'} # y\n\n# 表示\n[ui]\nlanguage = \"ja\"\n",
+			"[bookmark] # x\n7 = {'title': 'A', url: 'https://a.test/'} # y\n8" + body + "\n# 表示\n[ui]\nlanguage = \"ja\"\n"},
 		{"値の中の見出しに似た行", "[x]\na = \"\"\"\n[bookmark]\n\"\"\"\nb = [\n[1],\n]\n",
 			"[x]\na = \"\"\"\n[bookmark]\n\"\"\"\nb = [\n[1],\n]\n\n[bookmark]\n" + entry},
 		{"複数行の値の後", "[bookmark]\nmemo = '''\n[ui]\n'''\n[ui]\n", "[bookmark]\nmemo = '''\n[ui]\n'''\n" + entry + "[ui]\n"},
@@ -64,18 +66,35 @@ func TestBookmarkRefusesConfig(t *testing.T) {
 	}
 }
 
+// ブックマークとして読めない行の番号とも重ならず、削除しても残りの番号は変わらない
+func TestBookmarkNumbers(t *testing.T) {
+	src := "[bookmark]\n0 = {\"url\" = \"https://a.test/\"}\n3 = \"x\"\n1 = {\"url\" = \"https://b.test/\"}\n"
+	src, err := AddBookmark(src, Bookmark{URL: "https://c.test/"})
+	if err != nil || !strings.HasSuffix(src, "\n4 = {\"title\" = \"\", \"url\" = \"https://c.test/\", \"memo\" = \"\"}\n") {
+		t.Fatalf("%q (%v)", src, err)
+	}
+	src, err = RemoveBookmark(src, "https://a.test/")
+	if err != nil || !strings.HasPrefix(src, "[bookmark]\n3 = \"x\"\n1 = {") || !strings.Contains(src, "\n4 = {") {
+		t.Errorf("%q (%v)", src, err)
+	}
+}
+
 func TestParseBookmarks(t *testing.T) {
 	src := "[bookmark]\n" + `
-"https://a.test/" = "\u3042\U0001F600\t" # comment
-'https://b.test/' = 'C:\x'
-https = 1
-"https://c.test/" = "\q"
-"https://d.test/" = { title = "x" }
-a."b" = "c"
+2 = { "title" = "\u3042\U0001F600\t", "url" = "https://a.test/", "memo" = "m", } # comment
+0 = {"title": "example", "url": "https://example.com", "memo": "hoge"}
+1 = {url = 'C:\x', extra = "x"}
+3 = {"title" = "url がない"}
+4 = {"url" = 1}
+5 = {"url" = "\q"}
+6 = {"url" = "https://b.test/" "title" = "x"}
+7 = "https://c.test/"
+x = {"url" = "https://d.test/"}
+8.a = {"url" = "https://e.test/"}
 [ui]
-"https://e.test/" = "E"
+9 = {"url" = "https://f.test/"}
 `
-	want := []Bookmark{{"https://a.test/", "あ😀\t"}, {"https://b.test/", `C:\x`}}
+	want := []Bookmark{{"example", "https://example.com", "hoge"}, {"", `C:\x`, ""}, {"あ😀\t", "https://a.test/", "m"}}
 	if got, err := ParseBookmarks(src); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q (%v), want %q", got, err, want)
 	}
@@ -84,11 +103,11 @@ a."b" = "c"
 // 題名の文字によって、別の行や設定を紛れ込ませられないこと
 func TestBookmarkTitleQuoting(t *testing.T) {
 	for _, title := range []string{"a\"\n[ui]\nlanguage = \"zh", "\x00\x1b[31m\x7f\r", `\`, `"""`, "\u2028"} {
-		src, err := AddBookmark("[ui]\n", Bookmark{URL: "https://a.test/", Title: title})
+		src, err := AddBookmark("[ui]\n", Bookmark{URL: "https://a.test/", Title: title, Memo: title})
 		if err != nil || strings.Count(src, "\n") != 4 {
 			t.Errorf("%q: %q (%v)", title, src, err)
 		}
-		if got, err := ParseBookmarks(src); err != nil || len(got) != 1 || got[0].Title != title {
+		if got, err := ParseBookmarks(src); err != nil || len(got) != 1 || got[0].Title != title || got[0].Memo != title {
 			t.Errorf("%q: %q (%v)", title, got, err)
 		}
 	}
@@ -98,7 +117,7 @@ func TestBookmarkLimit(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("[bookmark]\n")
 	for i := range MaxBookmarks {
-		b.WriteString("\"https://a.test/" + strings.Repeat("x", i%7) + strings.Repeat("y", i/7) + "\" = \"\"\n")
+		fmt.Fprintf(&b, "%d = {\"url\" = \"https://a.test/%d\"}\n", i, i)
 	}
 	if _, err := AddBookmark(b.String(), Bookmark{URL: "https://b.test/"}); !errors.Is(err, ErrTooManyBookmarks) {
 		t.Errorf("err = %v", err)

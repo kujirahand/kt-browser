@@ -57,7 +57,7 @@ func TestParseCommand(t *testing.T) {
 		{":find go  言語 ", Command{Kind: CmdFind, Value: "go  言語"}, false},
 		{":find", Command{}, true},
 		{":bookmark", Command{Kind: CmdBookmark}, false},
-		{":bookmark x", Command{}, true},
+		{":bookmark  a  b ", Command{Kind: CmdBookmark, Value: "a  b"}, false},
 		{":bookmarks", Command{Kind: CmdBookmarks}, false},
 		{":unbookmark", Command{Kind: CmdUnbookmark}, false},
 		{":unbookmark 03", Command{Kind: CmdUnbookmark, Link: 3}, false},

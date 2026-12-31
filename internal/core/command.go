@@ -46,7 +46,7 @@ type Command struct {
 	URL   string // CmdOpen のときの引数（未正規化）
 	Link  int    // CmdFollow と CmdUnbookmark のときのリンク番号（1以上。CmdUnbookmark では、省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
-	Value string // CmdFill のときの値と、CmdFind のときの語句
+	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
 }
 
@@ -83,7 +83,7 @@ func ParseCommand(s string) (Command, error) {
 	case "help":
 		return noArgs(CmdHelp)
 	case "bookmark":
-		return noArgs(CmdBookmark)
+		return Command{Kind: CmdBookmark, Value: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
 	case "bookmarks":
 		return noArgs(CmdBookmarks)
 	case "open", "o":

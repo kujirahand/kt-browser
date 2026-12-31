@@ -668,6 +668,11 @@ var messages = map[string][3]string{
 		"将当前页面加入书签",
 		"현재 페이지를 북마크에 추가",
 	},
+	"メモを付けてブックマークに追加": {
+		"Bookmark the current page with a memo",
+		"添加书签并附上备注",
+		"메모와 함께 북마크에 추가",
+	},
 	"ブックマークの一覧": {
 		"List bookmarks",
 		"书签列表",

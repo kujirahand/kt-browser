@@ -41,7 +41,7 @@ func TestBookmarkCommands(t *testing.T) {
 	if a.statusErr || a.status != "ブックマークに追加しました" {
 		t.Fatalf("status = %q", a.status)
 	}
-	if got := readFile(t, path); got != "[bookmark]\n\"https://h.test/a?x=1#y\" = \"題名 /a <b>\"\n" {
+	if got := readFile(t, path); got != "[bookmark]\n0 = {\"title\" = \"題名 /a <b>\", \"url\" = \"https://h.test/a?x=1#y\", \"memo\" = \"\"}\n" {
 		t.Errorf("ファイル = %q", got)
 	}
 	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
@@ -52,13 +52,13 @@ func TestBookmarkCommands(t *testing.T) {
 		t.Errorf("status = %q", a.status)
 	}
 	a.open("https://h.test/b")
-	command(a, "bookmark")
+	command(a, "bookmark あとで <読む>")
 
 	// 新しい順に並び、通信せずに表示し、番号で開ける
 	n := len(*sent)
 	command(a, "bookmarks")
 	text := bodyText(a)
-	if i, j := strings.Index(text, "01題名 /b <b> (h.test)"), strings.Index(text, "02題名 /a <b> (h.test)"); i < 0 || j < i || len(*sent) != n {
+	if i, j := strings.Index(text, "01題名 /b <b> (h.test) あとで <読む>"), strings.Index(text, "02題名 /a <b> (h.test)"); i < 0 || j < i || len(*sent) != n {
 		t.Fatalf("一覧 = %q", text)
 	}
 	command(a, "unbookmark 1")
@@ -140,7 +140,7 @@ func TestBookmarkRefusesCredentials(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	src := "[bookmark]\n\"https://bob:secret@h.test/\" = \"A\"\n\"javascript:alert(1)\" = \"B\"\n\"https://h.test/ok\" = \"see https://x:hidden@h.test/ \"\n"
+	src := "[bookmark]\n0 = {url = \"https://bob:secret@h.test/\"}\n1 = {url = \"javascript:alert(1)\"}\n2 = {url = \"https://h.test/ok\", title = \"see https://x:hidden@h.test/ \", memo = \"https://x:hidden@h.test/ \"}\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

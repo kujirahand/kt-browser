@@ -900,7 +900,7 @@ func (a *App) execCommand(text string) {
 	case core.CmdToggle:
 		a.toggle()
 	case core.CmdBookmark:
-		a.addBookmark()
+		a.addBookmark(cmd.Value)
 	case core.CmdBookmarks:
 		a.openApproved(bookmarksURL)
 	case core.CmdUnbookmark:

@@ -19,7 +19,7 @@ import (
 const (
 	maxConfigBytes      = 1 << 20 // 表示言語を決めるときに読む大きさ（i18n）と同じ
 	maxBookmarkURLBytes = 8192    // これより長い URL は、一覧のリンクとして開けない（core の maxURLBytes）
-	maxBookmarkTitle    = 200     // 文字数
+	maxBookmarkText     = 200     // 題名とメモの文字数
 	startPageBookmarks  = 10      // 起動画面に出す件数
 )
 
@@ -48,17 +48,17 @@ func savableURL(raw string) bool {
 		u.User == nil && displayURL(raw) == raw && core.CheckURLCredentials(u, true) == nil
 }
 
-// cleanTitle はページの題名を1行に収める。題名はページが決めるので、端末の制御文字や長すぎる題名を
+// cleanText は題名やメモを1行に収める。題名はページが決めるので、端末の制御文字や長すぎる題名を
 // 保存しないようにする。
-func cleanTitle(title string) string {
-	title = strings.Map(func(r rune) rune {
+func cleanText(text string) string {
+	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, title)
-	runes := []rune(strings.Join(strings.Fields(title), " "))
-	return redactAuthorities(string(runes[:min(len(runes), maxBookmarkTitle)]))
+	}, text)
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	return redactAuthorities(string(runes[:min(len(runes), maxBookmarkText)]))
 }
 
 // list は新しい順に返す。
@@ -74,7 +74,7 @@ func (s *bookmarkStore) list() ([]core.Bookmark, error) {
 	var list []core.Bookmark
 	for _, b := range slices.Backward(all) {
 		if savableURL(b.URL) { // 利用者がファイルに書いた、認証情報を含む URL などは出さない
-			list = append(list, core.Bookmark{URL: b.URL, Title: cleanTitle(b.Title)})
+			list = append(list, core.Bookmark{Title: cleanText(b.Title), URL: b.URL, Memo: cleanText(b.Memo)})
 		}
 	}
 	return list, nil
@@ -128,8 +128,8 @@ func (s *bookmarkStore) remove(target string) error {
 
 // ---- 操作 ----
 
-// addBookmark は表示中のページを追加する。
-func (a *App) addBookmark() {
+// addBookmark は表示中のページを、memo を付けて追加する。
+func (a *App) addBookmark(memo string) {
 	if a.res == nil {
 		a.setError(i18n.T("ページを開いていません"))
 		return
@@ -144,9 +144,9 @@ func (a *App) addBookmark() {
 		a.setError(i18n.T("認証情報を含む可能性がある URL や長すぎる URL は、ブックマークに追加できません"))
 		return
 	}
-	b := core.Bookmark{URL: current}
+	b := core.Bookmark{URL: current, Memo: cleanText(memo)}
 	if a.page != nil {
-		b.Title = cleanTitle(a.page.Title)
+		b.Title = cleanText(a.page.Title)
 	}
 	a.bookmarksChanged(a.bookmarks.add(b), i18n.T("ブックマークに追加しました"))
 }
@@ -207,6 +207,9 @@ func writeBookmarks(b *strings.Builder, list []core.Bookmark) {
 		title, note := m.Title, " ("+host+")"
 		if title == "" {
 			title, note = m.URL, ""
+		}
+		if m.Memo != "" {
+			note += " " + m.Memo
 		}
 		fmt.Fprintf(b, `<li><a href="%s">%s</a>%s</li>`, html.EscapeString(m.URL), html.EscapeString(title), html.EscapeString(note))
 	}

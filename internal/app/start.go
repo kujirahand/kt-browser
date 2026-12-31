@@ -171,6 +171,7 @@ func helpPage() *Result {
 		{":fill F1 python", i18n.T("フォームの欄 F1 に値を入れる")},
 		{":submit, :submit 2", i18n.T("最初の（2番目の）フォームを送信")},
 		{":bookmark", i18n.T("表示中のページをブックマークに追加")},
+		{":bookmark memo", i18n.T("メモを付けてブックマークに追加")},
 		{":bookmarks", i18n.T("ブックマークの一覧")},
 		{":unbookmark, :unbookmark 1", i18n.T("表示中のページ（リンク 01）のブックマークを削除")},
 		{":clear-cache", i18n.T("保存したキャッシュをすべて消去")},

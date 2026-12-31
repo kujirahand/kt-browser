@@ -21,9 +21,9 @@ var (
 	ErrBookmarkTable    = i18n.Error("設定ファイルの [bookmark] を読み取れません")
 )
 
-// Bookmark は設定ファイル（TOML）の [bookmark] にある `"URL" = "題名"` の1行。
+// Bookmark は設定ファイル（TOML）の [bookmark] にある `0 = {"title" = "…", "url" = "…", "memo" = "…"}` の1行。
 type Bookmark struct {
-	URL, Title string
+	Title, URL, Memo string
 }
 
 // configFile は設定ファイルを行に分けたもの。利用者が書いたコメントやほかの設定を壊さないよう、TOML として
@@ -32,11 +32,12 @@ type configFile struct {
 	lines   []string // 改行を含む
 	header  int      // "[bookmark]" の行。なければ -1
 	entries []bookmarkLine
+	next    int // 次に追加するブックマークの番号。使われている番号より大きい
 	last    int // [bookmark] の最後の項目が終わる行。項目がなければ header
 }
 
 type bookmarkLine struct {
-	line int
+	line, number int
 	Bookmark
 }
 
@@ -101,14 +102,57 @@ func parseConfig(src string) (*configFile, error) {
 			continue
 		}
 		c.last = n
-		if title, after, ok := parseConfigString(rest); ok && len(keys) == 1 && blankOrComment(after) {
-			c.entries = append(c.entries, bookmarkLine{n, Bookmark{URL: keys[0], Title: title}})
+		number, err := strconv.ParseUint(keys[0], 10, 31)
+		if err != nil {
+			continue
+		}
+		c.next = max(c.next, int(number)+1) // ブックマークとして読めない行の番号とも、重ならないようにする
+		if b, ok := parseBookmarkTable(rest); ok && len(keys) == 1 {
+			c.entries = append(c.entries, bookmarkLine{n, int(number), b})
 		}
 	}
 	if quote != "" || depth > 0 {
 		return nil, ErrConfigSyntax
 	}
 	return c, nil
+}
+
+// parseBookmarkTable は `{"title" = "…", "url" = "…"}` を読む。"url" がないか、文字列でない値があれば false を返す。
+// TOML では "=" で区切るが、JSON のように ":" で書いたものも読む。
+func parseBookmarkTable(s string) (Bookmark, bool) {
+	var b Bookmark
+	s, ok := cutIf(s, "{", true)
+	for ok {
+		if rest, end := cutIf(s, "}", true); end {
+			return b, b.URL != "" && blankOrComment(rest)
+		}
+		keys, rest, valid := parseConfigKey(s)
+		if !valid || len(keys) > 1 {
+			break
+		}
+		if s, ok = cutIf(rest, "=", true); !ok {
+			if s, ok = cutIf(rest, ":", true); !ok {
+				break
+			}
+		}
+		value, rest, valid := parseConfigString(strings.TrimLeft(s, " \t"))
+		if !valid {
+			break
+		}
+		switch keys[0] {
+		case "title":
+			b.Title = value
+		case "url":
+			b.URL = value
+		case "memo":
+			b.Memo = value
+		}
+		if s, ok = cutIf(rest, ",", true); !ok {
+			_, ok = cutIf(rest, "}", true)
+			s = rest
+		}
+	}
+	return Bookmark{}, false
 }
 
 func cutIf(s, prefix string, ok bool) (string, bool) {
@@ -254,12 +298,13 @@ func quoteConfigString(s string) string {
 	return b.String()
 }
 
-// ParseBookmarks は設定ファイルの内容 src から、ブックマークを書かれた順に返す。
+// ParseBookmarks は設定ファイルの内容 src から、ブックマークを番号の順に返す。
 func ParseBookmarks(src string) ([]Bookmark, error) {
 	c, err := parseConfig(src)
 	if err != nil {
 		return nil, err
 	}
+	slices.SortStableFunc(c.entries, func(a, b bookmarkLine) int { return a.number - b.number })
 	var list []Bookmark
 	for _, e := range c.entries {
 		list = append(list, e.Bookmark)
@@ -286,7 +331,8 @@ func AddBookmark(src string, b Bookmark) (string, error) {
 	if n := len(c.lines); n > 0 && !strings.HasSuffix(c.lines[n-1], "\n") {
 		c.lines[n-1] += eol
 	}
-	entry := quoteConfigString(b.URL) + " = " + quoteConfigString(b.Title) + eol
+	entry := fmt.Sprintf(`%d = {"title" = %s, "url" = %s, "memo" = %s}`, c.next,
+		quoteConfigString(b.Title), quoteConfigString(b.URL), quoteConfigString(b.Memo)) + eol
 	if c.header < 0 {
 		if strings.TrimSpace(src) != "" {
 			c.lines = append(c.lines, eol)
@@ -299,7 +345,7 @@ func AddBookmark(src string, b Bookmark) (string, error) {
 	return strings.Join(c.lines, ""), nil
 }
 
-// RemoveBookmark は src から target のブックマークを除いた内容を返す。
+// RemoveBookmark は src から target のブックマークを除いた内容を返す。残りの番号は変えない。
 func RemoveBookmark(src, target string) (string, error) {
 	c, err := parseConfig(src)
 	if err != nil {
