@@ -54,6 +54,34 @@ func (a *App) scrollToAnchor(frag string) (found, switched bool) {
 	return ok, switched
 }
 
+// anchorRow は表示中の URL の "#..." が指す画面の行を返す。
+func (a *App) anchorRow() (int, bool) {
+	frag := ""
+	if a.page != nil && a.res != nil {
+		frag = fragmentOf(a.res.FinalURL)
+	}
+	if frag == "" {
+		return 0, false
+	}
+	line, ok := a.page.Anchor(frag)
+	return max(min(a.rowOfLine(line), a.rowCount()-a.bodyHeight()), 0), ok
+}
+
+// inheritFragment は、リダイレクトされたときに、元の URL の "#..." を引き継いだ URL を返す。
+// 再読込や戻る操作でも同じ位置を表示するため。
+func inheritFragment(final, target string) string {
+	f, err := url.Parse(final)
+	t, err2 := url.Parse(target)
+	if err != nil || err2 != nil || f.Fragment != "" || t.Fragment == "" {
+		return final
+	}
+	f.Fragment, f.RawFragment = t.Fragment, t.RawFragment
+	if core.CheckURLCredentials(f, true) != nil {
+		return final
+	}
+	return f.String()
+}
+
 // moveInPage は、履歴を戻る・進む前のページの番号 doc と移動先が同じページなら、読み直さずに元の位置を表示する。
 func (a *App) moveInPage(doc int, target string) bool {
 	if a.res == nil || a.history.Doc() != doc || withoutFragment(target) != withoutFragment(a.res.FinalURL) {

@@ -303,7 +303,7 @@ func plainRuns(runs []cell) []cell {
 	var plain []cell
 	for _, c := range runs {
 		if !c.label && c.field == 0 {
-			plain = append(plain, cell{r: c.r, image: true})
+			plain = append(plain, cell{r: c.r, image: true, mark: c.mark}) // 列名は写しだけを出すことがある
 		}
 	}
 	return trimLeftSpace(trimRightSpace(plain))

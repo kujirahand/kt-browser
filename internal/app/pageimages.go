@@ -91,7 +91,11 @@ func (a *App) position() core.Position {
 	top, _, _ := a.rowAt(a.scroll)
 	lines := a.page.Lines
 	top = min(top, len(lines))
-	pos := core.Position{Line: top, Blank: top < len(lines) && lines[top].Text == "", ContentOnly: a.contentOnly}
+	pos := core.Position{Line: top, Blank: top < len(lines) && lines[top].Text == "",
+		Width: a.renderWidth, Images: a.imagesEnabled(), ContentOnly: a.contentOnly}
+	if row, ok := a.anchorRow(); ok && row == a.scroll {
+		pos.AtAnchor = true
+	}
 	for _, n := range a.page.Chars[:min(top, len(a.page.Chars))] {
 		pos.Chars += n
 	}
@@ -100,8 +104,13 @@ func (a *App) position() core.Position {
 
 // scrollTo は pos を画面の先頭にする。
 func (a *App) scrollTo(pos core.Position) {
+	same := pos.Width == a.renderWidth && pos.Images == a.imagesEnabled() && pos.ContentOnly == a.contentOnly
+	if row, ok := a.anchorRow(); ok && pos.AtAnchor && !same {
+		a.scroll = row
+		return
+	}
 	line := pos.Line
-	if a.page != nil && a.page.Chars != nil && line > 0 {
+	if !same && a.page != nil && a.page.Chars != nil && line > 0 {
 		n := 0
 		line = 0
 		for line < len(a.page.Chars) && n+a.page.Chars[line] <= pos.Chars {

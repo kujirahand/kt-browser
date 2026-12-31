@@ -27,6 +27,9 @@ func (rd *renderer) addAnchor(n *html.Node) {
 		return
 	}
 	for _, a := range n.Attr {
+		if !rd.chargeWork(len(a.Key) + 1) {
+			return
+		}
 		if a.Namespace != "" || a.Val == "" || (a.Key != "id" && !(a.Key == "name" && n.DataAtom == atom.A)) {
 			continue
 		}

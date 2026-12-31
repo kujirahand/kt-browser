@@ -111,3 +111,88 @@ func TestAnchorResizeKeepsURL(t *testing.T) {
 		}
 	}
 }
+
+func TestAnchorReloadedPageIsNewDocument(t *testing.T) {
+	a, _, sent := newConfirmApp(t, 80, 24, func(r *http.Request) *http.Response {
+		return response54(200, "text/html; charset=utf-8", anchorPage(), "")
+	})
+	submitURL(a, "https://h.test/")
+	a.follow(1)
+	a.reload()
+	n := len(*sent)
+	a.back()
+	if len(*sent) != n+1 {
+		t.Error("読み直す前のページへ、読み直した後の内容のまま戻った")
+	}
+}
+
+func TestAnchorTopLink(t *testing.T) {
+	a, _, sent := newConfirmApp(t, 80, 24, func(r *http.Request) *http.Response {
+		return response54(200, "text/html; charset=utf-8", `<a href="#">top</a>`+strings.Repeat("<p>x</p>", 100), "")
+	})
+	submitURL(a, "https://h.test/")
+	a.scroll = 50
+	a.follow(1)
+	if len(*sent) != 1 || a.scroll != 0 || a.statusErr {
+		t.Errorf("通信 %d 回, scroll = %d, %q", len(*sent), a.scroll, a.status)
+	}
+	a.back()
+	if len(*sent) != 1 || a.scroll != 50 {
+		t.Errorf("戻る: 通信 %d 回, scroll = %d", len(*sent), a.scroll)
+	}
+}
+
+func TestAnchorKeptAfterRedirect(t *testing.T) {
+	a, _, _ := newConfirmApp(t, 80, 24, func(r *http.Request) *http.Response {
+		if r.URL.Path == "/old" {
+			return response54(302, "text/html", "", "/new")
+		}
+		return response54(200, "text/html; charset=utf-8", anchorPage(), "")
+	})
+	submitURL(a, "https://h.test/old#sec")
+	a.reload()
+	if a.res.FinalURL != "https://h.test/new#sec" || !strings.Contains(topLine(a), "SECTION") {
+		t.Errorf("%s: %q", a.res.FinalURL, topLine(a))
+	}
+}
+
+func TestAnchorKeptAfterRerender(t *testing.T) {
+	src := `<nav><p>a</p><p>b</p><p>c</p></nav><p>` + strings.Repeat("word ", 800) + `</p><h2 id="s">SECTION</h2>` + strings.Repeat("<p>x</p>", 100)
+	a, s, _ := newConfirmApp(t, 80, 24, func(r *http.Request) *http.Response {
+		return response54(200, "text/html; charset=utf-8", src, "")
+	})
+	submitURL(a, "https://h.test/#s")
+	check := func(step string) {
+		t.Helper()
+		if !strings.Contains(topLine(a), "SECTION") {
+			t.Errorf("%s: %q", step, topLine(a))
+		}
+	}
+	check("開く")
+	s.SetSize(20, 24)
+	a.resize()
+	check("幅を縮める")
+	a.toggle()
+	check("表示を切り替える")
+	a.scroll = 30 // 見出しから離れた後は、読んでいた位置を保つ
+	s.SetSize(80, 24)
+	a.resize()
+	if !strings.Contains(topLine(a), "word") {
+		t.Errorf("離れた後: %q", topLine(a))
+	}
+}
+
+func TestAnchorImageOnForward(t *testing.T) {
+	site := newImageSite(t, `<p><a href="#photo">go</a></p>`+strings.Repeat("<p>x</p>", 50)+`<p><img id="photo" src="/1.png" alt="PHOTO"></p>`+strings.Repeat("<p>AFTER</p>", 50))
+	close(site.release)
+	a, _, _ := newImageApp(t, protocolKitty, 80, 24)
+	a.open(site.URL + "/")
+	waitImages(t, a, 1)
+	a.follow(1)
+	want := topLine(a)
+	a.back()
+	a.forward()
+	if got := topLine(a); got != want || !strings.Contains(got, "PHOTO") {
+		t.Errorf("進む: %q, want %q", got, want)
+	}
+}

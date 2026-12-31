@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 func renderAnchors(t *testing.T, src string, opts RenderOptions) *Page {
@@ -99,5 +102,41 @@ func TestHistoryAnchors(t *testing.T) {
 	h.Back()
 	if h.Position().Line != 3 {
 		t.Errorf("Position = %+v", h.Position())
+	}
+}
+
+func TestAnchorInColumnName(t *testing.T) {
+	src := `<table><tr><th id="price">Price</th><th>Note</th></tr><tr><td>100</td><td>` + strings.Repeat("x", 80) + `</td></tr></table>` + strings.Repeat("<p>after</p>", 100)
+	page := renderAnchors(t, src, RenderOptions{Width: 40})
+	if line, ok := page.Anchor("price"); !ok || page.Lines[line].Text != "Price: 100" {
+		t.Errorf("Anchor = %d, %v（%q）", line, ok, page.Lines[line].Text)
+	}
+}
+
+func TestAnchorAttributesUseBudget(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("<p")
+	for i := range 10000 {
+		fmt.Fprintf(&b, ` data-k%d=""`, i)
+	}
+	b.WriteString(` id="x">X</p>`)
+	root, err := html.Parse(strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := 100
+	rd := &renderer{work: &work}
+	rd.addAnchor(findElement(root, atom.P))
+	if !rd.stopped || len(rd.anchors.pending) != 0 {
+		t.Errorf("属性の数が処理量に計上されていない: stopped = %v, %v", rd.stopped, rd.anchors.pending)
+	}
+}
+
+func TestTopLinkKeepsHash(t *testing.T) {
+	page := renderAnchors(t, `<a href="#">top</a> <a href="/other#">o</a> <a href="">self</a>`, RenderOptions{Width: 40})
+	for i, want := range []string{"https://h.test/#", "https://h.test/other#", "https://h.test/"} {
+		if page.Links[i].URL != want {
+			t.Errorf("Links[%d] = %q, want %q", i, page.Links[i].URL, want)
+		}
 	}
 }

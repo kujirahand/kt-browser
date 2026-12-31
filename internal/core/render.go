@@ -914,6 +914,10 @@ func (rd *renderer) anchor(n *html.Node) {
 		return
 	}
 	target, ok := rd.resolve(href)
+	// URL の文字列化で末尾の "#" が消えると、「先頭へ」のリンクがページの読み直しになる
+	if ok && strings.HasSuffix(strings.TrimSpace(href), "#") && !strings.Contains(target, "#") {
+		target += "#"
+	}
 	if !ok || len(target) > maxURLBytes || rd.urlBytes+len(target) > maxTotalURLBytes {
 		rd.walkChildren(n)
 		return

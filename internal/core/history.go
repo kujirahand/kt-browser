@@ -6,7 +6,12 @@ type Position struct {
 	Chars int  // その行より前にある本文の文字数（Page.Chars の合計）
 	Blank bool // 空行だった
 
-	ContentOnly bool // 「本文のみ」の表示だった。範囲が違うと、Line も Chars も別の場所を指す
+	// 次の3つが同じ表示なら、Line がそのまま使える
+	Width       int
+	Images      bool
+	ContentOnly bool // 「本文のみ」の表示だった。範囲が違うと、Chars も別の場所を指す
+
+	AtAnchor bool // URL の "#..." が指す位置だった
 }
 
 type historyEntry struct {
@@ -69,6 +74,14 @@ func (h *History) Doc() int {
 		return 0
 	}
 	return h.entries[h.pos].doc
+}
+
+// NewDoc は、現在のページを読み直したことを記録する。前の内容での移動とは、別のページとして扱う。
+func (h *History) NewDoc() {
+	if len(h.entries) > 0 {
+		h.lastDoc++
+		h.entries[h.pos].doc = h.lastDoc
+	}
 }
 
 // SetPosition は現在の履歴に、読んでいた位置を記録する。

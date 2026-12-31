@@ -370,6 +370,7 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 		return false
 	}
 	a.resetImages()
+	res.FinalURL = inheritFragment(res.FinalURL, target)
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
 	a.formValues = nil
 	a.requestImages()
@@ -384,11 +385,7 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 		}
 		a.setError(msg)
 	}
-	frag := fragmentOf(res.FinalURL)
-	if frag == "" {
-		frag = fragmentOf(target) // リダイレクトされても、元の "#..." の位置を表示する
-	}
-	if frag != "" {
+	if frag := fragmentOf(res.FinalURL); frag != "" {
 		if _, switched := a.scrollToAnchor(frag); switched && a.status == "" {
 			a.showJumpStatus(true)
 		}
@@ -421,12 +418,11 @@ func (a *App) rerender() {
 		a.setError(i18n.T("表示に失敗しました: %v", err))
 		return
 	}
-	top, _, _ := a.rowAt(a.scroll)
+	pos := a.position()
 	a.page, a.renderWidth = page, w
 	a.requestImages()
 	a.layoutImages()
-	a.scroll = a.rowOfLine(top)
-	a.clampScroll()
+	a.scrollTo(pos)
 }
 
 func renderResult(res *Result, opts core.RenderOptions) (*core.Page, error) {
@@ -578,8 +574,9 @@ func (a *App) reload() {
 	}
 }
 
-// syncHistory は履歴の現在位置を、リダイレクト等で変わった表示中ページの最終URLに合わせる。
+// syncHistory は読み直した後に、履歴の現在位置を、リダイレクト等で変わった表示中ページの最終URLに合わせる。
 func (a *App) syncHistory() {
+	a.history.NewDoc()
 	if cur, ok := a.history.Current(); ok && a.res != nil && cur != a.res.FinalURL {
 		a.history.ReplaceCurrent(a.res.FinalURL)
 	}
@@ -587,9 +584,13 @@ func (a *App) syncHistory() {
 
 func (a *App) toggle() {
 	a.digit = 0
+	atAnchor := a.position().AtAnchor
 	a.contentOnly = !a.contentOnly
 	a.rerender()
 	a.scroll = 0
+	if row, ok := a.anchorRow(); ok && atAnchor {
+		a.scroll = row
+	}
 	if a.page != nil && a.page.Simplified {
 		// リンクが使えない理由が分かるよう、切り替えても案内を残す。狭い画面で切れないよう先に書く
 		if a.contentOnly {
