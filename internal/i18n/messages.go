@@ -427,10 +427,10 @@ var messages = map[string][3]string{
 		":%s 不能带参数",
 		":%s에는 인수를 붙일 수 없습니다",
 	},
-	":%s には URL を1つ指定してください": {
-		"Specify one URL for :%s",
-		"请为 :%s 指定一个网址",
-		":%s에는 URL을 하나 지정하세요",
+	":%s には URL か検索語句を指定してください": {
+		"Specify a URL or search terms for :%s",
+		"请为 :%s 指定网址或搜索词",
+		":%s에는 URL이나 검색어를 지정하세요",
 	},
 	":fill には欄の番号と値を指定してください（例: :fill F1 python）": {
 		"Specify a field number and a value for :fill (example: :fill F1 python)",
@@ -810,6 +810,11 @@ var messages = map[string][3]string{
 		"Forward",
 		"前进",
 		"앞으로",
+	},
+	"1画面下へスクロール": {
+		"Scroll down one screen",
+		"向下滚动一屏",
+		"한 화면 아래로 스크롤",
 	},
 	"ページの先頭 / 末尾": {
 		"Top / bottom of the page",

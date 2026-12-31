@@ -56,6 +56,7 @@ go test -race ./... -count=1
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
+| `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（検索ボックス・使い方）と、埋め込んだ README の表示 |
 | `internal/core/markdown.go` | README の Markdown から HTML への変換 |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
@@ -191,6 +192,11 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 桁の計算には `core.RuneWidth` か `core.DisplayWidth` を使います。`len` や文字数で代用すると、
 全角文字や結合文字でリンクのクリック位置がずれます。
+
+### 貼り付け
+
+貼り付けた文字は、終了の知らせが届くまでためてから入力欄に入れます。キー操作・送信・確認への承認として扱わないでください。
+イベントを読み捨てる処理では、貼り付けの開始と終了だけは見落とさないようにします（残りがキー操作として働くため）。
 
 ### インストーラーとリリース
 

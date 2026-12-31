@@ -234,6 +234,9 @@ func (a *App) discardInput() {
 		switch ev := a.screen.PollEvent().(type) {
 		case *tcell.EventMouse:
 			a.prevButtons = ev.Buttons() // ボタンを離したことを見落とすと、次のクリックに反応しない
+		case *tcell.EventPaste:
+			// 貼り付けの途中までしか届いていないこともある。開始だけを捨てると、残りがキー操作として働く。
+			a.paste = pasteState{active: ev.Start(), drop: true, last: ev.When()}
 		case *tcell.EventResize:
 			resized = true
 		case nil:
