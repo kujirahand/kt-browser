@@ -1,11 +1,14 @@
 package core
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/mattn/go-runewidth"
 	"golang.org/x/net/html"
@@ -459,11 +462,9 @@ func TestRenderDeepNesting(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			src := "<p>top</p>" + strings.Repeat("<"+tt.tag+">", tt.n) + "deep" + strings.Repeat("</"+tt.tag+">", tt.n)
 			for _, contentOnly := range []bool{false, true} {
-				// panic しないことが主目的。パーサーが深すぎる文書をエラーにする場合も許容する
 				page, err := Render(strings.NewReader(src), nil, contentOnly, 80)
 				if err != nil {
-					t.Logf("contentOnly=%v: Render: %v", contentOnly, err)
-					continue
+					t.Fatalf("contentOnly=%v: Render: %v", contentOnly, err)
 				}
 				text := strings.Join(lineTexts(page), "\n")
 				if !strings.Contains(text, "top") {
@@ -1367,5 +1368,105 @@ func TestRenderLabelWrapAfterLongWord(t *testing.T) {
 	}
 	if len(page.Links) != 1 || page.Links[0].URL != "https://example.com/a" {
 		t.Fatalf("Links = %v", page.Links)
+	}
+}
+
+func TestRenderDeepNestingFallback(t *testing.T) {
+	cases := []struct {
+		name  string
+		open  string
+		close string
+		count int
+	}{
+		{"div", "<div>", "</div>", 600},
+		{"table", "<table><tr><td>", "</td></tr></table>", 200},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `<!doctype html><html><head><title>深い  ページ</title><style>.a{color:red}</style><script>var secret=1;</script></head>` +
+				`<body><template><title>無視タイトル</title>テンプレート内</template>` +
+				`<nav>ナビゲーション</nav>` +
+				`<p>先頭テキスト</p>` +
+				strings.Repeat(tc.open, tc.count) + `TOO_DEEP` + strings.Repeat(tc.close, tc.count) +
+				`<p>末尾テキスト <a href="https://example.com/next">リンク文言</a></p>` +
+				`<p>制御` + "\x1b[31m" + `除去</p>` +
+				`</body></html>`
+
+			for _, contentOnly := range []bool{false, true} {
+				page, err := Render(strings.NewReader(src), mustParseURL(t, "https://example.com/"), contentOnly, 80)
+				if err != nil {
+					t.Fatalf("contentOnly=%v: Render: %v", contentOnly, err)
+				}
+				if page.Title != "深い ページ" {
+					t.Errorf("contentOnly=%v: Title = %q, want %q", contentOnly, page.Title, "深い ページ")
+				}
+				if len(page.Links) != 0 {
+					t.Errorf("contentOnly=%v: フォールバック描画ではリンクを付けない想定: %+v", contentOnly, page.Links)
+				}
+				text := strings.Join(lineTexts(page), "\n")
+				for _, want := range []string{"先頭テキスト", "末尾テキスト", "リンク文言", "制御[31m除去"} {
+					if !strings.Contains(text, want) {
+						t.Errorf("contentOnly=%v: %q が表示されない: %q", contentOnly, want, text)
+					}
+				}
+				for _, unwanted := range []string{"TOO_DEEP", "color:red", "secret", "テンプレート内", "\x1b"} {
+					if strings.Contains(text, unwanted) {
+						t.Errorf("contentOnly=%v: %q が表示された: %q", contentOnly, unwanted, text)
+					}
+				}
+				hasNav := strings.Contains(text, "ナビゲーション")
+				if contentOnly && hasNav {
+					t.Errorf("contentOnly=true で nav が表示された: %q", text)
+				}
+				if !contentOnly && !hasNav {
+					t.Errorf("contentOnly=false で nav が表示されない: %q", text)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderDeepNestingFallbackNonSeekableAndUnclosedHead(t *testing.T) {
+	// </head> 省略かつ io.ReadSeeker でない入力でもフォールバック描画できること
+	src := `<head><title>省略ヘッド</title><p>本文前</p>` +
+		strings.Repeat("<div>", 600) + `TOO_DEEP` + strings.Repeat("</div>", 600) +
+		`<p>本文後</p>`
+	r := struct{ io.Reader }{strings.NewReader(src)}
+	page, err := Render(r, nil, false, 80)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if page.Title != "省略ヘッド" {
+		t.Errorf("Title = %q, want %q", page.Title, "省略ヘッド")
+	}
+	text := strings.Join(lineTexts(page), "\n")
+	if !strings.Contains(text, "本文前") || !strings.Contains(text, "本文後") {
+		t.Errorf("本文が欠落: %q", text)
+	}
+	if strings.Contains(text, "TOO_DEEP") {
+		t.Errorf("深さ上限を超えた部分が表示された: %q", text)
+	}
+}
+
+func TestRenderReadErrorNotMaskedByFallback(t *testing.T) {
+	wantErr := errors.New("boom")
+	_, err := Render(iotest.ErrReader(wantErr), nil, false, 80)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v, want %v", err, wantErr)
+	}
+}
+
+func TestRenderDeepNestingFallbackWorkBudget(t *testing.T) {
+	src := `<p>先頭</p>` + strings.Repeat("<div>", 600) + `TOO_DEEP` + strings.Repeat("</div>", 600) + `<p>末尾</p>`
+	page, err := renderWithBudgets(strings.NewReader(src), nil, false, 80, maxRenderCells, 500)
+	if err != nil {
+		t.Fatalf("renderWithBudgets: %v", err)
+	}
+	text := strings.Join(lineTexts(page), "\n")
+	if !strings.Contains(text, "先頭") {
+		t.Errorf("先頭が表示されない: %q", text)
+	}
+	if strings.Contains(text, "末尾") {
+		t.Errorf("処理量上限を超えて末尾まで処理された: %q", text)
 	}
 }
