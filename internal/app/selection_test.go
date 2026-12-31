@@ -1,0 +1,259 @@
+package app
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+)
+
+// newSelectApp は、コピーした文字を copied に記録するアプリを作る。
+func newSelectApp(t *testing.T, body string) (a *App, s tcell.SimulationScreen, copied *string) {
+	t.Helper()
+	a, s = newFindApp(t, 40, 12, "<main>"+body+"</main>")
+	copied = new(string)
+	a.clipboard = func(text string) (bool, error) { *copied = text; return true, nil }
+	return a, s, copied
+}
+
+func mouse(a *App, x, y int, b tcell.ButtonMask) {
+	a.handleMouse(tcell.NewEventMouse(x, y, b, tcell.ModNone))
+}
+
+func TestSelectKeys(t *testing.T) {
+	const body = "<p>abcde<br>あいう<br><br>xyz"
+	for _, c := range []struct{ keys, want string }{
+		{"vy", "a"},
+		{"vlly", "abc"},
+		{"vlljy", "abcde\nあい"},
+		{"vllvly", "cd"},                // v で選び直す
+		{"vllvhhy", "abc"},              // 後ろ向き
+		{"v$y", "abcde"},                // 行末
+		{"v$ly", "abcde\nあ"},            // 行の端で次の行へ
+		{"vjhy", "abcde"},               // 行の先頭で前の行へ
+		{"v$jjjy", "abcde\nあいう\n\nxyz"}, // 短い行を通っても桁を保つ
+		{"Vy", "abcde"},
+		{"Vjy", "abcde\nあいう"},
+		{"jVy", "abcde"}, // 1画面に収まるのでスクロールしない
+		{"vjVy", "abcde\nあいう"},
+		{"VjVy", "あいう"},
+		{"vllolly", "c"}, // o で反対の端を動かす
+		{"vGy", "abcde\nあいう\n\nxyz"},
+		{"vGvgy", "abcde\nあいう\n\nxyz"},
+		{"v0hky", "a"}, // 端より先へは動かない
+		{"vGllljy", "abcde\nあいう\n\nxyz"},
+	} {
+		a, _, copied := newSelectApp(t, body)
+		for _, r := range c.keys {
+			pressRune(a, r)
+		}
+		if *copied != c.want || a.sel != nil || a.statusErr || !strings.Contains(a.status, "コピーしました") {
+			t.Errorf("%s: %q, want %q (status = %q)", c.keys, *copied, c.want, a.status)
+		}
+	}
+}
+
+func TestSelectScroll(t *testing.T) {
+	a, _, copied := newSelectApp(t, numbered(50, 1))
+	pressKey(a, tcell.KeyPgDn)
+	top := a.page.Lines[a.scroll].Text
+	pressRune(a, 'V')
+	for range 30 {
+		pressKey(a, tcell.KeyDown)
+	}
+	if row := a.rowOfLine(a.sel.cursor.Line); row < a.scroll || row >= a.scroll+a.bodyHeight() {
+		t.Errorf("端が見えない: row = %d, scroll = %d", row, a.scroll)
+	}
+	pressRune(a, 'y')
+	if !strings.HasPrefix(*copied, top) || strings.Count(*copied, "これは検索の行") < 15 {
+		t.Errorf("copied = %q", *copied)
+	}
+}
+
+func TestSelectStartsAtMatch(t *testing.T) {
+	a, s, copied := newSelectApp(t, `<p>abc<p>read the <a href="/x">docs</a> now`)
+	typeKeys(a, "/the docs")
+	pressRune(a, 'v')
+	for range 9 {
+		pressRune(a, 'l')
+	}
+	a.draw()
+	if got := strings.Join(marked(s, styleSelection), "|"); got != "the docs" { // 番号は選択しているように見せない
+		t.Errorf("強調 = %q", got)
+	}
+	if x, y, visible := s.GetCursor(); !visible || y != 3 || x != 14 {
+		t.Errorf("カーソル = %d, %d, %v", x, y, visible)
+	}
+	pressRune(a, 'y')
+	if *copied != "the docs" || a.find.query == "" {
+		t.Errorf("copied = %q", *copied)
+	}
+}
+
+func TestSelectEnds(t *testing.T) {
+	a, s, copied := newSelectApp(t, "<p>abc<p>def")
+	for name, end := range map[string]func(){
+		"Esc":     func() { pressKey(a, tcell.KeyEscape) },
+		"q":       func() { pressRune(a, 'q') },
+		"URL入力":   func() { a.enterURLMode(); a.leaveInput() },
+		"再読込":     a.reload,
+		"表示の切り替え": a.toggle,
+		"画面の幅":    func() { s.SetSize(30, 12); a.resize() },
+	} {
+		pressRune(a, 'v')
+		if a.selecting() == nil {
+			t.Fatalf("%s: 選択を始められない", name)
+		}
+		end()
+		a.draw()
+		if a.selecting() != nil || a.quit {
+			t.Errorf("%s: 選択が残る", name)
+		}
+	}
+	pressRune(a, 'y')
+	if *copied != "" {
+		t.Errorf("選択していないのにコピーした: %q", *copied)
+	}
+	b, _ := newTestApp(t, 40, 12) // ページがないとき
+	pressRune(b, 'v')
+	mouse(b, 1, 1, tcell.Button1)
+	mouse(b, 3, 1, tcell.Button1)
+	mouse(b, 3, 1, tcell.ButtonNone)
+	if b.sel != nil {
+		t.Error("ページがないのに選択した")
+	}
+}
+
+func TestSelectMouse(t *testing.T) {
+	a, _, copied := newSelectApp(t, `<p><a href="/x">docs</a> abc<p>def`)
+	url := a.res.FinalURL
+	// リンクの文字からドラッグしても、リンクを開かない
+	mouse(a, 2, 1, tcell.Button1)
+	mouse(a, 3, 1, tcell.Button1)
+	mouse(a, 1, 3, tcell.Button1)
+	mouse(a, 1, 3, tcell.ButtonNone)
+	if a.res.FinalURL != url || a.selecting() == nil {
+		t.Fatalf("url = %q, status = %q", a.res.FinalURL, a.status)
+	}
+	pressRune(a, 'y')
+	if *copied != "docs abc\n\nde" {
+		t.Errorf("copied = %q", *copied)
+	}
+
+	// 選択中のクリックは、選択をやめるだけ
+	mouse(a, 8, 1, tcell.Button1)
+	mouse(a, 9, 1, tcell.Button1)
+	mouse(a, 9, 1, tcell.ButtonNone)
+	mouse(a, 3, 1, tcell.Button1)
+	mouse(a, 3, 1, tcell.ButtonNone)
+	if a.selecting() != nil || a.res.FinalURL != url {
+		t.Errorf("url = %q", a.res.FinalURL)
+	}
+
+	// 動かさずに離したら、リンクを開く。押しただけでは開かない
+	mouse(a, 3, 1, tcell.Button1)
+	mouse(a, 3, 1, tcell.Button1)
+	if a.res.FinalURL != url {
+		t.Error("押しただけで開いた")
+	}
+	mouse(a, 3, 1, tcell.ButtonNone)
+	if a.res.FinalURL != "https://h.test/x" {
+		t.Errorf("url = %q", a.res.FinalURL)
+	}
+}
+
+// ドラッグ中に端まで動かすかホイールを回すと、見えていなかった行まで選べる
+func TestSelectMouseScroll(t *testing.T) {
+	a, _, copied := newSelectApp(t, numbered(50, 1))
+	mouse(a, 0, 1, tcell.Button1)
+	for range 5 {
+		mouse(a, 5, 11, tcell.Button1)
+	}
+	if a.scroll != 5 {
+		t.Errorf("scroll = %d", a.scroll)
+	}
+	mouse(a, 5, 5, tcell.WheelDown)
+	mouse(a, 5, 9, tcell.Button1)
+	mouse(a, 5, 9, tcell.ButtonNone)
+	if a.scroll != 8 || a.selecting() == nil || a.sel.anchor.Line != 0 {
+		t.Fatalf("scroll = %d, sel = %+v", a.scroll, a.sel)
+	}
+	pressRune(a, 'y')
+	if strings.Count(*copied, "これは検索の行") != 8 {
+		t.Errorf("copied = %q", *copied)
+	}
+}
+
+func TestCopyFailure(t *testing.T) {
+	a, s, _ := newSelectApp(t, "<p>abc")
+	a.clipboard = func(string) (bool, error) { return false, errors.New("x") }
+	pressRune(a, 'v')
+	pressRune(a, 'y')
+	if !a.statusErr || a.selecting() == nil { // 選び直さずに、やり直せる
+		t.Errorf("status = %q", a.status)
+	}
+	a.clipboard = terminalClipboard(s)
+	pressRune(a, 'y')
+	if a.statusErr || !strings.Contains(a.status, "頼みました") || string(s.GetClipboardData()) != "a" {
+		t.Errorf("status = %q, clipboard = %q", a.status, s.GetClipboardData())
+	}
+	a.copyText(strings.Repeat("x", maxTerminalClipboard+1))
+	if !a.statusErr || string(s.GetClipboardData()) != "a" {
+		t.Errorf("status = %q", a.status)
+	}
+}
+
+func TestClipboardCommand(t *testing.T) {
+	for _, c := range []struct {
+		goos, env, installed string
+		want                 string
+	}{
+		{"darwin", "", "pbcopy", "pbcopy"},
+		{"darwin", "SSH_CONNECTION", "pbcopy", ""},
+		{"linux", "WAYLAND_DISPLAY DISPLAY", "wl-copy xclip", "wl-copy"},
+		{"linux", "WAYLAND_DISPLAY DISPLAY", "xclip", "xclip"},
+		{"linux", "DISPLAY", "wl-copy xsel", "xsel"},
+		{"linux", "", "wl-copy xclip", ""},
+		{"linux", "DISPLAY SSH_TTY", "xclip", ""},
+		{"windows", "", "", "powershell.exe"},
+	} {
+		has := func(list, s string) bool { return strings.Contains(" "+list+" ", " "+s+" ") }
+		args := clipboardCommand(c.goos, func(k string) string {
+			if has(c.env, k) {
+				return "x"
+			}
+			return ""
+		}, func(s string) bool { return has(c.installed, s) })
+		got := ""
+		if args != nil {
+			got = args[0]
+		}
+		if got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}
+
+// 環境変数の文字コードが UTF-8 でなくても、日本語が壊れないこと。利用者のクリップボードを変えないよう、別の領域を使う。
+func TestPbcopyJapanese(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS だけ")
+	}
+	for _, name := range []string{"LANG", "LC_CTYPE", "LC_ALL"} {
+		t.Setenv(name, "C")
+	}
+	const text = "日本語 😀\n2行目"
+	if err := runClipboardCommand([]string{"pbcopy", "-pboard", "ruler"}, text); err != nil {
+		t.Skip("クリップボードを使えない環境: ", err)
+	}
+	cmd := exec.Command("pbpaste", "-pboard", "ruler")
+	cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8")
+	if got, err := cmd.Output(); err != nil || !reflect.DeepEqual(string(got), text) {
+		t.Errorf("%q (%v)", got, err)
+	}
+}

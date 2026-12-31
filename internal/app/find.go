@@ -14,6 +14,7 @@ import (
 var (
 	styleMatch        = tcell.StyleDefault.Background(tcell.PaletteColor(222)).Foreground(tcell.PaletteColor(16))
 	styleCurrentMatch = tcell.StyleDefault.Background(tcell.PaletteColor(208)).Foreground(tcell.PaletteColor(16)).Bold(true)
+	styleSelection    = tcell.StyleDefault.Background(tcell.PaletteColor(153)).Foreground(tcell.PaletteColor(16))
 )
 
 // findState はページ内検索の状態。query が空なら検索していない。
@@ -28,7 +29,8 @@ type findState struct {
 // findMark は1行の中の、強調する桁の範囲 [start, end)。
 type findMark struct {
 	start, end int
-	current    bool
+	current    bool // 検索の今の候補
+	selected   bool // 検索ではなく、選択範囲
 }
 
 // findText は query を探し、画面の先頭より後の最初の候補へ移動する。
