@@ -149,6 +149,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `:` or `：` | Command mode |
 | mouse wheel | Scroll |
 | drag | [Select](#select-and-copy) |
+| point at a link | Show its URL at the bottom of the screen without opening it (only in terminals that report pointer movement) |
 
 In URL / command input: `Enter` submits, `Esc` cancels, `←` `→` `Home` `End`
 (`Ctrl+A` / `Ctrl+E`) move the cursor, `Backspace` / `Delete` delete, `Ctrl+U`
@@ -271,6 +272,7 @@ return to the page you were reading.
 | `:bookmark`, `:bookmark MEMO` | Add the current page to the [bookmarks](#bookmarks) |
 | `:bookmarks` | Show the list of bookmarks |
 | `:unbookmark`, `:unbookmark N` | Remove the bookmark of the current page (of link N) |
+| `:url N` | Show the URL of link N at the bottom of the screen without opening it |
 | `:copy`, `:copy N` | [Copy](#select-and-copy) the URL of the current page (of link N) |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
