@@ -8,6 +8,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // maxFieldRunes はフォームの欄を編集するときの最大文字数。textarea には長い文章が入っていることがあるので、
@@ -21,7 +22,7 @@ func (a *App) field(number int) (core.FieldRef, *core.Field, bool) {
 			return ref, &a.page.Forms[ref.Form].Fields[ref.Field], true
 		}
 	}
-	a.setError(fmt.Sprintf("欄の番号 F%d はありません", number))
+	a.setError(i18n.T("欄の番号 F%d はありません", number))
 	return core.FieldRef{}, nil, false
 }
 
@@ -43,28 +44,28 @@ func (a *App) activateField(number int) {
 	case f.Type == "radio":
 		a.setField(number, ref, core.FieldValue{Checked: true})
 	case f.Type == "select" && f.Multiple:
-		a.setError("複数選択の欄は変更できません（今の選択のまま送信できます）")
+		a.setError(i18n.T("複数選択の欄は変更できません（今の選択のまま送信できます）"))
 	case f.Type == "select":
 		next, ok := f.NextOption(a.formValues, ref)
 		if !ok {
-			a.setError(fmt.Sprintf("F%d には選べる項目がありません", number))
+			a.setError(i18n.T("F%d には選べる項目がありません", number))
 			return
 		}
 		a.setField(number, ref, core.FieldValue{Option: next})
 	case f.Type == "file":
-		a.setError("ファイルの選択には対応していません")
+		a.setError(i18n.T("ファイルの選択には対応していません"))
 	default: // reset と button
-		a.setError(fmt.Sprintf("F%d のボタンには対応していません", number))
+		a.setError(i18n.T("F%d のボタンには対応していません", number))
 	}
 }
 
 func (a *App) editable(number int, f *core.Field) bool {
 	switch {
 	case f.Disabled:
-		a.setError(fmt.Sprintf("F%d は無効な欄です", number))
+		a.setError(i18n.T("F%d は無効な欄です", number))
 		return false
 	case f.ReadOnly && f.IsText():
-		a.setError(fmt.Sprintf("F%d は読み取り専用です", number))
+		a.setError(i18n.T("F%d は読み取り専用です", number))
 		return false
 	}
 	return true
@@ -76,14 +77,14 @@ func (a *App) setField(number int, ref core.FieldRef, value core.FieldValue) {
 		a.formValues = core.FormValues{}
 	}
 	a.formValues.Set(a.page.Forms, ref, value)
-	a.setStatus(fmt.Sprintf("F%d を変更しました", number))
+	a.setStatus(i18n.T("F%d を変更しました", number))
 	a.rerender()
 }
 
 func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
 	value := []rune(f.CurrentText(a.formValues, ref))
 	if len(value) > maxFieldRunes {
-		a.setError(fmt.Sprintf("F%d は %d 文字を超えるため編集できません", number, maxFieldRunes))
+		a.setError(i18n.T("F%d は %d 文字を超えるため編集できません", number, maxFieldRunes))
 		return
 	}
 	a.enterInput(modeField)
@@ -92,7 +93,7 @@ func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
 	}
 	a.editing, a.editLabel = ref, fmt.Sprintf("[F%d]%s", number, f.DisplayName())
 	a.input, a.cursor = value, len(value)
-	a.setStatus("Enter で確定、Esc で取り消し")
+	a.setStatus(i18n.T("Enter で確定、Esc で取り消し"))
 }
 
 func (a *App) commitField(text string) {
@@ -115,18 +116,18 @@ func (a *App) fillField(number int, text string) {
 	switch {
 	case f.Type == "password":
 		// コマンドの入力欄は伏字にならない
-		a.setError(fmt.Sprintf("パスワードは :F%d か、欄のクリックで入力してください", number))
+		a.setError(i18n.T("パスワードは :F%d か、欄のクリックで入力してください", number))
 	case f.IsText():
 		a.setField(number, ref, core.FieldValue{Text: text})
 	case f.Type == "select" && !f.Multiple:
 		option, ok := f.FindOption(text)
 		if !ok {
-			a.setError(fmt.Sprintf("F%d にその項目はありません", number))
+			a.setError(i18n.T("F%d にその項目はありません", number))
 			return
 		}
 		a.setField(number, ref, core.FieldValue{Option: option})
 	default:
-		a.setError(fmt.Sprintf("F%d に値は入れられません（:F%d で操作できます）", number, number))
+		a.setError(i18n.T("F%d に値は入れられません（:F%d で操作できます）", number, number))
 	}
 }
 
@@ -138,9 +139,9 @@ func (a *App) submitForm(n int) {
 	}
 	switch {
 	case len(forms) == 0:
-		a.setError("送信できるフォームがありません")
+		a.setError(i18n.T("送信できるフォームがありません"))
 	case n > len(forms):
-		a.setError(fmt.Sprintf("%d 番目のフォームはありません", n))
+		a.setError(i18n.T("%d 番目のフォームはありません", n))
 	default:
 		a.submit(core.FieldRef{Form: forms[n-1], Field: -1})
 	}

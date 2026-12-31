@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // Target は入力から決めた移動先。
@@ -23,7 +25,7 @@ type credentialError struct {
 	clear bool   // 確認するまでもなく認証情報とみなすなら true
 }
 
-func (e *credentialError) Error() string { return "無効なURLです" }
+func (e *credentialError) Error() string { return i18n.T("無効なURLです") }
 
 // ResolveInput はアドレス欄・コマンド・起動引数の入力を移動先に変換する。NormalizeInput と違い、
 // 認証情報かどうか曖昧な入力はエラーにせず、Confirm を true にして利用者の判断に任せる。
@@ -52,7 +54,7 @@ func ResolveInput(input string, base *url.URL) (Target, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return Target{}, errors.New("無効なURLです")
+		return Target{}, i18n.Error("無効なURLです")
 	}
 	// 絶対 URL は NormalizeInput では調べないので、送信関門で止まる前にここで同じ判定をする。
 	if err := CheckURLCredentials(u, false); err != nil {

@@ -1,9 +1,10 @@
 package core
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // CommandKind はコマンドの種類。
@@ -43,13 +44,13 @@ func ParseCommand(s string) (Command, error) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), ":")
 	fields := strings.Fields(s)
 	if len(fields) == 0 {
-		return Command{}, fmt.Errorf("コマンドが空です")
+		return Command{}, i18n.Errorf("コマンドが空です")
 	}
 	name, args := fields[0], fields[1:]
 
 	noArgs := func(kind CommandKind) (Command, error) {
 		if len(args) > 0 {
-			return Command{}, fmt.Errorf(":%s に引数は指定できません", name)
+			return Command{}, i18n.Errorf(":%s に引数は指定できません", name)
 		}
 		return Command{Kind: kind}, nil
 	}
@@ -67,7 +68,7 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdToggle)
 	case "open", "o":
 		if len(args) != 1 {
-			return Command{}, fmt.Errorf(":%s には URL を1つ指定してください", name)
+			return Command{}, i18n.Errorf(":%s には URL を1つ指定してください", name)
 		}
 		return Command{Kind: CmdOpen, URL: args[0]}, nil
 	}
@@ -80,7 +81,7 @@ func ParseCommand(s string) (Command, error) {
 		}
 		if !ok {
 			// 番号を忘れて値だけを書いた場合に備え、入力の内容は出さない
-			return Command{}, fmt.Errorf(":fill には欄の番号と値を指定してください（例: :fill F1 python）")
+			return Command{}, i18n.Errorf(":fill には欄の番号と値を指定してください（例: :fill F1 python）")
 		}
 		// 値の中の連続した空白を保つため、分割した args ではなく元の文字列から取り出す
 		_, rest, _ := strings.Cut(s, name)
@@ -92,13 +93,13 @@ func ParseCommand(s string) (Command, error) {
 		}
 		n, err := strconv.Atoi(args[0])
 		if len(args) > 1 || !isDigits(args[0]) || err != nil || n < 1 {
-			return Command{}, fmt.Errorf(":submit にはフォームの番号を指定してください（例: :submit 2）")
+			return Command{}, i18n.Errorf(":submit にはフォームの番号を指定してください（例: :submit 2）")
 		}
 		return Command{Kind: CmdSubmit, Form: n}, nil
 	}
 	if n, ok := fieldNumber(name); ok && !isDigits(name) {
 		if len(args) > 0 {
-			return Command{}, fmt.Errorf(":F%d に引数は指定できません。値を入れるには :fill F%d 値 を使ってください", n, n)
+			return Command{}, i18n.Errorf(":F%d に引数は指定できません。値を入れるには :fill F%d 値 を使ってください", n, n)
 		}
 		return Command{Kind: CmdField, Field: n}, nil
 	}
@@ -106,14 +107,14 @@ func ParseCommand(s string) (Command, error) {
 	if isDigits(name) {
 		n, err := strconv.Atoi(name)
 		if err != nil || n < 1 {
-			return Command{}, fmt.Errorf("リンク番号が不正です: %s", name)
+			return Command{}, i18n.Errorf("リンク番号が不正です: %s", name)
 		}
 		if len(args) > 0 {
-			return Command{}, fmt.Errorf(":%s に引数は指定できません", name)
+			return Command{}, i18n.Errorf(":%s に引数は指定できません", name)
 		}
 		return Command{Kind: CmdFollow, Link: n}, nil
 	}
-	return Command{}, fmt.Errorf("不明なコマンドです")
+	return Command{}, i18n.Errorf("不明なコマンドです")
 }
 
 // fieldNumber は "F1" "f1" "1" の形の欄の番号を返す。

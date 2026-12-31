@@ -11,6 +11,8 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
 // 描画の安全上限。極端に深い・大きいページで時間やメモリを使い切らないようにする。
@@ -694,9 +696,9 @@ func (rd *renderer) image(n *html.Node) {
 		return
 	}
 	if alt == "" {
-		rd.imageText("[画像]")
+		rd.imageText(i18n.T("[画像]"))
 	} else {
-		rd.imageText("[画像: " + alt + "]")
+		rd.imageText(i18n.T("[画像: %s]", alt))
 	}
 	if target, ok := rd.imageURL(n); ok {
 		rd.pendingImages = append(rd.pendingImages, target)
