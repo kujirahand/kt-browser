@@ -21,7 +21,15 @@ var (
 	ErrBookmarkTable    = i18n.Error("設定ファイルの [bookmark] を読み取れません")
 	ErrFrontPage        = i18n.Error("FrontPage の値は、引用符で囲んで1行に書いてください")
 	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
+	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
 )
+
+// ColorConfig は設定ファイルの [color] にある色の指定。空文字は未指定を表す。
+type ColorConfig struct {
+	Link        string
+	LinkLabelFG string
+	LinkLabelBG string
+}
 
 // Bookmark は設定ファイル（TOML）の [bookmark] にある `0 = {"title" = "…", "url" = "…", "memo" = "…"}` の1行。
 type Bookmark struct {
@@ -37,10 +45,12 @@ type configFile struct {
 	next    int // 次に追加するブックマークの番号。使われている番号より大きい
 	last    int // [bookmark] の最後の項目が終わる行。項目がなければ header
 
-	frontPage     string // [ui] の FrontPage
-	badFrontPage  bool   // FrontPage が、1行に書いた文字列でない
-	cursorMode    bool   // [ui] の cursor_mode
-	badCursorMode bool   // cursor_mode が true / false でない
+	frontPage     string      // [ui] の FrontPage
+	badFrontPage  bool        // FrontPage が、1行に書いた文字列でない
+	cursorMode    bool        // [ui] の cursor_mode
+	badCursorMode bool        // cursor_mode が true / false でない
+	colors        ColorConfig // [color] の色の指定
+	badColor      bool        // [color] の値が、1行に書いた文字列でない
 }
 
 type bookmarkLine struct {
@@ -52,7 +62,7 @@ type bookmarkLine struct {
 func parseConfig(src string) (*configFile, error) {
 	c := &configFile{header: -1, last: -1}
 	table, root := false, true // [bookmark] の中か、最初の見出しより前か
-	ui := false                // [ui] の中か
+	ui, color := false, false  // [ui]・[color] の中か
 	quote, depth := "", 0      // 行をまたいで開いている文字列の引用符と、括弧の数
 	for line := range strings.Lines(src) {
 		n := len(c.lines)
@@ -88,6 +98,7 @@ func parseConfig(src string) (*configFile, error) {
 			}
 			table = keys[0] == "bookmark"
 			ui = keys[0] == "ui" && len(keys) == 1 && !array
+			color = keys[0] == "color" && len(keys) == 1 && !array
 			if table {
 				if array || len(keys) > 1 || c.header >= 0 {
 					return nil, ErrBookmarkTable
@@ -114,6 +125,25 @@ func parseConfig(src string) (*configFile, error) {
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "cursor_mode") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, ok := parseConfigBool(rest)
 			c.cursorMode, c.badCursorMode = value, !ok
+		}
+		if color && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "color" {
+			var dst *string
+			switch strings.ToLower(keys[len(keys)-1]) {
+			case "link":
+				dst = &c.colors.Link
+			case "link_label_fg":
+				dst = &c.colors.LinkLabelFG
+			case "link_label_bg":
+				dst = &c.colors.LinkLabelBG
+			}
+			if dst != nil {
+				value, after, ok := parseConfigString(rest)
+				if !ok || !blankOrComment(after) {
+					*dst, c.badColor = "", true
+				} else {
+					*dst = strings.TrimSpace(value)
+				}
+			}
 		}
 		if !table {
 			continue
@@ -362,6 +392,19 @@ func ParseCursorMode(src string) (bool, error) {
 		return false, err
 	}
 	return c.cursorMode, nil
+}
+
+// ParseColors は設定ファイルの内容 src から、[color] の色の指定を返す。
+// 文字列でない項目があるときは、読めた項目とともに ErrColor を返す。
+func ParseColors(src string) (ColorConfig, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		return ColorConfig{}, err
+	}
+	if c.badColor {
+		return c.colors, ErrColor
+	}
+	return c.colors, nil
 }
 
 // AddBookmark は src の [bookmark] の最後に b を加えた内容を返す。[bookmark] がなければ、ファイルの末尾に作る。

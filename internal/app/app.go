@@ -45,7 +45,7 @@ var (
 	styleBarDisabled = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorGray)
 	styleBarError    = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorMaroon).Bold(true)
 	styleLink        = tcell.StyleDefault.Foreground(tcell.ColorBlue).Underline(true)
-	styleLinkLabel   = tcell.StyleDefault.Background(tcell.ColorOlive).Foreground(tcell.ColorWhite).Bold(true)
+	styleLinkLabel   = tcell.StyleDefault.Background(tcell.ColorBlue).Foreground(tcell.ColorWhite).Bold(true)
 	stylePrompt      = tcell.StyleDefault.Bold(true)
 	styleField       = tcell.StyleDefault.Underline(true)
 	styleFieldLabel  = styleLinkLabel
@@ -99,6 +99,7 @@ type App struct {
 	pageImages
 	bookmarks         bookmarkStore
 	defaultCursorMode bool // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
+	theme             appTheme
 	sel               *selection
 	drag              mouseDrag
 	link              linkInfo
@@ -156,6 +157,7 @@ func Run(opts Options) error {
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.bookmarks.path = i18n.ConfigPath()
 	a.loadCursorMode()
+	a.loadColors()
 	a.clipboard = systemClipboard(s)
 	a.browser = systemBrowser
 	if !opts.NoCache {
@@ -181,6 +183,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		noImages:    opts.NoImages,
 		noCache:     opts.NoCache,
 		imageCache:  imgCache,
+		theme:       defaultTheme(),
 		contentOnly: true,
 		wrapPre:     true,
 	}
@@ -1665,12 +1668,12 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 	if len(marks) > 0 && marks[0].selected {
 		sel, marks = marks[0], marks[1:]
 	}
-	text, link, inputField, inputLabel := styleText, styleLink, styleField, styleFieldLabel
+	text, link, linkLabel, inputField, inputLabel := styleText, a.theme.link, a.theme.linkLabel, styleField, a.theme.fieldLabel
 	if line.Heading > 0 {
 		text = headingStyle(line.Heading)
 		link = text.Foreground(tcell.PaletteColor(159)).Underline(true) // 青は帯の上で読みにくいので水色にする
 		inputField = text.Underline(true)
-		inputLabel = styleFieldLabel.Reverse(true) // <h2> の帯と同じ青緑なので、反転して見分ける
+		inputLabel = a.theme.fieldLabel.Reverse(true) // <h2> の帯と見分けやすくするため反転する
 	}
 	rw := a.newRowWriter(0, y, w)
 	field := 0 // 次に描画する可能性のある欄の範囲
@@ -1711,7 +1714,7 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 		case inField:
 			style = inputField
 		case active && col < labelEnd:
-			style = styleLinkLabel
+			style = linkLabel
 		case active:
 			style = link
 		}

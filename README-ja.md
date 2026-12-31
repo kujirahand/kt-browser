@@ -420,6 +420,11 @@ language = "ja"
 FrontPage = "https://example.com"
 cursor_mode = false
 
+[color]
+link = "blue"
+link_label_fg = "white"
+link_label_bg = "blue"
+
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
 ```
@@ -429,6 +434,7 @@ cursor_mode = false
 | `[ui]` の `language` | [表示言語](#表示言語)。`en`、`ja`、`zh`、`ko` のどれか |
 | `[ui]` の `FrontPage` | [起動直後のページ](#起動直後のページ)。URL か Markdown ファイル |
 | `[ui]` の `cursor_mode` | `true` にすると、ページを開いたときに[カーソルモード](#選択とコピー)で始める（既定は `false`） |
+| `[color]` | [色の設定](#色の設定)。リンク文字とリンク番号の色 |
 | `[bookmark]` | [ブックマーク](#ブックマーク) |
 
 - 環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/kt-browser/config.toml` を使います。別のファイルを使うには、
@@ -436,6 +442,18 @@ cursor_mode = false
 - 以前の `~/.config/ktb/config.toml` は読みません。言語を設定していた場合は、新しいファイルに移してください。
 - Windows でも場所は同じです（ユーザーのフォルダーの中の `.config`）。
 - [Cookie](#cookie) と[キャッシュ](#キャッシュ)は、別の場所に保存します。
+
+### 色の設定
+
+端末の配色によってはリンク番号が見づらいことがあるため、`[color]` で色を変更できます。
+
+| 設定 | 内容 | 既定 |
+| --- | --- | --- |
+| `link` | リンク文字の色 | `"blue"` |
+| `link_label_fg` | リンク番号（とフォーム欄の番号）の文字色 | `"white"` |
+| `link_label_bg` | リンク番号（とフォーム欄の番号）の背景色 | `"blue"` |
+
+値には色名（`"blue"`、`"cyan"`、`"white"`、`"black"` など）、16進数（`"#005f87"`、`"#0f8"`）、256色番号（`"0"`〜`"255"`）、または端末の既定色を使う `"default"` を文字列で指定します。読めない値は無視し、既定の色を使います。
 
 ### 起動直後のページ
 

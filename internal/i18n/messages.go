@@ -802,6 +802,11 @@ var messages = map[string][3]string{
 		"请为 cursor_mode 填写 true 或 false",
 		"cursor_mode 값은 true 또는 false로 쓰세요",
 	},
+	"色の指定は、引用符で囲んで1行に書いてください": {
+		"Write color values in quotes on one line",
+		"请将颜色值用引号括起来写在一行内",
+		"색상 값은 따옴표로 묶어 한 줄에 쓰세요",
+	},
 	"Enter で検索、Esc で取り消し": {
 		"Enter to search, Esc to cancel",
 		"按 Enter 搜索，按 Esc 取消",

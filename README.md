@@ -432,6 +432,11 @@ language = "en"
 FrontPage = "https://example.com"
 cursor_mode = false
 
+[color]
+link = "blue"
+link_label_fg = "white"
+link_label_bg = "blue"
+
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
 ```
@@ -441,6 +446,7 @@ cursor_mode = false
 | `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
 | `FrontPage` in `[ui]` | [Front page](#front-page): a URL or a Markdown file |
 | `cursor_mode` in `[ui]` | Set to `true` to start pages in [cursor mode](#select-and-copy) (default `false`) |
+| `[color]` | [Color settings](#color-settings) for link text and link numbers |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
 - If the environment variable `XDG_CONFIG_HOME` is set, KTB uses `$XDG_CONFIG_HOME/kt-browser/config.toml`. To use another file,
@@ -448,6 +454,18 @@ cursor_mode = false
 - The former location, `~/.config/ktb/config.toml`, is no longer read. If you set the language there, move it to the new file.
 - The location is the same on Windows (`.config` in your user folder).
 - [Cookies](#cookies) and the [cache](#cache) are saved in other places.
+
+### Color settings
+
+Because link numbers can be hard to read depending on your terminal's color scheme, you can customize colors under `[color]`.
+
+| Setting | Content | Default |
+| --- | --- | --- |
+| `link` | Foreground color of link text | `"blue"` |
+| `link_label_fg` | Foreground color of link numbers (and form field labels) | `"white"` |
+| `link_label_bg` | Background color of link numbers (and form field labels) | `"blue"` |
+
+Write each value as a string: a color name (`"blue"`, `"cyan"`, `"white"`, `"black"`, etc.), a hex color (`"#005f87"`, `"#0f8"`), a 256-color palette index (`"0"`–`"255"`), or `"default"` for the terminal's default color. Unrecognized values are ignored and fall back to the defaults.
 
 ### Front page
 
