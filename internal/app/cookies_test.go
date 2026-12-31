@@ -301,6 +301,49 @@ func TestCookiePendingDeletes(t *testing.T) {
 	}
 }
 
+// 保存ファイルを読めない間に受け取った削除も、後で反映する。
+func TestCookieDeleteWhileUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	path, away := filepath.Join(dir, "cookies.txt"), filepath.Join(dir, "away")
+	receive(t, newCookieJar(path), "https://a.test/", "sid=login; Path=/")
+	if err := os.Rename(path, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "sid=; Max-Age=0; Path=/")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(away, path); err != nil {
+		t.Fatal(err)
+	}
+	j.flush()
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// 件数の上限を超えたファイルでも、https 用の Cookie を http の応答から守る。
+func TestCookieFileOverLimitSecure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	body := cookieFileHeader + "\na.test\tFALSE\t/\tTRUE\t\tsid\tlogin\n"
+	for i := range maxCookiesPerDomain {
+		body += fmt.Sprintf("a.test\tFALSE\t/\tFALSE\t\tc%d\t1\n", i)
+	}
+	j := newCookieJar("")
+	j.path = path
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, j, "http://a.test/", "sid=plain; Path=/")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); strings.Contains(got, "plain") {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
