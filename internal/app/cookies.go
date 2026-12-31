@@ -312,8 +312,7 @@ func (j *cookieJar) refresh(now time.Time) bool {
 	for _, up := range j.pending {
 		set.apply(up, now)
 	}
-	set.prune(now)
-	j.set = set
+	j.set = set // 件数は、受け取った Cookie を反映した後で減らす
 	return true
 }
 
@@ -581,8 +580,8 @@ func (j *cookieJar) save(updates []cookieUpdate) error {
 			d, exists := merged.data[up.key]
 			changed = changed || existed != exists || old != d
 		}
-		merged.prune(now)
 	}
+	merged.prune(now)
 	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
 		if err := replaceCookieFile(path, &merged); err != nil {
 			return err
