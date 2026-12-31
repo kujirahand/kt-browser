@@ -493,6 +493,25 @@ func TestCookieEvictionInsecureOverPending(t *testing.T) {
 	}
 }
 
+// http の応答で拒否した Cookie は、保存待ちの Cookie の優先度を下げない。
+func TestCookieEvictionIgnoresRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	j := newCookieJar(path)
+	now := time.Now()
+	lines := []string{"sid=root; Secure; Path=/"}
+	for i := range maxCookiesPerDomain - 1 {
+		lines = append(lines, fmt.Sprintf("s%d=1; Secure; Path=/", i))
+	}
+	receive(t, j, "https://a.test/", lines...)
+	j.retryAt = now.Add(time.Second)
+	receive(t, j, "https://a.test/app", "sid=login; Path=/app")
+	j.now = func() time.Time { return now.Add(2 * time.Second) }
+	receive(t, j, "http://a.test/app", "sid=changed; Path=/app")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/app")); !strings.HasPrefix(got, "sid=login") {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cookies.txt")
