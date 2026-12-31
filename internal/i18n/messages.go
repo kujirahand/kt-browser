@@ -1081,6 +1081,21 @@ var messages = map[string][3]string{
 		"上一条 / 下一条输入",
 		"이전 입력 / 다음 입력",
 	},
+	"整形済みテキストの長い行を折り返します": {
+		"Long lines of preformatted text are wrapped",
+		"预格式化文本的长行将自动换行",
+		"서식 있는 텍스트의 긴 줄을 줄바꿈합니다",
+	},
+	"整形済みテキストの長い行を折り返しません": {
+		"Long lines of preformatted text are not wrapped",
+		"预格式化文本的长行不换行",
+		"서식 있는 텍스트의 긴 줄을 줄바꿈하지 않습니다",
+	},
+	"整形済みテキストの長い行の折り返しの切り替え": {
+		"Toggle wrapping of long lines of preformatted text",
+		"切换预格式化文本长行的换行",
+		"서식 있는 텍스트의 긴 줄 줄바꿈 전환",
+	},
 	"ページ内検索": {
 		"Find in page",
 		"页内查找",

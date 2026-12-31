@@ -209,7 +209,8 @@ type renderer struct {
 	linkText    strings.Builder
 
 	pre       int
-	inline    int // 表の行の中など、ブロック要素でも改行しない
+	wrapPre   bool // RenderOptions.WrapPre
+	inline    int  // 表の行の中など、ブロック要素でも改行しない
 	listDepth int
 	depth     int  // 辿っている要素の深さ
 	work      *int // パス間で共有する残り処理量。nil はフォールバック描画
@@ -246,6 +247,7 @@ type RenderOptions struct {
 	Images      bool // RenderWithImages と同じ
 	Width       int
 	Values      FormValues // フォームの欄に入れた値
+	WrapPre     bool       // <pre> の長い行を Width で折り返す。false なら、画面の右端から先は見えない
 
 	plainTables bool // 表の列をそろえない（簡易描画と比べるテスト用）
 }
@@ -273,7 +275,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	}
 	doc, err := html.ParseWithOptions(bytes.NewReader(src), html.ParseOptionEnableScripting(false))
 	if err != nil {
-		return renderTokensFallback(bytes.NewReader(src), contentOnly, width, workBudget)
+		return renderTokens(bytes.NewReader(src), opts, workBudget)
 	}
 	page := base
 	base = documentBase(doc, page)
@@ -294,7 +296,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	linkDigits := minLinkDigits
 	newRenderer := func() *renderer {
 		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images,
-			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables}
+			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables, wrapPre: opts.WrapPre}
 	}
 	var rd *renderer
 	var lines []Line
@@ -1157,27 +1159,43 @@ func (rd *renderer) flushPre() {
 	rd.runs, rd.zeroRun = nil, 0
 	start := len(rd.lines)
 	var row preRow
-	// emit は row を1行として追加する。打ち切ったら false。
-	emit := func() bool {
-		cells := row.cells
-		row = preRow{}
+	// add は cells を画面の1行として追加する。wrapped は、折り返した続きの行であることを示す。打ち切ったら false。
+	add := func(cells []cell, wrapped bool) bool {
 		if len(rd.lines) >= MaxLines || rd.cells >= MaxCells {
 			return false
 		}
-		if len(cells) == 0 && len(rd.lines) == start { // 先頭の空行は数えない
-			return true
+		prefix := ""
+		if wrapped {
+			prefix = preIndent(rd.width)
 		}
-		w := cellsWidth(cells)
+		w := DisplayWidth(prefix) + cellsWidth(cells)
 		full := rd.cells+w > MaxCells
 		if full { // 収まる分だけ残して打ち切る
-			cells = truncateCells(cells, MaxCells-rd.cells)
-			w = cellsWidth(cells)
+			cells = truncateCells(cells, MaxCells-rd.cells-DisplayWidth(prefix))
 		}
-		rd.appendLines(toLineTracked("", cells, func(c cell, end int) { rd.recordCell(c, len(rd.lines), end) }))
+		line := toLineTracked(prefix, cells, func(c cell, end int) { rd.recordCell(c, len(rd.lines), end) })
+		line.Wrapped, line.Indent = wrapped, DisplayWidth(prefix)
+		rd.appendLines(line)
 		rd.cells += w
 		if full {
 			rd.cells = MaxCells
-			return false
+		}
+		return !full
+	}
+	// emit は row を、必要なら折り返して追加する。打ち切ったら false。
+	emit := func() bool {
+		cells := row.cells
+		row = preRow{}
+		if len(cells) == 0 && len(rd.lines) == start { // 先頭の空行は数えない
+			return len(rd.lines) < MaxLines && rd.cells < MaxCells
+		}
+		if !rd.wrapPre || rd.width <= 0 || cellsWidth(cells) <= rd.width {
+			return add(cells, false)
+		}
+		for i, part := range splitPre(trimRightSpace(cells), rd.width) { // 幅をそろえるための行末の空白だけで、行を増やさない
+			if !add(part, i > 0) {
+				return false
+			}
 		}
 		return true
 	}
@@ -1199,6 +1217,36 @@ func (rd *renderer) flushPre() {
 		rd.lines = rd.lines[:len(rd.lines)-1]
 	}
 	rd.placeImages()
+}
+
+// preIndent は、<pre> の行を折り返した続きの行の先頭に付ける印を返す。コードなどで、元の改行と見分けられるようにする。
+// Line.Indent に桁数を入れるので、検索とコピーの対象にはならない。狭い画面では、文字の場所を残すため付けない。
+func preIndent(width int) string {
+	if width < 16 {
+		return ""
+	}
+	return "↳ "
+}
+
+// splitPre は整形済みテキストの1行を、width 桁に収まる長さに分ける。空白にも意味があるので、語の途中かどうかに
+// かかわらず、端まで詰めて分ける。リンクと欄の番号は、途中で分けない。
+func splitPre(cells []cell, width int) [][]cell {
+	var rows [][]cell
+	room := width // 今の行に入る桁数
+	start, used := 0, 0
+	for i, c := range cells {
+		w := RuneWidth(c.r)
+		need := w
+		if label := unbrokenLabelWidth(cells, i); label <= width-DisplayWidth(preIndent(width)) {
+			need = max(need, label)
+		}
+		if w > 0 && i > start && used+need > room { // 幅0の結合文字は、前の文字と離さない
+			rows = append(rows, cells[start:i])
+			start, used, room = i, 0, width-DisplayWidth(preIndent(width))
+		}
+		used += w
+	}
+	return append(rows, cells[start:])
 }
 
 func (rd *renderer) blankLine() {

@@ -6,9 +6,10 @@ type Position struct {
 	Chars int  // その行より前にある本文の文字数（Page.Chars の合計）
 	Blank bool // 空行だった
 
-	// 次の3つが同じ表示なら、Line がそのまま使える
+	// 次の4つが同じ表示なら、Line がそのまま使える
 	Width       int
 	Images      bool
+	WrapPre     bool // <pre> の長い行を折り返す表示だった
 	ContentOnly bool // 「本文のみ」の表示だった。範囲が違うと、Chars も別の場所を指す
 
 	AtAnchor bool // URL の "#..." が指す位置だった

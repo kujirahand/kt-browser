@@ -36,7 +36,7 @@ func (a *App) scrollToAnchor(frag string) (found, switched bool) {
 	line, ok := a.page.Anchor(frag)
 	if !ok && a.contentOnly {
 		w, _ := a.screen.Size()
-		full, err := renderResult(a.res, core.RenderOptions{Images: a.imagesEnabled(), Width: w, Values: a.formValues})
+		full, err := renderResult(a.res, a.renderOptions(false, w, a.formValues))
 		if err != nil {
 			return false, false
 		}

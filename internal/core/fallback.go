@@ -69,8 +69,14 @@ type fallback struct {
 // 描画。トークナイザーでテキストだけを取り出し、リンクは付けずに表示する。
 // 深さが maxDepth に達した部分のテキストは通常描画と同じく出力しない。
 func renderTokensFallback(r io.Reader, contentOnly bool, width, workBudget int) (*Page, error) {
+	return renderTokens(r, RenderOptions{ContentOnly: contentOnly, Width: width}, workBudget)
+}
+
+// renderTokens は opts のうち、ContentOnly・Width・WrapPre だけに従う。
+func renderTokens(r io.Reader, opts RenderOptions, workBudget int) (*Page, error) {
+	contentOnly := opts.ContentOnly
 	f := &fallback{
-		rd:          &renderer{width: width, contentOnly: contentOnly, disableAll: true, work: &workBudget},
+		rd:          &renderer{width: opts.Width, wrapPre: opts.WrapPre, contentOnly: contentOnly, disableAll: true, work: &workBudget},
 		contentOnly: contentOnly,
 		open:        map[atom.Atom][]int32{},
 	}
@@ -290,7 +296,7 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	}
 	if tag == atom.Main && !foreign && f.contentOnly && !f.inMain && !f.hidden() {
 		// 通常描画と同じく最初の <main> だけを表示するため、それまでの出力を捨てる
-		f.rd = &renderer{width: f.rd.width, contentOnly: true, disableAll: true, work: f.rd.work}
+		f.rd = &renderer{width: f.rd.width, wrapPre: f.rd.wrapPre, contentOnly: true, disableAll: true, work: f.rd.work}
 		f.active = f.rd
 		f.rowCells, f.tables, f.prefixes = nil, nil, nil
 		f.inMain, f.root, f.full = true, len(f.stack), false
@@ -546,7 +552,7 @@ func (f *fallback) push(tag atom.Atom) {
 // openTable は表の中身の出力先を作る。改行などの状態は表の外から引き継ぐ。
 func (f *fallback) openTable(outer *renderer) *renderer {
 	rd := &renderer{
-		width: outer.width, contentOnly: outer.contentOnly, disableAll: true, work: outer.work,
+		width: outer.width, wrapPre: outer.wrapPre, contentOnly: outer.contentOnly, disableAll: true, work: outer.work,
 		prefix: outer.prefix, indent: outer.indent, level: outer.level, listDepth: outer.listDepth, inline: outer.inline,
 	}
 	if len(trimLeftSpace(outer.runs)) > 0 {

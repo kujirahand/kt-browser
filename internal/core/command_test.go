@@ -75,6 +75,8 @@ func TestParseCommand(t *testing.T) {
 		{":browser 0", Command{}, true},
 		{":browser https://h.test/", Command{}, true},
 		{":browser 1 2", Command{}, true},
+		{":wrap", Command{Kind: CmdWrap}, false},
+		{":wrap on", Command{}, true},
 		{":copy", Command{Kind: CmdCopy}, false},
 		{":copy 03", Command{Kind: CmdCopy, Link: 3}, false},
 		{":copy 0", Command{}, true},

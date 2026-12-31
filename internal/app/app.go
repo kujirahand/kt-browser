@@ -59,7 +59,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "bookmark", "bookmarks", "clear-cache"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "bookmark", "bookmarks", "wrap", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -74,6 +74,7 @@ type pageSnap struct {
 	renderWidth int
 	contentOnly bool
 	noImages    bool
+	wrapPre     bool
 	formValues  core.FormValues
 }
 
@@ -88,6 +89,7 @@ type App struct {
 	fetcher    *Fetcher
 	history    core.History
 	docs       fs.FS
+	wrapPre    bool // <pre> の長い行を折り返す
 	noImages   bool // 画像を OFF にしている（端末が対応していないときは gfx が nil）
 	noCache    bool // キャッシュを使わない
 	imageCache *decodedImageCache
@@ -178,6 +180,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		noCache:     opts.NoCache,
 		imageCache:  imgCache,
 		contentOnly: true,
+		wrapPre:     true,
 	}
 	a.gfx = opts.graphics.setup(s)
 	a.clipboard = terminalClipboard(s)                     // OS のクリップボードを使うのは実際の起動だけで、テストでは使わない
@@ -535,12 +538,7 @@ func (a *App) saveSnap() {
 	page := a.page
 	if droppedPW {
 		// パスワードの伏字が描画済みの行にも残らないよう、除外した状態で作り直す
-		rendered, err := renderResult(&resCopy, core.RenderOptions{
-			ContentOnly: a.contentOnly,
-			Images:      a.imagesEnabled(),
-			Width:       a.renderWidth,
-			Values:      values,
-		})
+		rendered, err := renderResult(&resCopy, a.renderOptions(a.contentOnly, a.renderWidth, values))
 		if err != nil {
 			return
 		}
@@ -552,6 +550,7 @@ func (a *App) saveSnap() {
 		renderWidth: a.renderWidth,
 		contentOnly: a.contentOnly,
 		noImages:    a.noImages,
+		wrapPre:     a.wrapPre,
 		formValues:  values,
 	}
 	if a.snaps == nil {
@@ -600,16 +599,11 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 	values, _ := cloneFormValues(snap.formValues, snap.page.Forms)
 
 	var page *core.Page
-	if snap.renderWidth == w && snap.contentOnly == pos.ContentOnly && snap.noImages == a.noImages {
+	if snap.renderWidth == w && snap.contentOnly == pos.ContentOnly && snap.noImages == a.noImages && snap.wrapPre == a.wrapPre {
 		page = snap.page
 	} else {
 		var err error
-		page, err = renderResult(&resCopy, core.RenderOptions{
-			ContentOnly: pos.ContentOnly,
-			Images:      a.imagesEnabled(),
-			Width:       w,
-			Values:      values,
-		})
+		page, err = renderResult(&resCopy, a.renderOptions(pos.ContentOnly, w, values))
 		if err != nil {
 			return false
 		}
@@ -882,6 +876,20 @@ func (a *App) toggle() {
 	}
 }
 
+// toggleWrap は <pre> の長い行を折り返すかどうかを切り替える。文字で描いた図は、折り返すと形が崩れるため。
+func (a *App) toggleWrap() {
+	a.digits = ""
+	keep := a.keepPosition()
+	a.wrapPre = !a.wrapPre
+	a.rerender()
+	keep()
+	if a.wrapPre {
+		a.setStatus(i18n.T("整形済みテキストの長い行を折り返します"))
+	} else {
+		a.setStatus(i18n.T("整形済みテキストの長い行を折り返しません"))
+	}
+}
+
 func (a *App) follow(n int) {
 	if a.page == nil || n < 1 || n > len(a.page.Links) {
 		a.setError(i18n.T("リンク番号 %02d はありません", n))
@@ -916,6 +924,8 @@ func (a *App) execCommand(text string) {
 		a.reload()
 	case core.CmdToggle:
 		a.toggle()
+	case core.CmdWrap:
+		a.toggleWrap()
 	case core.CmdBookmark:
 		a.addBookmark(cmd.Value)
 	case core.CmdBookmarks:
@@ -1238,6 +1248,8 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.enterURLMode()
 		case 'u':
 			a.editURL()
+		case 'w':
+			a.toggleWrap()
 		case 'f', 'F':
 			a.startFieldNumber()
 		case 'a':

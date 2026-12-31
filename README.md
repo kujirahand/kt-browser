@@ -137,6 +137,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `Ctrl+R` | Reload |
 | `Ctrl+T` | Toggle main content only / full page |
 | `Ctrl+G`, `Ctrl+I` | Turn images on / off |
+| `w` | Toggle wrapping of long lines in `<pre>` |
 | `Esc` | Cancel input and return to the page. Ends find in page. Cancels loading |
 | `k` / `j`, `↑` / `↓` | Scroll one line |
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
@@ -187,7 +188,8 @@ the first match below the top of the screen. The bottom bar shows the count, suc
 - In the main-content view, only the main content is searched. To include navigation and so on, switch to the full page
   with `Ctrl+T`.
 - Opening another page ends the search. Only the first 10,000 matches are used.
-- Matches in the part of a `<pre>` line cut off at the right edge are counted, even though they are not visible.
+- When long `<pre>` lines are not wrapped (`w`), matches in the part cut off at the right edge are counted, even though they are not
+  visible.
 
 ## Select and copy
 
@@ -283,6 +285,7 @@ return to the page you were reading.
 | `:forward` | Forward |
 | `:reload` | Reload |
 | `:toggle` | Toggle main content only / full page |
+| `:wrap` | Toggle wrapping of long lines in `<pre>` |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
 | `:find TEXT` | [Find in page](#find-in-page) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
@@ -505,8 +508,9 @@ Example:
   the page contains input fields.
 - A textarea is edited on a single line, with line breaks shown as `↵`. You cannot enter new line breaks.
 - In the simplified view and in plain text, links to a place within a page (`#...`) can only go to the top (`#` and `#top`).
-- Long lines in `<pre>` are not wrapped; horizontal scrolling is not supported,
-  so they are cut off at the right edge of the screen.
+- Long lines in `<pre>`, such as code, are wrapped to the screen width, with `↳` at the start of each continued line (left out when
+  copying). If this breaks a drawing made of characters, turn wrapping off with `w` or `:wrap`. Horizontal scrolling is not
+  supported, so the lines are then cut off at the right edge of the screen.
 - Fetching a page (including redirects and meta refresh) times out after
   15 seconds in total. Rendering after the fetch is not included in this
   budget, but is bounded by fixed size limits. While loading, you can only cancel
