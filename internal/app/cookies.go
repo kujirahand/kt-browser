@@ -26,6 +26,7 @@ const (
 	maxCookieBytes      = 4096     // 名前と値を合わせたバイト数の上限。超えたものは受け取らない
 	maxCookiesPerDomain = 100      // 同じ Domain で覚える数の上限。超えたら古いものから消す
 	maxCookies          = 3000     // 全体で覚える数の上限
+	maxSetCookies       = 200      // 1つの応答で受け取る数の上限。何万個も並べた応答で画面が止まらないようにする
 	maxCookieFileBytes  = 32 << 20 // 保存ファイルを読む上限
 
 	maxCookieAge = 400 * 24 * time.Hour // 期限の上限（RFC 6265bis）。何十年も先の期限を付けるサイトがある
@@ -55,6 +56,7 @@ func (d cookieData) expired(now time.Time) bool { return d.expires != 0 && d.exp
 type cookieSet struct {
 	data  map[cookieKey]cookieData
 	order []cookieKey
+	other []string // 保存ファイルにある、使えない行。書き直しても失われないよう、そのまま残す
 }
 
 func (s *cookieSet) set(k cookieKey, d cookieData) {
@@ -116,7 +118,11 @@ func newCookieJar(path string) *cookieJar {
 	if path == "" {
 		return j
 	}
-	set, err := readCookieFile(resolveLink(path))
+	var set cookieSet
+	target, err := resolveLink(path)
+	if err == nil {
+		set, err = readCookieFile(target)
+	}
 	if err != nil {
 		j.fail(err)
 	}
@@ -164,6 +170,7 @@ func cookieHost(u *url.URL) string {
 
 // asciiHost は http.Transport が接続するホスト名と同じ名前にする。先に小文字にすると、"İ.test"（U+0130）が
 // 別のホスト "i.test" になってしまうので、元の文字のまま変換する。変換できなければ、接続もできないので空文字を返す。
+// 末尾の "." は、検索ドメインの設定によって接続先が変わりうる（"a.test" が "a.test.corp.test" になる）ので除かない。
 func asciiHost(host string) string {
 	if strings.ContainsFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) {
 		ascii, err := idna.Lookup.ToASCII(host)
@@ -172,7 +179,7 @@ func asciiHost(host string) string {
 		}
 		host = ascii
 	}
-	return strings.TrimSuffix(strings.ToLower(host), ".")
+	return strings.ToLower(host)
 }
 
 func isIPHost(host string) bool { return net.ParseIP(host) != nil }
@@ -229,7 +236,7 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	now := j.now()
-	for _, line := range lines {
+	for _, line := range lines[:min(len(lines), maxSetCookies)] {
 		c, err := http.ParseSetCookie(line)
 		if err != nil {
 			continue
@@ -238,12 +245,11 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		if !ok {
 			continue
 		}
-		if old, exists := j.set.data[up.key]; exists && old == up.data {
-			continue // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
-		}
-		if !j.set.apply(up, now) || j.path == "" {
+		j.set.apply(up, now)
+		if j.path == "" {
 			continue
 		}
+		// メモリの内容は古いことがあるので、反映できるかどうかは、保存するときに最新のファイルに対して調べる
 		j.pending = slices.DeleteFunc(j.pending, func(p cookieUpdate) bool { return p.key == up.key })
 		if len(j.pending) >= maxCookies {
 			j.pending = j.pending[1:]
@@ -270,7 +276,8 @@ func (j *cookieJar) flush() {
 	}
 }
 
-// apply は up を反映する。http の応答で https 用の Cookie を置き換えようとしたときは、何もせず false を返す。
+// apply は up を反映し、内容が変わったら true を返す。http の応答で https 用の Cookie を置き換えようとしたときは、
+// 何もしない。
 func (s *cookieSet) apply(up cookieUpdate, now time.Time) bool {
 	if up.insecure { // 盗聴・改ざんされうる応答に、https 用の Cookie を隠したり消したりさせない
 		k := up.key
@@ -281,12 +288,13 @@ func (s *cookieSet) apply(up cookieUpdate, now time.Time) bool {
 			}
 		}
 	}
+	old, exists := s.data[up.key]
 	if up.data.expired(now) {
 		s.remove(up.key)
-	} else {
-		s.set(up.key, up.data)
+		return exists
 	}
-	return true
+	s.set(up.key, up.data)
+	return !exists || old != up.data
 }
 
 // acceptCookie は u からの応答で受け取ってよい Cookie かどうかを調べる。
@@ -383,6 +391,8 @@ func sameSite(a, b *url.URL) bool {
 
 // ---- 保存 ----
 
+var errLinkLoop = errors.New("Cookie の保存先のリンクをたどれません")
+
 var errNotCookieFile = errors.New("Cookie の保存ファイルの形式が正しくありません")
 
 // readCookieFile は Netscape 形式のファイルを読む。ファイルがなければ空を返す。
@@ -422,6 +432,8 @@ func readCookieFile(path string) (cookieSet, error) {
 		}
 		if k, d, ok := parseCookieLine(line); ok {
 			set.set(k, d)
+		} else {
+			set.other = append(set.other, line)
 		}
 	}
 	return set, nil
@@ -433,6 +445,11 @@ func parseCookieLine(line string) (cookieKey, cookieData, bool) {
 	fields := strings.Split(line, "\t")
 	if strings.HasPrefix(line, "#") || len(fields) != 7 {
 		return cookieKey{}, cookieData{}, false
+	}
+	for _, flag := range []string{fields[1], fields[3]} {
+		if flag != "TRUE" && flag != "FALSE" { // 壊れた Secure の欄を「http でも送ってよい」と読まない
+			return cookieKey{}, cookieData{}, false
+		}
 	}
 	domain := strings.ToLower(strings.TrimPrefix(fields[0], "."))
 	k := cookieKey{domain: domain, hostOnly: fields[1] != "TRUE", path: fields[2], name: fields[5]}
@@ -476,6 +493,9 @@ func writeCookies(w io.Writer, set *cookieSet) error {
 		}
 		b.WriteString(strings.Join([]string{domain, flag[!k.hostOnly], k.path, flag[d.secure], expires, k.name, d.value}, "\t") + "\n")
 	}
+	for _, line := range set.other {
+		b.WriteString(line + "\n")
+	}
 	return b.Flush()
 }
 
@@ -483,7 +503,10 @@ func writeCookies(w io.Writer, set *cookieSet) error {
 // 消さず、自分も使えるようにするため。Secure の Cookie を http の応答で置き換えられないことなども、最新の内容に対して
 // 確かめる。同じ Cookie を両方が変えたら、後から受け取った方が残る。
 func (j *cookieJar) save() error {
-	path := resolveLink(j.path)
+	path, err := resolveLink(j.path)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -497,13 +520,15 @@ func (j *cookieJar) save() error {
 	if err != nil {
 		return err
 	}
-	now := j.now()
+	now, changed := j.now(), false
 	for _, up := range j.pending {
-		merged.apply(up, now)
+		changed = merged.apply(up, now) || changed
 	}
 	merged.prune(now)
-	if err := replaceCookieFile(path, &merged); err != nil {
-		return err
+	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
+		if err := replaceCookieFile(path, &merged); err != nil {
+			return err
+		}
 	}
 	j.set, j.pending = merged, nil
 	return nil
@@ -511,11 +536,11 @@ func (j *cookieJar) save() error {
 
 // resolveLink は path がシンボリックリンクなら、リンク先のパスを返す。リンクそのものを普通のファイルに
 // 置き換えないため。リンク先のファイルがまだなくても（filepath.EvalSymlinks と違って）リンク先を返す。
-func resolveLink(path string) string {
+func resolveLink(path string) (string, error) {
 	for range 40 {
 		target, err := os.Readlink(path)
 		if err != nil {
-			break
+			return path, nil // リンクではない
 		}
 		if !filepath.IsAbs(target) {
 			dir, _ := filepath.Split(path)
@@ -524,12 +549,16 @@ func resolveLink(path string) string {
 		// "alias/../jar.txt" の alias がリンクなら、".." は alias のリンク先から見た親になる。
 		// 文字列のまま ".." を消さないよう、フォルダーの部分は実際にたどって決める
 		dir, name := filepath.Split(target)
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
+		real, err := filepath.EvalSymlinks(dir)
+		switch {
+		case err == nil:
 			dir = real
+		case slices.Contains(strings.FieldsFunc(dir, func(r rune) bool { return r < 0x80 && os.IsPathSeparator(uint8(r)) }), ".."):
+			return "", err // フォルダーがまだなく、".." の行き先が決まらない
 		}
 		path = filepath.Join(dir, name)
 	}
-	return path
+	return "", errLinkLoop
 }
 
 func replaceCookieFile(path string, set *cookieSet) error {
