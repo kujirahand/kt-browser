@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -159,19 +160,30 @@ func (c *httpCache) lookup(image bool, rawurl string) *cacheEntry {
 	return e.clone()
 }
 
+// isFresh は、有効期限内の応答がメモリにあるなら true を返す。
+func (c *httpCache) isFresh(image bool, rawurl string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.mem[cacheKey(image, rawurl)]
+	return ok && e.fresh(c.now())
+}
+
 // store は HTTP の応答からキャッシュを作って保存する。no-store やエラー応答、Vary: * などは保存しない。
+// 保存しないときは、前に保存した応答も消す。再読込で 404 になったページを、次に開いたとき古い内容に戻さないため。
+//
+// リダイレクトされた応答も保存しない。開くたびに違うページへ転送する URL が、同じページに固定されるため。
+// また、転送先の ETag などを元の URL に送ると、別の内容についての 304 を受け取りうる。
 func (c *httpCache) store(image bool, reqURL string, entry cacheEntry, header http.Header, hadAuthOrCookie bool) {
 	if c == nil || hasExplicitAuth(reqURL) {
 		return
 	}
-	if entry.StatusCode != http.StatusOK {
-		return
-	}
-	if varyBlocksCache(header) {
-		return
-	}
+	key := cacheKey(image, reqURL)
 	cc := parseCacheControl(header.Values("Cache-Control"))
-	if cc.noStore {
+	redirected := entryTargetURL(key) != entryTargetURL(cacheKey(image, entry.FinalURL))
+	if entry.StatusCode != http.StatusOK || varyBlocksCache(header) || cc.noStore || redirected {
 		c.delete(image, reqURL)
 		return
 	}
@@ -182,7 +194,7 @@ func (c *httpCache) store(image bool, reqURL string, entry cacheEntry, header ht
 	}
 	fresh := freshnessDuration(cc, header, now, def)
 	entry.Image = image
-	entry.URL = cacheKey(image, reqURL)
+	entry.URL = key
 	entry.ETag = strings.TrimSpace(header.Get("ETag"))
 	entry.LastModified = strings.TrimSpace(header.Get("Last-Modified"))
 	entry.StoredAt = now.Unix()
@@ -192,10 +204,11 @@ func (c *httpCache) store(image bool, reqURL string, entry cacheEntry, header ht
 	} else {
 		entry.FreshUntil = now.Unix()
 	}
-	entry.Private = hadAuthOrCookie || cc.private || len(header.Values("Set-Cookie")) > 0 || varyHasCookieOrAuth(header)
+	entry.Private = entry.Private || hadAuthOrCookie || cc.private || len(header.Values("Set-Cookie")) > 0 || varyHasCookieOrAuth(header)
 
 	// 再検証の手がかりもなく有効期間も0の応答は、覚えても次は使えない
 	if entry.NoCache && !entry.canRevalidate() {
+		c.delete(image, reqURL)
 		return
 	}
 	saved := entry.clone()
@@ -210,6 +223,9 @@ func (c *httpCache) store(image bool, reqURL string, entry cacheEntry, header ht
 	}
 	c.mu.Unlock()
 
+	if dir != "" && saved.Private {
+		_ = os.Remove(c.filePath(dir, saved.URL)) // 前は公開の応答だったかもしれない
+	}
 	if dir != "" && !saved.Private {
 		_ = writeDiskCache(c.filePath(dir, saved.URL), saved)
 		if shouldPrune {
@@ -310,11 +326,50 @@ func (c *httpCache) invalidateHost(rawurl string) {
 	}
 	c.mu.Unlock()
 
-	if dir != "" {
-		for _, k := range removed {
-			_ = os.Remove(c.filePath(dir, k))
+	if dir == "" {
+		return
+	}
+	// 前回の起動で保存したものなど、メモリにないページもあるので、ディスクも調べる
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, d := range files {
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".ktbc") {
+			continue
+		}
+		path := filepath.Join(dir, d.Name())
+		e, ok := readDiskMeta(path)
+		if !ok || e.Image {
+			continue
+		}
+		if eu, err := url.Parse(entryTargetURL(e.URL)); err == nil && sameOrigin(u, eu) {
+			_ = os.Remove(path)
 		}
 	}
+}
+
+// readDiskMeta はキャッシュのファイルから、本文を除いた部分だけを読む。
+func readDiskMeta(path string) (*cacheEntry, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	head := make([]byte, len(cacheFileMagic)+4)
+	if _, err := io.ReadFull(f, head); err != nil || string(head[:len(cacheFileMagic)]) != cacheFileMagic {
+		return nil, false
+	}
+	size := binary.BigEndian.Uint32(head[len(cacheFileMagic):])
+	if size == 0 || size > 1<<20 {
+		return nil, false
+	}
+	meta := make([]byte, size)
+	if _, err := io.ReadFull(f, meta); err != nil {
+		return nil, false
+	}
+	var e cacheEntry
+	return &e, json.Unmarshal(meta, &e) == nil
 }
 
 func (c *httpCache) delete(image bool, rawurl string) {

@@ -499,7 +499,8 @@ func (a *App) saveSnap() {
 		return
 	}
 	size := int64(len(a.res.Body))
-	if size > maxSnapBytes {
+	if size > maxSnapBytes || a.res.noStore {
+		a.deleteSnap(doc)
 		return
 	}
 	resCopy := *a.res

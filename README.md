@@ -256,10 +256,10 @@ KTB caches pages and images in memory and on disk so pages open right away.
 
 - Going back and forward keeps recent pages in memory (up to 16 pages or 32 MB in total) together with their rendered view, restoring the page, scroll position and non-password form inputs at once without network requests.
 - Opening the same URL again reuses the cached response without connecting while it is fresh according to `Cache-Control` or `Expires` (5 minutes for pages and 1 hour for images when unspecified). Once expired, if `ETag` or `Last-Modified` is present, KTB sends a conditional request and skips downloading the body on `304 Not Modified`.
-- Decoded and scaled images are also cached in memory so revisiting pages with the same images neither re-fetches nor re-decodes them.
+- Decoded and scaled images are also cached in memory so, while they are fresh, revisiting pages with the same images neither re-fetches nor re-decodes them.
 - Reloading with `Ctrl+R` (`:reload`) bypasses the cache, fetches the latest response from the server and updates the cache. Submitting a form with POST also invalidates cached pages for that origin.
 - Disk cache files are stored in the standard user cache directory (`~/Library/Caches/ktb` on macOS, `~/.cache/ktb` on Linux, `%LOCALAPPDATA%\ktb` on Windows, with `0700` / `0600` permissions), up to 500 entries or 64 MB. Set `KTB_CACHE_DIR` to change the directory.
-- Responses with `Cache-Control: no-store` are never cached. Responses involving cookies, authentication or `Cache-Control: private` are kept only in memory for the current session and are never written to disk.
+- Responses with `Cache-Control: no-store` are never cached, not even for going back and forward. Responses that moved to another URL through a redirect or meta refresh are not cached either. Responses involving cookies, authentication or `Cache-Control: private`, and those for URLs you confirmed sending, are kept only in memory for the current session and are never written to disk.
 - Run `:clear-cache` to delete all memory and disk cache entries, or start with `--no-cache` to disable caching completely.
 
 ## Images

@@ -169,7 +169,13 @@ func (a *App) requestImagesWith(reload bool) {
 		id := firstImageID + len(a.requested)
 		a.requested[img.URL] = id
 		if !reload {
-			if cached := a.imageCache.get(img.URL, usePNG); cached != nil {
+			// 開くたびに変わる画像（人間か確認する画面など）を使い回さないよう、期限を確かめる
+			key := a.fetcher.imageCacheKey(img.URL, a.currentURL())
+			var cached *loadedImage
+			if a.fetcher.cache.isFresh(true, key) {
+				cached = a.imageCache.get(key, usePNG)
+			}
+			if cached != nil {
 				if a.images == nil {
 					a.images = make(map[string]*loadedImage)
 				}

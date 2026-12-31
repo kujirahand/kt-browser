@@ -57,6 +57,7 @@ func (img *loadedImage) clone() *loadedImage {
 
 // decodedImageCache は復号・縮小済みの画像を URL ごとに保持する LRU キャッシュ。
 // 戻る・進むや同じページの再表示で、取得も復号もせずに即座に画像を描くために使う。
+// 期限は持たないので、HTTP キャッシュが有効期限内のときだけ使う。
 type decodedImageCache struct {
 	mu      sync.Mutex
 	entries map[string]*loadedImage
@@ -327,6 +328,7 @@ func (l *imageLoader) load(urls []string) {
 }
 
 func (l *imageLoader) fetch(u string) {
+	key := l.fetcher.imageCacheKey(u, l.page) // 応答で Cookie が変わる前に求める
 	body, err := l.fetcher.fetchImage(l.ctx, u, l.page, l.reload)
 	if err != nil {
 		return // 表示できない画像は、説明の文字だけにする
@@ -335,7 +337,7 @@ func (l *imageLoader) fetch(u string) {
 	if err != nil || l.ctx.Err() != nil {
 		return
 	}
-	l.decoded.put(u, l.usePNG, img)
+	l.decoded.put(key, l.usePNG, img)
 	l.mu.Lock()
 	l.results = append(l.results, imageResult{u, img})
 	l.mu.Unlock()

@@ -5,6 +5,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -57,6 +59,8 @@ type Result struct {
 	ContentType string
 	StatusCode  int
 	Body        []byte // UTF-8 にデコード済みの本文
+
+	noStore bool // Cache-Control: no-store の応答。「戻る」のためにも残さない
 }
 
 // IsHTML は本文が HTML なら true、プレーンテキストなら false を返す。
@@ -132,6 +136,7 @@ func (f *Fetcher) FetchApproved(rawurl string) (*Result, error) {
 }
 
 // cookieScopeKey は画像などを要求するときに、Cookie を送る条件（同じサイトか否か）を区別する文字を返す。
+// Cookie の値はログイン情報で、":" も含みうるので、そのままではなくハッシュにする。
 func (f *Fetcher) cookieScopeKey(rawurl string, rule cookieRule) string {
 	u, err := url.Parse(rawurl)
 	if err != nil || f.cookies == nil {
@@ -141,7 +146,8 @@ func (f *Fetcher) cookieScopeKey(rawurl string, rule cookieRule) string {
 		return "nocookie:"
 	}
 	if h := f.cookies.header(u); h != "" {
-		return "cookie:" + h + ":"
+		sum := sha256.Sum256([]byte(h))
+		return "cookie:" + hex.EncodeToString(sum[:]) + ":"
 	}
 	return ""
 }
@@ -221,9 +227,11 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm, reload bool) (*
 			ContentType: updated.ContentType,
 			StatusCode:  updated.StatusCode,
 			Body:        updated.Body,
+			noStore:     parseCacheControl(respHdr.Values("Cache-Control")).noStore,
 		}, nil
 	}
 
+	refreshed := false
 	for i := 0; i < f.MaxRefresh; i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -238,7 +246,8 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm, reload bool) (*
 		if !ok {
 			break
 		}
-		res, respHdr, usedCookie, _, err = f.get(ctx, next, "", nil, nil)
+		refreshed = true
+		res, _, _, _, err = f.get(ctx, next, "", nil, nil)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -249,8 +258,14 @@ func (f *Fetcher) fetch(rawurl, approved string, post *postForm, reload bool) (*
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if post == nil && f.cache != nil {
+	switch {
+	case post != nil || f.cache == nil:
+	case refreshed:
+		// 応答は meta refresh の先のもので、元の URL の期限・Cookie・ETag とは関係がない
+		f.cache.delete(false, scope+rawurl)
+	default:
 		f.cache.store(false, scope+rawurl, cacheEntry{
+			Private:     approved != "", // 認証情報を含むかもしれない URL をディスクに残さない
 			FinalURL:    withoutFragment(res.FinalURL),
 			ContentType: res.ContentType,
 			StatusCode:  res.StatusCode,
@@ -457,7 +472,18 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 		ContentType: ct,
 		StatusCode:  resp.StatusCode,
 		Body:        body,
+		noStore:     parseCacheControl(resp.Header.Values("Cache-Control")).noStore,
 	}, resp.Header, tracker.usedCookie, false, nil
+}
+
+// imageCacheKey は、page に載っている画像 rawurl をキャッシュから引くための文字列を返す。
+func (f *Fetcher) imageCacheKey(rawurl string, page *url.URL) string {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return rawurl
+	}
+	u.User = nil
+	return f.cookieScopeKey(u.String(), cookieRule{site: page, image: true}) + u.String()
 }
 
 // FetchImage は画像を取得して、復号前のバイト列を返す。有効なキャッシュがあれば通信せずに返す。
