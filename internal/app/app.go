@@ -1845,26 +1845,26 @@ func (a *App) drawBottomBar(y, w int) {
 		a.drawPosition(x, y, w)
 		return
 	}
+	cursorLabel := i18n.T("[a]カーソル")
+	if s := a.selecting(); s != nil && !s.active {
+		cursorLabel = i18n.T("[a]カーソルON")
+	}
 	buttons := []struct {
 		label, short string
 		enabled      bool
 		fn           func()
 	}{
-		{i18n.T("[←] 戻る"), "[←]", a.history.CanBack(), a.back},
-		{i18n.T("[i] URL入力"), "[i]", true, a.enterURLMode},
-		{i18n.T("[a] カーソル"), "[a]", true, a.toggleCursorMode},
-		{i18n.T("[:] コマンド"), "[:]", true, a.enterCommandMode},
-		{i18n.T("[q] 終了"), "[q]", true, a.requestQuit},
+		{i18n.T("[←]戻る"), "[←]", a.history.CanBack(), a.back},
+		{i18n.T("[i]URL"), "[i]", true, a.enterURLMode},
+		{cursorLabel, "[a]", true, a.toggleCursorMode},
+		{i18n.T("[:]コマンド"), "[:]", true, a.enterCommandMode},
+		{i18n.T("[q]終了"), "[q]", true, a.requestQuit},
 	}
 	narrow := w < narrowBarWidth
-	sep := "  "
-	if narrow {
-		sep = " "
-	}
 	x := 0
 	for i, b := range buttons {
 		if i > 0 {
-			x = a.drawText(x, y, w, sep, styleBar)
+			x = a.drawText(x, y, w, " ", styleBar)
 		}
 		style := styleBar
 		if !b.enabled {

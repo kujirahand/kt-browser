@@ -11,8 +11,6 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
-
-	"github.com/kujirahand/kt-browser/internal/core"
 )
 
 // newSelectApp は、コピーした文字を copied に記録するアプリを作る。
@@ -463,16 +461,27 @@ func TestCursorModeToggle(t *testing.T) {
 		t.Errorf("選択中の a で状態が変わった: sel = %+v", a.sel)
 	}
 
-	// 下部バーの [a] ボタンクリックでも切り替えられる
-	a, _, _ = newSelectApp(t, "<p>abcde")
+	// 下部バーの [a] ボタンクリックでも切り替えられ、カーソルモード中は [a]カーソルON と表示する
+	a, s := newFindApp(t, 110, 12, "<main><p>abcde</main>")
 	a.draw()
-	a.click(core.DisplayWidth("[←] [i] ")+1, 11)
+	if bar := rowText(s, 11, 110); !strings.HasPrefix(bar, "[←]戻る [i]URL [a]カーソル [:]コマンド [q]終了 ") {
+		t.Fatalf("通常時の下部バー: %q", bar)
+	}
+	a.click(bottomButtonX("[a]カーソル"), 11)
+	a.draw()
 	if a.selecting() == nil || a.sel.active {
 		t.Fatalf("[a] クリックでカーソルモードに入れない: sel = %+v", a.sel)
 	}
-	a.click(core.DisplayWidth("[←] [i] ")+1, 11)
+	if bar := rowText(s, 11, 110); !strings.HasPrefix(bar, "[←]戻る [i]URL [a]カーソルON [:]コマンド [q]終了 ") {
+		t.Errorf("カーソルモード時の下部バー: %q", bar)
+	}
+	a.click(bottomButtonX("[a]カーソル"), 11)
+	a.draw()
 	if a.selecting() != nil {
 		t.Errorf("[a] クリックでページモードに戻らない: sel = %+v", a.sel)
+	}
+	if bar := rowText(s, 11, 110); !strings.HasPrefix(bar, "[←]戻る [i]URL [a]カーソル [:]コマンド [q]終了 ") {
+		t.Errorf("終了後の下部バー: %q", bar)
 	}
 }
 
