@@ -87,14 +87,26 @@ func NewFetcher() *Fetcher {
 // Fetch は rawurl を GET で取得する。HTML 内の meta refresh は最大 MaxRefresh 回まで追従する。
 // 追従を含めた全体に Timeout の期限をかける。
 func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, "")
+	return f.fetch(rawurl, "", nil)
+}
+
+// postForm は POST で送信するフォームの内容。
+type postForm struct {
+	body   string
+	origin string // 送信元のページのオリジン（"https://example.com"）
+}
+
+// FetchPost はフォームの内容を rawurl へ POST して、返ってきたページを取得する。origin は送信元のページのオリジン。
+// 応答の meta refresh は GET で追従する。
+func (f *Fetcher) FetchPost(rawurl, body, origin string) (*Result, error) {
+	return f.fetch(rawurl, "", &postForm{body: body, origin: origin})
 }
 
 // FetchApproved は、認証情報を含む可能性を承知で利用者が送信を認めた rawurl を取得する。
 // 送信関門を通すのは rawurl への最初の要求だけで、リダイレクトや meta refresh の先は、rawurl に戻るものも含めて
 // Fetch と同じく検査する。
 func (f *Fetcher) FetchApproved(rawurl string) (*Result, error) {
-	return f.fetch(rawurl, canonicalURL(rawurl))
+	return f.fetch(rawurl, canonicalURL(rawurl), nil)
 }
 
 // canonicalURL は送信関門が見る形（url.URL.String）に揃えた rawurl を返す。
@@ -105,7 +117,7 @@ func canonicalURL(rawurl string) string {
 	return rawurl
 }
 
-func (f *Fetcher) fetch(rawurl, approved string) (*Result, error) {
+func (f *Fetcher) fetch(rawurl, approved string, post *postForm) (*Result, error) {
 	timeout := f.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -115,7 +127,7 @@ func (f *Fetcher) fetch(rawurl, approved string) (*Result, error) {
 
 	// 本文を読み終えた直後に期限が切れた場合も、取得には成功しているので get はエラーにならない。
 	// 期限内に終わらなかった Fetch を成功にしないよう、各 get の後と最後に期限を確かめる。
-	res, err := f.get(ctx, rawurl, approved)
+	res, err := f.get(ctx, rawurl, approved, post)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -136,7 +148,7 @@ func (f *Fetcher) fetch(rawurl, approved string) (*Result, error) {
 		if !ok {
 			break
 		}
-		res, err = f.get(ctx, next, "")
+		res, err = f.get(ctx, next, "", nil)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -155,10 +167,10 @@ const (
 	imageAccept = "image/png,image/jpeg,image/webp,image/gif;q=0.8"
 )
 
-// request は rawurl へ GET を送り、応答と送信関門の記録を返す。ページと画像のすべての通信はここを通す。
+// request は rawurl へ GET（post があれば POST）を送り、応答と送信関門の記録を返す。ページと画像のすべての通信はここを通す。
 // approved は利用者が送信を認めた URL（なければ空）。リダイレクト先に元の URL を
 // Referer で渡さない。応答の本文は呼び出し側が閉じる。
-func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string) (*http.Response, *requestTrackingTransport, error) {
+func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, post *postForm) (*http.Response, *requestTrackingTransport, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, nil, errors.New("URLが不正です")
@@ -170,12 +182,23 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string) 
 		return nil, nil, errors.New("URLが不正です")
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	method, body := http.MethodGet, io.Reader(nil)
+	if post != nil {
+		method, body = http.MethodPost, strings.NewReader(post.body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, nil, errors.New("URLが不正です")
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", accept)
+	if post != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if post.origin != "" {
+			// Referer を送らないので、代わりに Origin がないと、別サイトからの送信とみなして拒否するサイトがある
+			req.Header.Set("Origin", post.origin)
+		}
+	}
 
 	client := http.Client{}
 	if f.Client != nil {
@@ -196,6 +219,15 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string) 
 		req.Header.Del("Referer")
 		if err := core.ValidateURL(req.URL); err != nil {
 			return err
+		}
+		if req.Method == http.MethodPost {
+			// 307 と 308 では、パスワードなどを含む内容がもう一度送られる。利用者が送信したサイトの外へは渡さない
+			if from := via[len(via)-1].URL; req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
+				return errors.New("フォームの内容を別のサイトへ転送する応答のため中止しました")
+			}
+		} else {
+			req.Header.Del("Origin")
+			req.Header.Del("Content-Type")
 		}
 		if checkRedirect != nil {
 			return checkRedirect(req, via)
@@ -233,8 +265,8 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string) 
 }
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
-func (f *Fetcher) get(ctx context.Context, rawurl, approved string) (*Result, error) {
-	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept)
+func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postForm) (*Result, error) {
+	resp, tracker, err := f.request(ctx, rawurl, approved, pageAccept, post)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +339,7 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string) ([]byte, error)
 		return nil, errors.New("URLが不正です")
 	}
 	u.User = nil // ページが指定した認証情報を、利用者の操作なしに送らない
-	resp, _, err := f.request(ctx, u.String(), "", imageAccept)
+	resp, _, err := f.request(ctx, u.String(), "", imageAccept, nil)
 	if err != nil {
 		return nil, err
 	}

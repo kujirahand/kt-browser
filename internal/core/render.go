@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -58,14 +59,40 @@ type Page struct {
 	// 簡易表示のときは nil。
 	Chars []int
 
+	// Forms は文書全体のフォーム。表示の範囲によらず同じ内容になる。
+	Forms []Form
+	// Fields は画面に出した欄の位置。番号 "[F1]" の欄が Fields[0] に当たる。
+	// 画面に出なかった欄は Form が -1 になるので、Field を使って調べる。
+	Fields []FieldRef
+
 	// Simplified は、HTML パーサーが失敗したためリンクなしの簡易表示になっていることを示す。
 	Simplified bool
 }
 
+// Field は番号 number（1始まり）の欄の位置を返す。画面に出ていない番号なら false を返す。
+func (p *Page) Field(number int) (FieldRef, bool) {
+	if number < 1 || number > len(p.Fields) || p.Fields[number-1].Form < 0 {
+		return FieldRef{}, false
+	}
+	return p.Fields[number-1], true
+}
+
+// ShownForms は画面に欄が出ているフォームの位置を、出ている順に返す。
+func (p *Page) ShownForms() []int {
+	var forms []int
+	for _, ref := range p.Fields {
+		if ref.Form >= 0 && !slices.Contains(forms, ref.Form) {
+			forms = append(forms, ref.Form)
+		}
+	}
+	return forms
+}
+
 // Line は表示1行分のテキストと、その行に含まれるリンク範囲。
 type Line struct {
-	Text  string
-	Links []LinkSpan
+	Text   string
+	Links  []LinkSpan
+	Fields []LinkSpan // フォームの欄の範囲。Index は欄の番号
 }
 
 // LinkSpan は行内のリンク範囲。Start/End は表示桁（0始まり、End は含まない）。
@@ -92,6 +119,7 @@ type Image struct {
 type cell struct {
 	r     rune
 	link  int
+	field int // フォームの欄の番号（0 なら欄の外）
 	label bool
 	image bool // 画像の説明（リンク内で代わりに表示する alt を含む）
 }
@@ -118,9 +146,15 @@ type renderer struct {
 	pushed       int
 	linkSeqs     []int // links[i] のアンカー候補の通し番号
 
-	inImage       bool // 画像の説明を追加している
-	showImages    bool // <img> の説明を表示し、images に記録する
-	images        []Image
+	inImage    bool // 画像の説明を追加している
+	showImages bool // <img> の説明を表示し、images に記録する
+	images     []Image
+
+	forms     []Form
+	fieldRefs map[*html.Node]FieldRef
+	values    FormValues
+	fields    []FieldRef // 番号を付けた欄
+
 	pendingImages []string        // 説明を出したが、まだ下に置く行が決まっていない画像の URL
 	imageURLs     map[string]bool // 記録した画像の URL（MaxImages 種類まで）
 	imageTags     int             // URL を調べた <img> の数
@@ -148,7 +182,7 @@ type renderer struct {
 // Render は HTML を解析してテキスト表示用の Page を作る。
 // 相対リンクは文書内の最初の <base href>（なければ base）を基準に解決する。
 // contentOnly が true のときは <main> があればそれだけを表示し、なければ本文全体を表示する。
-// このときナビゲーション・ヘッダー・フッター・サイドバー・フォーム・noscript は除去する。
+// このときナビゲーション・ヘッダー・フッター・サイドバー・noscript は除去する。
 // contentOnly が false のときはページ全体を表示し、これらの要素も表示する
 // （script・style・template と head 内の要素はどちらの場合も表示しない）。
 // width が 0 以下なら折り返さない。
@@ -165,7 +199,20 @@ func Render(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, err
 // RenderWithImages は Render と同じ描画に加え、画像の位置に「[画像: 説明]」を表示し、
 // 画像の URL と位置を Page.Images に記録する。簡易表示になったときは画像を扱わない。
 func RenderWithImages(r io.Reader, base *url.URL, contentOnly bool, width int) (*Page, error) {
-	return renderPage(r, base, contentOnly, true, width, maxRenderCells, maxRenderWork)
+	return RenderPage(r, base, RenderOptions{ContentOnly: contentOnly, Images: true, Width: width})
+}
+
+// RenderOptions は描画の設定。
+type RenderOptions struct {
+	ContentOnly bool // Render と同じ
+	Images      bool // RenderWithImages と同じ
+	Width       int
+	Values      FormValues // フォームの欄に入れた値
+}
+
+// RenderPage は opts に従って HTML を描画する。
+func RenderPage(r io.Reader, base *url.URL, opts RenderOptions) (*Page, error) {
+	return renderPage(r, base, opts, maxRenderCells, maxRenderWork)
 }
 
 func renderWithCellBudget(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget int) (*Page, error) {
@@ -173,10 +220,11 @@ func renderWithCellBudget(r io.Reader, base *url.URL, contentOnly bool, width, c
 }
 
 func renderWithBudgets(r io.Reader, base *url.URL, contentOnly bool, width, cellBudget, workBudget int) (*Page, error) {
-	return renderPage(r, base, contentOnly, false, width, cellBudget, workBudget)
+	return renderPage(r, base, RenderOptions{ContentOnly: contentOnly, Width: width}, cellBudget, workBudget)
 }
 
-func renderPage(r io.Reader, base *url.URL, contentOnly, images bool, width, cellBudget, workBudget int) (*Page, error) {
+func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, workBudget int) (*Page, error) {
+	contentOnly, width := opts.ContentOnly, opts.Width
 	// パーサーが失敗したときに読み直せるよう、先に全体を読む。読み込みエラーはここで返るので、
 	// 以降のエラーは入れ子の上限超過などパーサー内部のものに限られる。
 	src, err := io.ReadAll(r)
@@ -187,7 +235,9 @@ func renderPage(r io.Reader, base *url.URL, contentOnly, images bool, width, cel
 	if err != nil {
 		return renderTokensFallback(bytes.NewReader(src), contentOnly, width, workBudget)
 	}
-	base = documentBase(doc, base)
+	page := base
+	base = documentBase(doc, page)
+	forms, fieldRefs := collectForms(doc, page, base)
 	baseLen := 0
 	if base != nil {
 		baseLen = len(base.String())
@@ -203,12 +253,17 @@ func renderPage(r io.Reader, base *url.URL, contentOnly, images bool, width, cel
 	// 無効化するアンカーは単調に増えるので、不整合がなくなるまで描き直せば収束する。
 	// 回数または処理量の上限に達したらリンクなしで描き直す。
 	disabled := map[int]bool{}
+	newRenderer := func() *renderer {
+		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images,
+			disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values}
+	}
 	var rd *renderer
 	var lines []Line
 	consistent := false
 	totalCells := 0
 	for pass := 0; pass < maxRenderPasses; pass++ {
-		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: images, disabled: disabled, work: &workBudget}
+		rd = newRenderer()
+		rd.work = &workBudget
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
@@ -226,12 +281,31 @@ func renderPage(r io.Reader, base *url.URL, contentOnly, images bool, width, cel
 		}
 	}
 	if !consistent {
-		rd = &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: images, disabled: disabled, disableAll: true}
+		rd = newRenderer()
+		rd.disableAll = true
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
 	}
-	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines), Chars: rd.lineChars(lines)}, nil
+	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, Images: rd.placedImages(lines), Chars: rd.lineChars(lines),
+		Forms: forms, Fields: rd.shownFields(lines)}, nil
+}
+
+// shownFields は番号を付けた欄を返す。行数の上限や <pre> の右端で切れて画面に出ない欄は、
+// 見えないまま番号で操作できないよう Form を -1 にする。
+func (rd *renderer) shownFields(lines []Line) []FieldRef {
+	fields := make([]FieldRef, len(rd.fields))
+	for i := range fields {
+		fields[i].Form = -1
+	}
+	for _, line := range lines {
+		for _, sp := range line.Fields {
+			if rd.width <= 0 || sp.Start < rd.width {
+				fields[sp.Index-1] = rd.fields[sp.Index-1]
+			}
+		}
+	}
+	return fields
 }
 
 // leadingBlanks は trimLines が除く先頭の空行の数を返す。
@@ -520,10 +594,15 @@ func (rd *renderer) walkNode(n *html.Node) {
 	switch n.DataAtom {
 	case atom.Head, atom.Title, atom.Script, atom.Style, atom.Template:
 		return
-	case atom.Noscript, atom.Nav, atom.Header, atom.Footer, atom.Aside, atom.Form:
+	case atom.Noscript, atom.Nav, atom.Header, atom.Footer, atom.Aside:
 		if rd.contentOnly {
 			return
 		}
+	}
+
+	if ref, ok := rd.fieldRefs[n]; ok {
+		rd.formField(ref)
+		return
 	}
 
 	if rd.pre > 0 {
@@ -576,6 +655,31 @@ func (rd *renderer) walkNode(n *html.Node) {
 	default:
 		rd.walkChildren(n)
 	}
+}
+
+// formField はフォームの欄に番号を付けて表示する。hidden の欄は表示も番号付けもしない。
+func (rd *renderer) formField(ref FieldRef) {
+	f := &rd.forms[ref.Form].Fields[ref.Field]
+	if f.Type == "hidden" {
+		return
+	}
+	number := len(rd.fields) + 1
+	text := []rune(f.Text(number, rd.values, ref))
+	if !rd.chargeWork(len(text)) {
+		return
+	}
+	// 前後の文字や隣の欄とくっつかないようにする
+	rd.addText(" ")
+	if len(rd.runs)+len(text) > maxParagraphCells {
+		return
+	}
+	rd.fields = append(rd.fields, ref)
+	for _, r := range text {
+		rd.push(cell{r: r, field: number})
+	}
+	rd.skipSpace = false
+	rd.linkPending = false // リンクの中の欄も本文なので、リンク番号の後に改行できる
+	rd.addText(" ")
 }
 
 // image は画像の説明を表示し、URL を記録する。
@@ -1261,25 +1365,37 @@ func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {
 	var b strings.Builder
 	b.WriteString(prefix)
 	col := DisplayWidth(prefix)
-	var spans []LinkSpan
-	cur := -1
+	var links, fields spanBuilder
 	for _, c := range cells {
 		w := RuneWidth(c.r)
 		if record != nil {
 			record(c, col+w)
 		}
-		switch {
-		case c.link != 0 && c.r != ' ':
-			if cur < 0 || spans[cur].Index != c.link {
-				spans = append(spans, LinkSpan{Start: col, End: col, Index: c.link})
-				cur = len(spans) - 1
-			}
-			spans[cur].End = col + w
-		case c.link == 0 || (cur >= 0 && spans[cur].Index != c.link):
-			cur = -1
-		}
+		links.add(c.r, c.link, col, w)
+		fields.add(c.r, c.field, col, w)
 		b.WriteRune(c.r)
 		col += w
 	}
-	return Line{Text: b.String(), Links: spans}
+	return Line{Text: b.String(), Links: links.spans, Fields: fields.spans}
+}
+
+// spanBuilder は1行の中の、同じ番号が続く範囲を集める。範囲の末尾の空白は含めない。
+type spanBuilder struct {
+	spans []LinkSpan
+	open  bool // 最後の範囲が続いている
+}
+
+func (b *spanBuilder) add(r rune, index, col, w int) {
+	last := len(b.spans) - 1
+	switch {
+	case index != 0 && r != ' ':
+		if !b.open || b.spans[last].Index != index {
+			b.spans = append(b.spans, LinkSpan{Start: col, End: col, Index: index})
+			b.open = true
+			last++
+		}
+		b.spans[last].End = col + w
+	case index == 0 || (b.open && b.spans[last].Index != index):
+		b.open = false
+	}
 }

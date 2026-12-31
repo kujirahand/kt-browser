@@ -135,7 +135,7 @@ func TestRenderLines(t *testing.T) {
 			name:        "contentOnly は main を優先して不要要素を除去",
 			src:         "<header>Head</header><nav>Menu</nav><main><h2>Main</h2><p>Text</p><aside>Side</aside><form>F</form><noscript>NS</noscript><template>T</template></main><footer>Foot</footer>",
 			contentOnly: true,
-			want:        []string{"## Main", "", "Text"},
+			want:        []string{"## Main", "", "Text", "", "F"},
 		},
 		{
 			name:        "contentOnly では除外要素内の main を本文候補にしない",

@@ -464,7 +464,7 @@ func TestFetchShiftJIS(t *testing.T) {
 			if res.IsHTML() != tt.isHTML {
 				t.Errorf("IsHTML() = %v", res.IsHTML())
 			}
-			p, err := renderResult(res, true, 80)
+			p, err := renderResult(res, core.RenderOptions{ContentOnly: true, Width: 80})
 			if err != nil {
 				t.Fatal(err)
 			}

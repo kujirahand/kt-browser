@@ -100,11 +100,8 @@ func (a *App) keepPosition() func() {
 	}
 }
 
-func (a *App) render(res *Result, width int) (*core.Page, error) {
-	if !a.imagesEnabled() || !res.IsHTML() {
-		return renderResult(res, a.contentOnly, width)
-	}
-	return core.RenderWithImages(bytes.NewReader(res.Body), parseURLOr(res.FinalURL, nil), a.contentOnly, width)
+func (a *App) render(res *Result, width int, values core.FormValues) (*core.Page, error) {
+	return renderResult(res, core.RenderOptions{ContentOnly: a.contentOnly, Images: a.imagesEnabled(), Width: width, Values: values})
 }
 
 // resetImages は画像の取得をやめ、届いた画像を端末に送ったものも含めて捨てる。

@@ -8,8 +8,8 @@
 KTB（kt-browser）は、Go 製の端末用テキストブラウザです。Python 版
 （<https://github.com/kujirahand/tui-browser-python>）を段階的に Go で作り直しています。
 
-現在は段階1（取得・表示・リンク移動・履歴・検索・コマンド）と、段階4のうち画像の表示（Issue #17）が実装済みです。
-フォーム（段階2）、Cookie（段階3）、段階4の残り（本文抽出の高度化・表の整形）、i18n（段階5）は未実装です。
+現在は段階1（取得・表示・リンク移動・履歴・検索・コマンド）、段階2（フォーム）と、段階4のうち画像の表示（Issue #17）が実装済みです。
+Cookie（段階3）、段階4の残り（本文抽出の高度化・表の整形）、i18n（段階5）は未実装です。
 全体計画は Issue #1 にあります。
 
 ## コマンド
@@ -46,12 +46,14 @@ go test -race ./... -count=1
 | `internal/core/input.go` | 利用者の入力を「通す・確認する・拒否する」に分ける `ResolveInput` |
 | `internal/core/render.go` | HTML から `Page`（行とリンク）への変換、折り返し、各種上限 |
 | `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
+| `internal/core/form.go` | フォームの読み取り、欄の表示、送信内容の組み立て |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
+| `internal/app/form.go` | フォームの欄の操作と送信 |
 | `internal/app/image.go` | 画像の復号・縮小と、裏での並行取得 |
 | `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
 | `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
@@ -114,6 +116,14 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - リダイレクト先に `Referer` を渡さない。フラグメントや承認した URL が別のサイトに漏れるため
 - ページ内のリンク `/bob:sec?r=et@host` は、確認せずに開ける。`/wiki/Special:Search?search=alice@example.com` と
   同じ形で見分けられず、リンクの文字列は利用者の秘密ではなくページが用意したものなので、仕様とする
+
+#### フォームの送信
+
+- 送信内容は `core.BuildFormRequest` で作る。パスワード欄のあるフォームを GET や http へ送らない判定もここにある
+- 利用者が欄に入れた文字は、アドレス欄と同じ基準（`suspiciousText`）で確認する。ページが用意した値とパスワード欄は対象にしない
+- 欄の値や `:fill` の値を、状態欄やエラーに出さない
+- POST は1回の操作で1回だけ送る。送信中に溜まった操作は `discardInput` で捨て、再読込は GET にする
+- 欄は `FieldRef`（文書全体での位置）で指す。画面の番号は表示の範囲で変わるので、値の保存には使わない
 
 ### 信頼できない HTML に備える
 

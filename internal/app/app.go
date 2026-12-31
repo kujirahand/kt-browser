@@ -29,6 +29,7 @@ const (
 	modeURL
 	modeCommand
 	modeConfirm // 認証情報を含むかもしれない入力を送信してよいか確認中
+	modeField   // フォームの欄を編集中
 )
 
 var (
@@ -40,6 +41,8 @@ var (
 	styleLink        = tcell.StyleDefault.Foreground(tcell.ColorBlue).Underline(true)
 	styleLinkLabel   = tcell.StyleDefault.Background(tcell.ColorOlive).Foreground(tcell.ColorWhite).Bold(true)
 	stylePrompt      = tcell.StyleDefault.Bold(true)
+	styleField       = tcell.StyleDefault.Underline(true)
+	styleFieldLabel  = tcell.StyleDefault.Background(tcell.ColorTeal).Foreground(tcell.ColorWhite).Bold(true)
 	styleCandidate   = tcell.StyleDefault.Foreground(tcell.ColorTeal)
 )
 
@@ -49,7 +52,7 @@ const maxInputRunes = 4096
 // MaxInputRunes は入力欄と同じ長さ上限で、起動引数の URL にも適用する。
 const MaxInputRunes = maxInputRunes
 
-var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "q"}
+var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "submit", "q"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -76,13 +79,19 @@ type App struct {
 	cursor         int
 	inputTruncated bool
 	pending        core.Target     // modeConfirm で確認中の移動先
+	pendingPost    *postForm       // modeConfirm で確認中の送信が POST なら、その内容
 	approved       map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
 	digit          rune            // 入力途中のリンク番号の1桁目（0 なら入力なし）
+
+	formValues core.FormValues // 表示中のページの欄に入れた値
+	editing    core.FieldRef   // modeField で編集中の欄
+	editLabel  string          // 編集行の先頭に出す欄の番号と名前
 
 	status    string
 	statusErr bool
 
 	drawnLinks  map[int][]core.LinkSpan
+	drawnFields map[int][]core.LinkSpan
 	hits        []hitArea
 	prevButtons tcell.ButtonMask
 	quit        bool
@@ -180,23 +189,28 @@ func (a *App) openInput(text string) error {
 
 func (a *App) visit(target core.Target) {
 	if target.Confirm && !a.approved[canonicalURL(target.URL)] {
-		a.leaveInput()
-		if !a.inputFits(modeConfirm) {
-			// 見えない確認に答えさせないよう、送信せずにやめる。
-			a.setError("画面の" + a.inputMissingDimension(modeConfirm) + "が足りず確認できないため送信しません")
-			return
-		}
-		a.mode, a.pending = modeConfirm, target
-		a.setStatus("")
+		a.confirm(target, nil)
 		return
 	}
 	a.openApproved(target.URL)
 }
 
+// confirm は target へ送信してよいかを利用者に確認する。post はフォームの POST の内容（GET なら nil）。
+func (a *App) confirm(target core.Target, post *postForm) {
+	a.leaveInput()
+	if !a.inputFits(modeConfirm) {
+		// 見えない確認に答えさせないよう、送信せずにやめる。
+		a.setError("画面の" + a.inputMissingDimension(modeConfirm) + "が足りず確認できないため送信しません")
+		return
+	}
+	a.mode, a.pending, a.pendingPost = modeConfirm, target, post
+	a.setStatus("")
+}
+
 // handleConfirmKey は確認への答えを処理する。既定は「送信しない」なので、y 以外のキー（Alt+y などを含む）は
 // すべて取り消しとみなす。
 func (a *App) handleConfirmKey(ev *tcell.EventKey) {
-	target := a.pending.URL
+	target, post := a.pending.URL, a.pendingPost
 	visible := a.inputFits(modeConfirm)
 	a.leaveInput()
 	if !visible {
@@ -205,6 +219,10 @@ func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 		return
 	}
 	if ev.Key() == tcell.KeyRune && ev.Modifiers()&^tcell.ModShift == 0 && strings.ContainsRune("yYｙＹ", ev.Rune()) {
+		if post != nil {
+			a.sendPost(target, post)
+			return
+		}
 		if a.approved == nil {
 			a.approved = make(map[string]bool)
 		}
@@ -309,13 +327,14 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 		return false
 	}
 	w, _ := a.screen.Size()
-	page, err := a.render(res, w)
+	page, err := a.render(res, w, nil) // 別のページになるので、欄に入れた値は引き継がない
 	if err != nil {
 		a.setError("表示に失敗しました: " + err.Error())
 		return false
 	}
 	a.resetImages()
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
+	a.formValues = nil
 	a.requestImages()
 	a.setStatus("")
 	if page.Simplified {
@@ -351,7 +370,7 @@ func (a *App) rerender() {
 		return
 	}
 	w, _ := a.screen.Size()
-	page, err := a.render(a.res, w)
+	page, err := a.render(a.res, w, a.formValues)
 	if err != nil {
 		a.setError("表示に失敗しました: " + err.Error())
 		return
@@ -364,15 +383,11 @@ func (a *App) rerender() {
 	a.clampScroll()
 }
 
-func renderResult(res *Result, contentOnly bool, width int) (*core.Page, error) {
+func renderResult(res *Result, opts core.RenderOptions) (*core.Page, error) {
 	if !res.IsHTML() {
-		return textPage(res.Body, width), nil
+		return textPage(res.Body, opts.Width), nil
 	}
-	base, err := url.Parse(res.FinalURL)
-	if err != nil {
-		base = nil
-	}
-	return core.Render(bytes.NewReader(res.Body), base, contentOnly, width)
+	return core.RenderPage(bytes.NewReader(res.Body), parseURLOr(res.FinalURL, nil), opts)
 }
 
 // textPage はプレーンテキストを逐次処理し、表示資源の上限で打ち切る。
@@ -573,6 +588,12 @@ func (a *App) execCommand(text string) {
 		}
 	case core.CmdFollow:
 		a.follow(cmd.Link)
+	case core.CmdField:
+		a.activateField(cmd.Field)
+	case core.CmdFill:
+		a.fillField(cmd.Field, cmd.Value)
+	case core.CmdSubmit:
+		a.submitForm(cmd.Form)
 	}
 }
 
@@ -588,6 +609,9 @@ func (a *App) layout() (w, top, bottom int) {
 	bottom = h - 1
 	if a.mode == modeCommand {
 		bottom = h - 3
+	}
+	if a.mode == modeField {
+		bottom = h - 2
 	}
 	return w, top, max(bottom, top)
 }
@@ -621,7 +645,7 @@ func (a *App) enterCommandMode() {
 func (a *App) inputFits(m mode) bool {
 	w, h := a.screen.Size()
 	switch m {
-	case modeURL:
+	case modeURL, modeField:
 		return h > 2 && w >= 8
 	case modeCommand:
 		return h > 3 && w >= 4
@@ -633,7 +657,7 @@ func (a *App) inputFits(m mode) bool {
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if (m == modeURL && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < core.DisplayWidth(confirmShort)) {
+	if ((m == modeURL || m == modeField) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < core.DisplayWidth(confirmShort)) {
 		return "幅"
 	}
 	return "高さ"
@@ -654,7 +678,7 @@ func (a *App) enterInput(m mode) {
 		return
 	}
 	a.mode = m
-	a.pending = core.Target{}
+	a.pending, a.pendingPost = core.Target{}, nil
 	a.input, a.cursor = nil, 0
 	a.inputTruncated = false
 }
@@ -662,7 +686,7 @@ func (a *App) enterInput(m mode) {
 func (a *App) leaveInput() {
 	a.digit = 0
 	a.mode = modeView
-	a.pending = core.Target{}
+	a.pending, a.pendingPost = core.Target{}, nil
 	a.input, a.cursor = nil, 0
 	a.clampScroll()
 }
@@ -674,6 +698,8 @@ func (a *App) submitInput() {
 	}
 	text := string(a.input)
 	switch a.mode {
+	case modeField:
+		a.commitField(text)
 	case modeURL:
 		if err := a.openInput(text); err != nil {
 			if strings.ContainsAny(text, "@＠") || core.ContainsDecodedCredentials(text) {
@@ -729,6 +755,8 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.setStatus("コマンドを取り消しました")
 		case a.mode == modeURL:
 			a.setStatus("URL入力を取り消しました") // 無効な URL のエラー表示を残さない
+		case a.mode == modeField:
+			a.setStatus("欄の編集を取り消しました")
 		case a.digit != 0:
 			a.setStatus("リンク番号の入力を取り消しました")
 		}
@@ -837,9 +865,13 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 	case tcell.KeyCtrlU:
 		a.input, a.cursor = nil, 0
 	case tcell.KeyRune:
-		if len(a.input) >= maxInputRunes {
+		limit := maxInputRunes
+		if a.mode == modeField {
+			limit = maxFieldRunes
+		}
+		if len(a.input) >= limit {
 			a.inputTruncated = true
-			a.setError(fmt.Sprintf("入力は %d 文字までです", maxInputRunes))
+			a.setError(fmt.Sprintf("入力は %d 文字までです", limit))
 			return
 		}
 		a.input = append(a.input[:a.cursor], append([]rune{ev.Rune()}, a.input[a.cursor:]...)...)
@@ -891,6 +923,16 @@ func (a *App) click(x, y int) {
 			return
 		}
 	}
+	fields, ok := a.drawnFields[y]
+	if !ok {
+		fields = a.page.Lines[i].Fields
+	}
+	for _, sp := range fields {
+		if x >= sp.Start && x < sp.End {
+			a.activateField(sp.Index)
+			return
+		}
+	}
 }
 
 // ---- 描画 ----
@@ -901,6 +943,7 @@ func (a *App) draw() {
 	s.HideCursor()
 	a.hits = a.hits[:0]
 	a.drawnLinks = make(map[int][]core.LinkSpan)
+	a.drawnFields = make(map[int][]core.LinkSpan)
 	a.regions = nil
 	a.clampScroll()
 
@@ -920,6 +963,9 @@ func (a *App) draw() {
 	if a.mode == modeCommand && a.inputFits(modeCommand) {
 		a.drawCandidates(h-3, w)
 		a.drawInput(h-2, w, ":")
+	}
+	if a.mode == modeField && a.inputFits(modeField) {
+		a.drawInput(h-2, w, a.fieldPrompt(w))
 	}
 	if h > 1 {
 		a.drawBottomBar(h-1, w)
@@ -1074,6 +1120,8 @@ func (a *App) drawBody(top, bottom, w int) {
 // drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "[01]" は強調表示にする。
 func (a *App) drawLine(y, w int, line core.Line) {
 	rw := a.newRowWriter(0, y, w)
+	field := 0 // 次に描画する可能性のある欄の範囲
+	fieldLabelEnd := -1
 	span := 0      // 次に描画する可能性のあるリンク範囲
 	labelEnd := -1 // リンク番号部分の終わりの桁
 	for i, r := range line.Text {
@@ -1096,8 +1144,23 @@ func (a *App) drawLine(y, w int, line core.Line) {
 				labelEnd = sp.Start + len(label)
 			}
 		}
+		for field < len(line.Fields) && col >= line.Fields[field].End {
+			field++
+			fieldLabelEnd = -1
+		}
+		inField := field < len(line.Fields) && col >= line.Fields[field].Start
+		if inField && col == line.Fields[field].Start {
+			sp := line.Fields[field]
+			if label := fmt.Sprintf("[F%d]", sp.Index); strings.HasPrefix(line.Text[i:], label) {
+				fieldLabelEnd = col + len(label)
+			}
+		}
 		style := styleText
 		switch {
+		case inField && col < fieldLabelEnd:
+			style = styleFieldLabel
+		case inField:
+			style = styleField
 		case active && col < labelEnd:
 			style = styleLinkLabel
 		case active:
@@ -1111,17 +1174,28 @@ func (a *App) drawLine(y, w int, line core.Line) {
 	if a.drawnLinks == nil {
 		a.drawnLinks = make(map[int][]core.LinkSpan)
 	}
-	a.drawnLinks[y] = nil
-	for _, sp := range line.Links {
-		sp.End = min(sp.End, rw.x)
+	if a.drawnFields == nil {
+		a.drawnFields = make(map[int][]core.LinkSpan)
+	}
+	a.drawnLinks[y] = clipSpans(line.Links, rw.x)
+	a.drawnFields[y] = clipSpans(line.Fields, rw.x)
+}
+
+// clipSpans は x 桁の手前まで描けた範囲だけを残す。
+func clipSpans(spans []core.LinkSpan, x int) []core.LinkSpan {
+	var drawn []core.LinkSpan
+	for _, sp := range spans {
+		sp.End = min(sp.End, x)
 		if sp.Start < sp.End {
-			a.drawnLinks[y] = append(a.drawnLinks[y], sp)
+			drawn = append(drawn, sp)
 		}
 	}
+	return drawn
 }
 
 func (a *App) drawInput(y, w int, prompt string) {
 	x := a.drawText(0, y, w, prompt, stylePrompt)
+	input := a.shownInput()
 	avail := w - x - 1 // 末尾にカーソル分の1桁を残す
 	if avail < 1 {
 		return
@@ -1129,7 +1203,7 @@ func (a *App) drawInput(y, w int, prompt string) {
 	// カーソルから逆向きに1回たどり、カーソルまでが avail 桁に収まる最も前の位置から表示する
 	start, used := a.cursor, 0
 	for start > 0 {
-		cw := core.RuneWidth(a.input[start-1])
+		cw := core.RuneWidth(input[start-1])
 		if used+cw > avail {
 			break
 		}
@@ -1138,7 +1212,7 @@ func (a *App) drawInput(y, w int, prompt string) {
 	}
 	// 開始位置が結合文字（幅0）だと、付ける先の基底文字を描かないまま後ろの文字に付いてしまうので、
 	// 次の基底文字の境界まで進める
-	for start > 0 && start < len(a.input) && core.RuneWidth(a.input[start]) == 0 {
+	for start > 0 && start < len(input) && core.RuneWidth(input[start]) == 0 {
 		start++
 	}
 	rw := a.newRowWriter(x, y, w)
@@ -1146,7 +1220,7 @@ func (a *App) drawInput(y, w int, prompt string) {
 	if a.cursor < start {
 		cursorX = x // カーソルが読み飛ばした結合文字の位置にあるなら表示の先頭に置く
 	}
-	for i, r := range a.input[start:] {
+	for i, r := range input[start:] {
 		if start+i == a.cursor {
 			cursorX = rw.x
 		}
