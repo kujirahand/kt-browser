@@ -16,7 +16,8 @@ version="${1:-}"
 [ "$(git branch --show-current)" = main ] || die "main ブランチで実行してください"
 [ -z "$(git status --porcelain)" ] || die "コミットしていない変更があります"
 git fetch --quiet --tags origin main
-[ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ] || die "origin/main と一致していません"
+commit=$(git rev-parse HEAD)
+[ "$commit" = "$(git rev-parse FETCH_HEAD)" ] || die "origin/main と一致していません"
 [ -z "$(git tag --list "$version")" ] || die "タグ $version はすでにあります"
 
 echo "確認しています（gofmt・vet・test・race・全 OS のビルド）..."
@@ -38,10 +39,14 @@ for name in $failed; do
 done
 [ -z "$failed" ] || die "確認に失敗しました:$failed"
 
-git log --oneline -1
+# 確認の間に別の作業で変わっていたら、確かめた内容と公開する内容が食い違う
+[ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain)" ] ||
+  die "確認している間に作業ツリーが変わりました。やり直してください"
+
+git log --oneline -1 "$commit"
 read -r -p "このコミットを $version として公開しますか？ (y/N) " answer
 [ "$answer" = y ] || die "中止しました"
-git tag -a "$version" -m "$version"
+git tag -a "$version" -m "$version" "$commit"
 # push に失敗したらタグを残さず、やり直せるようにする
 if ! git push origin "refs/tags/$version"; then
   git tag -d "$version"

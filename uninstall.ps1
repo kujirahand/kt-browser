@@ -25,12 +25,10 @@
         Write-Host "$exe はありません。"
     }
 
-    # ほかのファイルがある場所は利用者が使っているので、フォルダーも PATH も残す
-    if ((Test-Path -LiteralPath $dir) -and (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
-        Write-Host "$dir にはほかのファイルがあるため、フォルダーと PATH の設定を残しました。"
-        return
+    # ほかのファイルがある場所は利用者が使っているので、フォルダーは残す
+    if ((Test-Path -LiteralPath $dir) -and -not (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
+        Remove-Item -LiteralPath $dir -Force
     }
-    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Force }
 
     # インストーラーが追加した項目だけを消す
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\kt-browser\PathAdded', $true)
@@ -42,11 +40,12 @@
     if ($left -eq 0) { Remove-Item -LiteralPath 'HKCU:\Software\kt-browser' -Recurse -Force }
     if (-not $added) { return }
 
-    $path = [string](Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    $envKey = Get-Item 'HKCU:\Environment'
+    $path = [string]$envKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     $entries = $path -split ';'
     if ($entries -contains $dir) {
         $value = ($entries | Where-Object { $_ -ne $dir }) -join ';'
-        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type ExpandString
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type ($envKey.GetValueKind('Path'))
         [Environment]::SetEnvironmentVariable('KTB_PATH_NOTIFY', $null, 'User')
         Write-Host 'PATH の設定を削除しました。'
     }

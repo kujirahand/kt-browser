@@ -110,10 +110,13 @@
     }
     # [Environment]::GetEnvironmentVariable は %USERPROFILE% などを展開してしまい、
     # 書き戻すと利用者の設定が変わるので、レジストリの値をそのまま扱う
-    $path = [string](Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    $envKey = Get-Item 'HKCU:\Environment'
+    $path = [string]$envKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    # 値の種類を変えると %...% を展開するかどうかが変わるので、元の種類のまま書く
+    $kind = if ($envKey.GetValueNames() -contains 'Path') { $envKey.GetValueKind('Path') } else { 'ExpandString' }
     if (($path -split ';') -notcontains $dir) {
         $value = if ($path) { "$dir;$path" } else { $dir }
-        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type ExpandString
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type $kind
         # 利用者が自分で追加した項目をアンインストールで消さないよう、追加したことを記録する
         $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\kt-browser\PathAdded')
         $key.SetValue($dir, 1)

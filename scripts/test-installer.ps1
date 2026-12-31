@@ -15,7 +15,10 @@ function Invoke-Script($shell, $name, $after = '') {
     return $LASTEXITCODE
 }
 
+# 名前だけで起動でき、それがいま入れたものであること
+$check = '$ErrorActionPreference = "Stop"; if ((Get-Command kt-browser).Source -ne "$env:KTB_INSTALL_DIR\kt-browser.exe") { exit 1 }; kt-browser --version; exit $LASTEXITCODE'
 $before = Get-UserPath
+$beforeKind = (Get-Item 'HKCU:\Environment').GetValueKind('Path')
 try {
     # 展開されずに残ることを確かめるため、変数を含む項目を足しておく
     $base = "%USERPROFILE%\ktb-test;$before".TrimEnd(';')
@@ -23,7 +26,7 @@ try {
     foreach ($shell in 'powershell', 'pwsh') {
         foreach ($i in 1, 2) {
             # 入れた直後のセッションから、名前だけで起動できること
-            if ((Invoke-Script $shell 'install.ps1' 'kt-browser --version; exit $LASTEXITCODE') -ne 0) { throw "${shell}: インストールに失敗" }
+            if ((Invoke-Script $shell 'install.ps1' $check) -ne 0) { throw "${shell}: インストールに失敗" }
         }
         if ((Get-UserPath) -ne "$env:KTB_INSTALL_DIR;$base") { throw "${shell}: PATH が正しくない: $(Get-UserPath)" }
         if ((Invoke-Script $shell 'uninstall.ps1') -ne 0) { throw "${shell}: アンインストールに失敗" }
@@ -37,6 +40,19 @@ try {
         if ((Get-UserPath) -ne "$env:KTB_INSTALL_DIR;$base") { throw "${shell}: 利用者の PATH を消した" }
         Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $base -Type ExpandString
         if (Test-Path 'HKCU:\Software\kt-browser') { throw "${shell}: 記録が残っている" }
+
+        # 値の種類（REG_SZ）を変えない。ほかのファイルがあるフォルダーは残し、PATH の項目だけ消す
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $base -Type String
+        if ((Invoke-Script $shell 'install.ps1') -ne 0) { throw "${shell}: インストールに失敗" }
+        if ((Get-Item 'HKCU:\Environment').GetValueKind('Path') -ne 'String') { throw "${shell}: インストールで PATH の種類が変わった" }
+        $other = Join-Path $env:KTB_INSTALL_DIR 'other.txt'
+        Set-Content -LiteralPath $other -Value 'x'
+        if ((Invoke-Script $shell 'uninstall.ps1') -ne 0) { throw "${shell}: アンインストールに失敗" }
+        if ((Get-Item 'HKCU:\Environment').GetValueKind('Path') -ne 'String') { throw "${shell}: アンインストールで PATH の種類が変わった" }
+        if (-not (Test-Path -LiteralPath $other)) { throw "${shell}: 利用者のファイルを消した" }
+        if ((Get-UserPath) -ne $base) { throw "${shell}: 共有フォルダーの PATH が残っている" }
+        Remove-Item -LiteralPath $env:KTB_INSTALL_DIR -Recurse -Force
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $base -Type ExpandString
 
         # 現在の場所に依存するパスと、同じ名前のフォルダーは拒否する
         $good = $env:KTB_INSTALL_DIR
@@ -63,7 +79,7 @@ try {
         }
     }
 } finally {
-    Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $before -Type ExpandString
+    Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $before -Type $beforeKind
 }
 Write-Host 'インストーラーのテスト: OK'
 exit 0

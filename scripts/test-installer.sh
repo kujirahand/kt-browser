@@ -86,6 +86,8 @@ for name in install.sh uninstall.sh; do
 done
 [ "$(cat "$HOME/tools/kt-browser")" = mine ] || fail "別のファイルを消した"
 
+if KTB_INSTALL_DIR=/ sh "$root/install.sh"; then fail "/ を受け付けた"; fi
+
 # 書き込めない設定ファイルを、変更したことにしない（root は書き込めるので試せない）
 if [ "$(id -u)" != 0 ]; then
   export HOME="$work/readonly" SHELL=/bin/sh
@@ -95,7 +97,7 @@ if [ "$(id -u)" != 0 ]; then
   sh "$root/install.sh" | grep -q '書き込めません' || fail "書き込めないことを知らせない"
   sh "$root/uninstall.sh" | grep -q '設定が残っています' || fail "書き込めないことを知らせない"
 fi
-[ -z "$(find "$work" -name '.kt-browser.*')" ] || fail "一時ファイルが残っている"
+[ -z "$(find "$work" -name '.kt-browser.*' -o -name '*-backup')" ] || fail "一時ファイルが残っている"
 
 # 同じ名前のディレクトリがあれば中止する
 export HOME="$work/dir"

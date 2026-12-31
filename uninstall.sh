@@ -31,8 +31,20 @@ remove_block() {
     inside { held = held "\n" $0; next }
     { print }
     END { exit inside ? 2 : (removed ? 0 : 1) }' "$1" >"$tmp/rc" || result=$?
-  if [ "$result" = 0 ]; then cat "$tmp/rc" >"$1" || return 3; fi
-  return "$result"
+  [ "$result" = 0 ] || return "$result"
+  # 書き戻す途中で止まっても設定を失わないよう、終わるまで控えを隣に置く
+  backup="$1.kt-browser-backup"
+  cp -p "$1" "$backup" || return 3
+  if cat "$tmp/rc" >"$1"; then
+    rm -f "$backup"
+    return 0
+  fi
+  if cmp -s "$1" "$backup"; then
+    rm -f "$backup"
+  else
+    say "注意: $1 の書き込みに失敗しました。元の内容は $backup にあります。"
+  fi
+  return 3
 }
 
 # .zshenv の中で export せずに設定した ZDOTDIR は sh から見えないので、zsh 自身に聞く
