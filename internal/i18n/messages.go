@@ -831,10 +831,50 @@ var messages = map[string][3]string{
 		"页面开头 / 末尾",
 		"페이지 처음 / 끝",
 	},
-	"入力の取り消し": {
-		"Cancel input",
-		"取消输入",
-		"입력 취소",
+	"入力の取り消し・検索の終了": {
+		"Cancel input / end the search",
+		"取消输入 / 结束查找",
+		"입력 취소 / 찾기 종료",
+	},
+	"ページ内検索": {
+		"Find in page",
+		"页内查找",
+		"페이지 내 찾기",
+	},
+	"検索中は、次 / 前の候補へ移動": {
+		"While searching: next / previous match",
+		"查找时：下一个 / 上一个匹配项",
+		"찾는 중: 다음 / 이전 항목",
+	},
+	"見つかりません": {
+		"Not found",
+		"未找到",
+		"찾을 수 없습니다",
+	},
+	"見つかりません（本文のみを検索。Ctrl+T でページ全体）": {
+		"Not found in the main content (Ctrl+T for the full page)",
+		"正文中未找到（按 Ctrl+T 显示整个页面）",
+		"본문에서 찾을 수 없습니다 (Ctrl+T로 전체 페이지)",
+	},
+	"検索 %d/%s（n 次 / N 前 / Esc 終了）": {
+		"Match %d/%s (n next / N previous / Esc end)",
+		"匹配 %d/%s（n 下一个 / N 上一个 / Esc 结束）",
+		"찾기 %d/%s (n 다음 / N 이전 / Esc 종료)",
+	},
+	"検索の入力を取り消しました": {
+		"Search input canceled",
+		"已取消查找输入",
+		"찾기 입력을 취소했습니다",
+	},
+	"検索を終えました": {
+		"Search ended",
+		"已结束查找",
+		"찾기를 종료했습니다",
+	},
+	":find には検索する語句を指定してください": {
+		"Specify the text to find for :find",
+		"请为 :find 指定要查找的内容",
+		":find에는 찾을 말을 지정하세요",
 	},
 	"コマンド": {
 		"Command",

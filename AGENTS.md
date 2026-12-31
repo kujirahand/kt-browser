@@ -51,11 +51,13 @@ go test -race ./... -count=1
 | `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
 | `internal/core/form.go` | フォームの読み取り、欄の表示、送信内容の組み立て |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
+| `internal/core/find.go` | ページ内検索。折り返した行をつなげて探す |
 | `internal/core/anchor.go` | ページ内リンク（`#...`）の移動先の行 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
+| `internal/app/find.go` | ページ内検索の候補の移動と強調 |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（検索ボックス・使い方）と、埋め込んだ README の表示 |
 | `internal/core/markdown.go` | README の Markdown から HTML への変換 |
@@ -192,6 +194,11 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 桁の計算には `core.RuneWidth` か `core.DisplayWidth` を使います。`len` や文字数で代用すると、
 全角文字や結合文字でリンクのクリック位置がずれます。
+
+### ページ内検索
+
+折り返した行は `Line.Wrapped` で続きと分かるようにし、省いた空白は `WrapSpace`、行頭の字下げは `Indent` に入れます。
+行を折り返す処理を加えたら、これらも設定してください（語の途中で折り返す日本語が見つからなくなるため）。
 
 ### 貼り付け
 

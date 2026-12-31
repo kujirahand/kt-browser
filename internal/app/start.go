@@ -135,11 +135,13 @@ func helpPage() *Result {
 		{"l / h, PageDown / PageUp", i18n.T("1画面スクロール")},
 		{"Space", i18n.T("1画面下へスクロール")},
 		{"g / G, Home / End", i18n.T("ページの先頭 / 末尾")},
+		{"/", i18n.T("ページ内検索")},
+		{"n / N", i18n.T("検索中は、次 / 前の候補へ移動")},
 		{"Ctrl+R", i18n.T("再読込")},
 		{"Ctrl+T", i18n.T("本文のみ / ページ全体の切り替え")},
 		{"Ctrl+G, Ctrl+I", i18n.T("画像の ON / OFF の切り替え")},
 		{":", i18n.T("コマンドの入力")},
-		{"Esc", i18n.T("入力の取り消し")},
+		{"Esc", i18n.T("入力の取り消し・検索の終了")},
 		{"q, Ctrl+Q", i18n.T("終了")},
 	})
 	heading(i18n.T("コマンド"))
@@ -150,6 +152,7 @@ func helpPage() *Result {
 		{":reload", i18n.T("再読込")},
 		{":toggle", i18n.T("本文のみ / ページ全体の切り替え")},
 		{":open URL, :o URL", i18n.T("URL を開く（または検索する）")},
+		{":find python", i18n.T("ページ内検索")},
 		{":12", i18n.T("リンク 12 を開く")},
 		{":F1", i18n.T("フォームの欄 F1 の操作")},
 		{":fill F1 python", i18n.T("フォームの欄 F1 に値を入れる")},
