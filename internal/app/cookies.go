@@ -315,7 +315,7 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 		}
 		j.pending = append(j.pending, up)
 	}
-	j.set.prune(now, accepted)
+	j.set.prune(now, accepted, j.pending) // 保存するとき（save）と同じ優先度にする
 	for i, p := range j.pending {
 		if _, ok := j.set.data[p.key]; !ok { // 件数の制限で消えたものは、ファイルからも消す
 			j.pending[i].data = cookieData{expires: 1}
