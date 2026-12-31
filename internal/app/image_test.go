@@ -209,6 +209,7 @@ func TestParseProbe(t *testing.T) {
 	}{
 		{"kitty", ok + "\x1bP>|kitty(0.40.0)\x1b\\" + size + "\x1b[?62;c", graphics{protocol: protocolKitty, cellW: 10, cellH: 20}},
 		{"Ghostty", ok + "\x1bP>|ghostty 1.2.0\x1b\\\x1b[?62;22c", graphics{protocol: protocolKitty}},
+		{"Rex", ok + "\x1bP>|rex 1.0.1\x1b\\\x1b[6;16;8t\x1b[?62;22c", graphics{protocol: protocolKitty, cellW: 8, cellH: 16}},
 		{"placeholder のない端末は Sixel", ok + "\x1bP>|WezTerm 2024\x1b\\" + size + "\x1b[?65;4;6;18;22c", graphics{protocol: protocolSixel, cellW: 10, cellH: 20}},
 		{"端末の種類の4はSixelではない", "\x1b[?4;6c", graphics{}},
 		{"未対応", "\x1b[?1;2c", graphics{}},
