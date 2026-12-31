@@ -238,16 +238,30 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	now := j.now()
-	if u.Scheme != "https" && j.path != "" && len(j.pending) == 0 && !now.Before(j.retryAt) {
-		j.reload(now) // 受け入れるかどうかは https 用の Cookie の有無で決まるので、別の ktb の変更を先に取り込む
-	}
+	var updates []cookieUpdate
 	for _, line := range lines[:min(len(lines), maxSetCookies)] {
 		c, err := http.ParseSetCookie(line)
 		if err != nil {
 			continue
 		}
-		up, ok := acceptCookie(u, c, now)
-		if !ok || !j.set.apply(up, now) || j.path == "" {
+		if up, ok := acceptCookie(u, c, now); ok {
+			updates = append(updates, up)
+		}
+	}
+	if len(updates) == 0 {
+		return
+	}
+	if j.path != "" && !now.Before(j.retryAt) {
+		err := j.save(updates)
+		if err == nil {
+			return // 保存した内容をメモリにも取り込んだ
+		}
+		j.fail(err)
+		// 応答のたびに待たされないよう、しばらくはメモリ上だけで使う
+		j.retryAt = j.now().Add(cookieRetryInterval)
+	}
+	for _, up := range updates {
+		if !j.set.apply(up, now) || j.path == "" {
 			continue // 拒否したものを保存待ちに入れると、後で状況が変わったときに保存してしまう
 		}
 		j.pending = slices.DeleteFunc(j.pending, func(p cookieUpdate) bool { return p.key == up.key })
@@ -262,26 +276,6 @@ func (j *cookieJar) receive(u *url.URL, h http.Header) {
 			j.pending[i].data = cookieData{expires: 1}
 		}
 	}
-	if len(j.pending) == 0 || now.Before(j.retryAt) {
-		return
-	}
-	if err := j.save(); err != nil {
-		j.fail(err)
-		// 応答のたびに待たされないよう、しばらくはメモリ上だけで使う
-		j.retryAt = j.now().Add(cookieRetryInterval)
-	}
-}
-
-// reload は保存ファイルの最新の内容をメモリに取り込む。読めなければ今の内容を使い続ける。
-func (j *cookieJar) reload(now time.Time) {
-	path, err := resolveLink(j.path)
-	if err != nil {
-		return
-	}
-	if set, err := readCookieFile(path); err == nil {
-		set.prune(now)
-		j.set = set
-	}
 }
 
 // flush は、まだ保存できていない Cookie をもう一度保存してみる。終了するときに呼ぶ。
@@ -289,7 +283,7 @@ func (j *cookieJar) flush() {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if len(j.pending) > 0 {
-		_ = j.save()
+		_ = j.save(nil)
 	}
 }
 
@@ -518,10 +512,10 @@ func writeCookies(w io.Writer, set *cookieSet) error {
 	return b.Flush()
 }
 
-// save は、保存ファイルの最新の内容に、受け取った Set-Cookie を改めて反映して書く。別の ktb が保存した Cookie を
-// 消さず、自分も使えるようにするため。Secure の Cookie を http の応答で置き換えられないことなども、最新の内容に対して
-// 確かめる。同じ Cookie を両方が変えたら、後から受け取った方が残る。
-func (j *cookieJar) save() error {
+// save は、保存ファイルの最新の内容に、保存待ちのものと updates を反映して書き、メモリにも取り込む。
+// 別の ktb が保存した Cookie を消さず、自分も使えるようにするため。https 用の Cookie の保護や件数の制限も、
+// 古いことがあるメモリの内容ではなく、最新の内容に対して調べる。失敗したら、メモリの内容は変えない。
+func (j *cookieJar) save(updates []cookieUpdate) error {
 	path, err := resolveLink(j.path)
 	if err != nil {
 		return err
@@ -540,13 +534,15 @@ func (j *cookieJar) save() error {
 		return err
 	}
 	now, changed := j.now(), false
-	for _, up := range j.pending {
-		old, existed := merged.data[up.key]
-		merged.apply(up, now)
-		d, exists := merged.data[up.key]
-		changed = changed || existed != exists || old != d
+	for _, list := range [][]cookieUpdate{j.pending, updates} {
+		for _, up := range list {
+			old, existed := merged.data[up.key]
+			merged.apply(up, now)
+			d, exists := merged.data[up.key]
+			changed = changed || existed != exists || old != d
+		}
+		merged.prune(now)
 	}
-	merged.prune(now)
 	if changed { // 毎回同じ Cookie を返すサイトで、ファイルを書き直さない
 		if err := replaceCookieFile(path, &merged); err != nil {
 			return err

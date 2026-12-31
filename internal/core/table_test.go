@@ -139,7 +139,14 @@ func TestTablePerformance(t *testing.T) {
 
 // 画像の表示で表の形が変わっても、本文の文字数の合計は変わらない（画面の位置を保つのに使う）。
 func TestTableChars(t *testing.T) {
-	const src = `<table><tr><th>品名<th>値段<tr><td>a<td>b<img src=/p.png alt="これは長い画像の説明です"></table><p>後続</p>`
+	const table = `<table><tr><th>品名<th>値段<tr><td>a<td>b<img src=/p.png alt="これは長い画像の説明です"></table><p>後続</p>`
+	for _, src := range []string{table, "<br>" + table, "<p>前</p>" + table} {
+		testTableChars(t, src)
+	}
+}
+
+func testTableChars(t *testing.T, src string) {
+	t.Helper()
 	var sums, lines []int
 	for _, images := range []bool{false, true} {
 		page, err := RenderPage(strings.NewReader(src), mustURL(t, "https://h.test/"), RenderOptions{Width: 20, Images: images})
