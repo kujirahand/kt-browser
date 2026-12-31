@@ -181,6 +181,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 `scripts/release.sh v0.1.0`（`just release v0.1.0`）がタグを push すると、`.github/workflows/release.yml` が
 ビルドして GitHub Releases に公開します。インストーラーは main ブランチのものが直接使われるので、
 main に入れた変更は次のリリースを待たずに利用者へ届きます。
+公開の手順と、失敗したときの対処は `docs/release-ja.md` にあります。
 
 - 配布ファイルの名前（`kt-browser_OS_CPU.tar.gz`、Windows は `.zip`）を変えない。インストーラーが名前で取得する
 - チェックサムを確かめる前のファイルを実行しない。隔離属性などを外すのも、入れるファイルだけにする
