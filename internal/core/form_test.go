@@ -156,6 +156,8 @@ func TestBuildFormRequest(t *testing.T) {
 		{"dialogは送信しない", `<form method=dialog action=/s><button>x</button></form>`, 0, "", "", false, true},
 		{"formmethod=dialog", `<form action=/s><button formmethod=dialog>x</button></form>`, 0, "", "", false, true},
 		{"valueのない長い選択肢", `<form method=post><select name=s><option>` + strings.Repeat("a", 5000) + `</select></form>`, -1, "https://h.test/dir/page?x=1", "s=" + strings.Repeat("a", 5000), true, false},
+		{"SVGの後の表のform", `<svg><datalist/></svg><table><form method=post action=/save><tr><td><input name=q value=1></form></table>`, -1, "https://h.test/save", "q=1", true, false},
+		{"SVGの中に欄があり対応が分からない", `<table><form action=/s><tr><td><svg><input name=a></svg><input name=b></form></table>`, -1, "", "", false, true},
 		{"template内の欄", `<form><template><input name=q></template></form>`, -1, "https://h.test/dir/page", "", false, false},
 	}
 	for _, tt := range tests {
@@ -258,6 +260,18 @@ func TestFormPerformance(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Errorf("%s: %v", name, d)
 		}
+	}
+}
+
+// 長い URL のページに送信先を省略したフォームが並んでも、URL を何度も組み立てない。
+func TestFormDefaultActionPerformance(t *testing.T) {
+	start := time.Now()
+	_, err := RenderPage(strings.NewReader(strings.Repeat("<form></form>", 50000)), mustURL(t, "https://h.test/?q="+strings.Repeat("a", 64<<10)), RenderOptions{Width: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("%v", d)
 	}
 }
 

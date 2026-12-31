@@ -270,10 +270,25 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 
 // sameOrigin は a と b のスキーム・ホスト・ポートが同じなら true を返す。"https://h.test:443" と "https://h.test" は同じとみなす。
 func sameOrigin(a, b *url.URL) bool {
-	x, y := url.URL{Scheme: a.Scheme, Host: a.Host}, url.URL{Scheme: b.Scheme, Host: b.Host}
-	normalizeRefreshHost(&x)
-	normalizeRefreshHost(&y)
-	return x == y
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		return map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return a.Scheme == b.Scheme && sameHost(a.Hostname(), b.Hostname()) && port(a) == port(b)
+}
+
+// sameHost は ASCII の英字だけ、大文字と小文字を区別せずに比べる。"İ.test"（U+0130）は小文字にすると "i.test" に
+// なるが、実際には別のホストに接続するので、同じとみなさない。
+func sameHost(a, b string) bool {
+	lower := func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}
+	return strings.Map(lower, a) == strings.Map(lower, b)
 }
 
 // get は rawurl を取得する。approved は利用者が送信を認めた URL（なければ空）。
