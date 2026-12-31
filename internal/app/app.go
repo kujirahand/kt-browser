@@ -58,7 +58,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "clear-cache"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "bookmark", "bookmarks", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -94,7 +94,8 @@ type App struct {
 	snapOrder  []int
 	snapBytes  int64
 	pageImages
-	find findState
+	bookmarks bookmarkStore
+	find      findState
 
 	res         *Result
 	page        *core.Page
@@ -142,6 +143,7 @@ func Run(opts Options) error {
 
 	a := newApp(s, opts)
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
+	a.bookmarks.path = i18n.ConfigPath()
 	if !opts.NoCache {
 		a.fetcher.cache = newHTTPCache(cacheDirPath())
 	}
@@ -897,6 +899,12 @@ func (a *App) execCommand(text string) {
 		a.reload()
 	case core.CmdToggle:
 		a.toggle()
+	case core.CmdBookmark:
+		a.addBookmark()
+	case core.CmdBookmarks:
+		a.openApproved(bookmarksURL)
+	case core.CmdUnbookmark:
+		a.removeBookmark(cmd.Link)
 	case core.CmdFind:
 		a.findText(cmd.Value)
 	case core.CmdOpen:
@@ -1376,8 +1384,11 @@ func (a *App) topBarText() string {
 		return "kt-browser | " + i18n.T("URLか検索語句を入力してください")
 	}
 	if name, ok := builtinName(a.res.FinalURL); ok {
-		if name == helpName {
+		switch name {
+		case helpName:
 			name = i18n.T("ヘルプ")
+		case bookmarksName:
+			name = i18n.T("ブックマーク")
 		}
 		return "kt-browser | " + name
 	}

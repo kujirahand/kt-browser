@@ -32,13 +32,19 @@ const (
 	CmdHelp
 	// CmdFind はページの中を検索する。
 	CmdFind
+	// CmdBookmark は表示中のページをブックマークに追加する。
+	CmdBookmark
+	// CmdBookmarks はブックマークの一覧を表示する。
+	CmdBookmarks
+	// CmdUnbookmark はブックマークを削除する。
+	CmdUnbookmark
 )
 
 // Command は解析済みのコマンド。
 type Command struct {
 	Kind  CommandKind
 	URL   string // CmdOpen のときの引数（未正規化）
-	Link  int    // CmdFollow のときのリンク番号（1以上）
+	Link  int    // CmdFollow と CmdUnbookmark のときのリンク番号（1以上。CmdUnbookmark では、省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
 	Value string // CmdFill のときの値と、CmdFind のときの語句
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
@@ -76,6 +82,10 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdClearCache)
 	case "help":
 		return noArgs(CmdHelp)
+	case "bookmark":
+		return noArgs(CmdBookmark)
+	case "bookmarks":
+		return noArgs(CmdBookmarks)
 	case "open", "o":
 		if len(args) == 0 {
 			return Command{}, i18n.Errorf(":%s には URL か検索語句を指定してください", name)
@@ -103,6 +113,15 @@ func ParseCommand(s string) (Command, error) {
 		_, rest, _ := strings.Cut(s, name)
 		_, value, _ := strings.Cut(rest, args[0])
 		return Command{Kind: CmdFill, Field: n, Value: strings.TrimSpace(value)}, nil
+	case "unbookmark":
+		if len(args) == 0 {
+			return Command{Kind: CmdUnbookmark}, nil
+		}
+		n, err := strconv.Atoi(args[0])
+		if len(args) > 1 || !isDigits(args[0]) || err != nil || n < 1 {
+			return Command{}, i18n.Errorf(":unbookmark にはリンク番号を指定してください（例: :unbookmark 1）")
+		}
+		return Command{Kind: CmdUnbookmark, Link: n}, nil
 	case "submit":
 		if len(args) == 0 {
 			return Command{Kind: CmdSubmit, Form: 1}, nil

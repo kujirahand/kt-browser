@@ -71,7 +71,8 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninsta
 
 This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,
 set the same value when uninstalling.
-Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#display-language) are not removed.
+Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#display-language), including
+[bookmarks](#bookmarks), are not removed.
 
 ## Build and run
 
@@ -173,6 +174,27 @@ the first match below the top of the screen. The bottom bar shows the count, suc
 - Opening another page ends the search. Only the first 10,000 matches are used.
 - Matches in the part of a `<pre>` line cut off at the right edge are counted, even though they are not visible.
 
+## Bookmarks
+
+`:bookmark` adds the current page to the bookmarks. `:bookmarks` shows the list, where you open a page by its link number or by
+clicking it. The 10 newest ones are also shown on the start page.
+
+To remove a bookmark, type `:unbookmark` on that page, or give the link number in the list, as in `:unbookmark 3`.
+
+Bookmarks are saved in `[bookmark]` in the [configuration file](#display-language) `~/.config/kt-browser/config.toml`. Each one is a
+line of the form `"URL" = "title"`, so you can also edit them directly.
+
+```toml
+[bookmark]
+"https://example.com/" = "Example Domain"
+```
+
+- Adding or removing a bookmark changes only the lines in `[bookmark]`; other settings and comments are kept. If the file cannot
+  be read as TOML, KTB shows an error and does not change it.
+- A URL that may contain credentials cannot be added, so that it is not left in the file. This includes a URL you opened by
+  answering `y` to a [confirmation](#confirming-possible-credentials).
+- The start page, the help and the READMEs cannot be added. You can have up to 2,000 bookmarks.
+
 ## Confirming possible credentials
 
 Before sending your input to the search service or a site, KTB checks whether it contains credentials such as
@@ -207,6 +229,9 @@ return to the page you were reading.
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
 | `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |
 | `:submit`, `:submit N` | Submit the first (Nth) form of the page |
+| `:bookmark` | Add the current page to the [bookmarks](#bookmarks) |
+| `:bookmarks` | Show the list of bookmarks |
+| `:unbookmark`, `:unbookmark N` | Remove the bookmark of the current page (of link N) |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
 
@@ -323,8 +348,9 @@ the first of these that names a supported language, and English if none does:
 2. The environment variables `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` and `LC_CTYPE`, in this order
 3. The display language of Windows (on Windows only)
 
-The configuration file is `~/.config/ktb/config.toml`, or `$XDG_CONFIG_HOME/ktb/config.toml` if `XDG_CONFIG_HOME` is set. To use
-another file, set its path in the environment variable `KTB_CONFIG_FILE`. The Python version of KTB reads the same file.
+The configuration file is `~/.config/kt-browser/config.toml`, or `$XDG_CONFIG_HOME/kt-browser/config.toml` if
+`XDG_CONFIG_HOME` is set. To use another file, set its path in the environment variable `KTB_CONFIG_FILE`. If the file has no
+`language`, KTB also reads `~/.config/ktb/config.toml`, the file of the Python version of KTB (it never writes to it).
 
 ```toml
 [ui]

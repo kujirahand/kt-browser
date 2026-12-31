@@ -477,7 +477,7 @@ func sameSite(a, b *url.URL) bool {
 
 // ---- 保存 ----
 
-var errLinkLoop = i18n.Error("Cookie の保存先のリンクをたどれません")
+var errLinkLoop = i18n.Error("保存先のリンクをたどれません")
 
 var errNotCookieFile = i18n.Error("Cookie の保存ファイルの形式が正しくありません")
 
@@ -485,19 +485,10 @@ var errNotCookieFile = i18n.Error("Cookie の保存ファイルの形式が正�
 // 別のファイルを間違えて指定したときに上書きしないよう、形式が違えば errNotCookieFile を返す。
 func readCookieFile(path string) (cookieSet, error) {
 	var set cookieSet
-	// 名前付きパイプを開くと書き手を待って止まるので、待たずに開いてから種類を確かめる
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	body, err := readRegularFile(path, maxCookieFileBytes, errNotCookieFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return set, nil
 	}
-	if err != nil {
-		return set, err
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		return set, errNotCookieFile
-	}
-	body, err := io.ReadAll(io.LimitReader(f, maxCookieFileBytes+1))
 	if err != nil {
 		return set, err
 	}
@@ -505,7 +496,7 @@ func readCookieFile(path string) (cookieSet, error) {
 		return set, nil
 	}
 	first, _, _ := strings.Cut(string(body), "\n")
-	if first = strings.TrimRight(first, " \r"); len(body) > maxCookieFileBytes || (first != cookieFileHeader && first != "# HTTP Cookie File") {
+	if first = strings.TrimRight(first, " \r"); first != cookieFileHeader && first != "# HTTP Cookie File" {
 		return set, errNotCookieFile
 	}
 	for line := range strings.SplitSeq(string(body), "\n") {
@@ -523,6 +514,24 @@ func readCookieFile(path string) (cookieSet, error) {
 		}
 	}
 	return set, nil
+}
+
+// readRegularFile は path を読む。普通のファイルでないか、limit バイトを超えるなら invalid を返す。
+func readRegularFile(path string, limit int64, invalid error) ([]byte, error) {
+	// 名前付きパイプを開くと書き手を待って止まるので、待たずに開いてから種類を確かめる
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, invalid
+	}
+	body, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(body)) > limit {
+		err = invalid
+	}
+	return body, err
 }
 
 // parseCookieLine は「ドメイン・サブドメインにも送るか・パス・Secure・期限・名前・値」をタブで区切った行を読む。
@@ -661,18 +670,27 @@ func resolveLink(path string) (string, error) {
 }
 
 func replaceCookieFile(path string, set *cookieSet) error {
-	// ログイン情報を含むので、自分だけが読める一時ファイル（権限 0600）に書いてから置き換える
+	// 使えない行が多すぎると上限を超える。そのまま書くと、次に読めなくなる
+	return replaceFile(path, 0o600, maxCookieFileBytes, errNotCookieFile, func(w io.Writer) error { return writeCookies(w, set) })
+}
+
+// replaceFile は write の内容で path を置き換え、権限を mode にする。limit バイトを超えたら、置き換えずに tooLarge を返す。
+func replaceFile(path string, mode os.FileMode, limit int64, tooLarge error, write func(io.Writer) error) error {
+	// ログイン情報などを含むので、自分だけが読める一時ファイル（権限 0600）に書いてから置き換える
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	err = writeCookies(tmp, set)
-	if info, statErr := tmp.Stat(); err == nil && (statErr != nil || info.Size() > maxCookieFileBytes) {
-		err = errNotCookieFile // 使えない行が多すぎる。このまま書くと、次に読めなくなる
+	err = write(tmp)
+	if info, statErr := tmp.Stat(); err == nil && (statErr != nil || info.Size() > limit) {
+		err = tooLarge
 	}
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
+	}
+	if err == nil && mode != 0o600 {
+		err = os.Chmod(tmp.Name(), mode)
 	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), path)

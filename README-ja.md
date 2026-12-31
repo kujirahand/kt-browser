@@ -69,7 +69,7 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninsta
 
 コマンドと、インストーラーが追加した PATH の設定を削除します。`KTB_INSTALL_DIR` を指定して入れた場合は、
 アンインストールのときも同じ値を指定してください。
-保存した [Cookie](#cookie)、[キャッシュ](#キャッシュ)、[設定ファイル](#表示言語)は削除しません。
+保存した [Cookie](#cookie)、[キャッシュ](#キャッシュ)、[設定ファイル](#表示言語)（[ブックマーク](#ブックマーク)を含む）は削除しません。
 
 ## ビルドと起動
 
@@ -170,6 +170,27 @@ URL・コマンドの入力中とフォームの欄の編集中は、`Enter` で
 - 別のページを開くと検索は終わります。候補は先頭から10,000件までです。
 - `<pre>` の右端で切れて見えない部分も、件数に含みます。
 
+## ブックマーク
+
+`:bookmark` で、表示中のページをブックマークに追加します。`:bookmarks` で一覧を表示し、リンク番号かクリックで開きます。
+新しいものから10件は、起動画面にも表示します。
+
+削除するには、そのページで `:unbookmark` と入力するか、一覧で `:unbookmark 3` のようにリンク番号を指定します。
+
+保存先は[設定ファイル](#表示言語) `~/.config/kt-browser/config.toml` の `[bookmark]` です。`"URL" = "題名"` の形で1行ずつ
+並べるので、直接編集もできます。
+
+```toml
+[bookmark]
+"https://example.com/" = "Example Domain"
+```
+
+- 追加や削除では `[bookmark]` の行だけを変え、ほかの設定やコメントは残します。設定ファイルを TOML として読み取れない
+  ときは、書き換えずにエラーを表示します。
+- 認証情報を含む可能性がある URL（[送信確認](#認証情報の送信確認)で `y` と答えて開いた URL を含む）は、ファイルに残さないよう、
+  追加できません。
+- 起動画面・ヘルプ・README は追加できません。件数は2,000件までです。
+
 ## 認証情報の送信確認
 
 入力に `ユーザー名:パスワード@ホスト` のような認証情報が含まれていないかを、検索サービスや接続先に送る前に調べます。
@@ -203,6 +224,9 @@ URL・コマンドの入力中とフォームの欄の編集中は、`Enter` で
 | `:F番号`（例: `:F1`） | フォームの欄を操作（クリックと同じ） |
 | `:fill F番号 値`（例: `:fill F1 python`） | フォームの欄に値を入れる |
 | `:submit`、`:submit N` | ページの最初の（N番目の）フォームを送信 |
+| `:bookmark` | 表示中のページを[ブックマーク](#ブックマーク)に追加 |
+| `:bookmarks` | ブックマークの一覧を表示 |
+| `:unbookmark`、`:unbookmark N` | 表示中のページ（リンク N）のブックマークを削除 |
 | `:clear-cache` | 保存したキャッシュをすべて消去 |
 | `:q`、`:quit` | 終了 |
 
@@ -315,8 +339,9 @@ Cookie の一覧表示や編集の機能はありません。
 2. 環境変数 `LANGUAGE`、`LC_ALL`、`LC_MESSAGES`、`LANG`、`LC_CTYPE`（この順）
 3. Windows の表示言語（Windows のみ）
 
-設定ファイルは `~/.config/ktb/config.toml` です。環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/ktb/config.toml` を使います。
-別のファイルを使うには、環境変数 `KTB_CONFIG_FILE` にパスを指定します。Python 版の KTB と同じファイルです。
+設定ファイルは `~/.config/kt-browser/config.toml` です。環境変数 `XDG_CONFIG_HOME` があれば
+`$XDG_CONFIG_HOME/kt-browser/config.toml` を使います。別のファイルを使うには、環境変数 `KTB_CONFIG_FILE` にパスを指定します。
+ここに `language` がなければ、Python 版の KTB の設定ファイル `~/.config/ktb/config.toml` も読みます（書き込みはしません）。
 
 ```toml
 [ui]
