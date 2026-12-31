@@ -1,2 +1,126 @@
-# kt-browser
-TUI Browser
+# kt-browser (KTB)
+
+[日本語](README-ja.md)
+
+KTB is a small text-mode web browser for the terminal, written in Go.
+It fetches a page, renders the HTML as wrapped text with numbered links, and
+lets you browse with the keyboard or the mouse. Input that does not look like a
+URL is sent to DuckDuckGo Lite as a search.
+
+This is **stage 1**: reading pages and following links. Forms, cookies, images
+and i18n are not implemented yet (see [Roadmap](#roadmap)).
+
+## Build and run
+
+Requires Go 1.27.5 or later (pinned in go.mod so builds use a toolchain with the latest standard-library security fixes).
+
+```sh
+go mod tidy          # first time only, to fill in go.sum
+go build -o ktb .
+./ktb https://example.com
+```
+
+With [just](https://github.com/casey/just):
+
+```sh
+just build                      # go build -o ktb .
+just test                       # go test ./...
+just run https://example.com    # go run . https://example.com
+```
+
+Usage:
+
+```text
+ktb [options] [URL or search words]
+
+  -no-images, --no-images   do not show images (images are not implemented yet)
+  -h, --help                show help
+```
+
+If no URL is given, KTB starts in URL input mode. KTB needs a terminal; when no
+terminal is available it prints an error and exits with status 1.
+
+## Screen
+
+```text
+Title | https://example.com/               <- top bar
+...page text, links shown as [01]link...   <- body
+[●] Reload  [←] Back  [→] Forward  [i] URL/Search  [:] Command  [q] Quit [Full page] status
+```
+
+(The actual labels in the bottom bar are in Japanese.) Bottom bar buttons and
+links in the body can be clicked with the mouse. The bottom bar shows
+`[本文のみ]` (main content only) or `[ページ全体]` (full page); clicking it toggles
+the mode.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| `Ctrl+Q`, `q` | Quit |
+| `Ctrl+L`, `i` | Enter a URL or search words |
+| `Ctrl+P`, `←` | Back |
+| `Ctrl+N`, `→` | Forward |
+| `Ctrl+R` | Reload |
+| `Ctrl+T` | Toggle main content only / full page |
+| `Ctrl+G`, `Ctrl+I` | Images (not implemented; shows a notice) |
+| `Esc` | Cancel input and return to the page |
+| `k` / `j`, `↑` / `↓` | Scroll one line |
+| `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
+| `Home` / `End` | Top / bottom of the page |
+| two digits (e.g. `0` `7`) | Follow link `[07]` (a non-digit key after the first digit cancels) |
+| `:` or `：` | Command mode |
+| mouse wheel | Scroll |
+
+In URL / command input: `Enter` submits, `Esc` cancels, `←` `→` `Home` `End`
+(`Ctrl+A` / `Ctrl+E`) move the cursor, `Backspace` / `Delete` delete, `Ctrl+U`
+clears the line.
+
+## Commands
+
+Type `:` then a command and press `Enter`. The leading `:` is optional.
+
+| Command | Action |
+| --- | --- |
+| `:back` | Back |
+| `:forward` | Forward |
+| `:reload` | Reload |
+| `:toggle` | Toggle main content only / full page |
+| `:open URL`, `:o URL` | Open a URL (or search) |
+| `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
+| `:q`, `:quit` | Quit |
+
+## Roadmap
+
+| Stage | Content | Status |
+| --- | --- | --- |
+| 1 | Fetch and render pages, links, history, commands | **done** |
+| 2 | Forms | not implemented |
+| 3 | Cookies | not implemented |
+| 4 | Images | not implemented |
+| 5 | i18n | not implemented |
+
+## Limitations
+
+- Only `http` and `https` URLs.
+- Only HTML (`text/html`, `application/xhtml+xml`) and plain text (`text/plain`).
+  Other content types are rejected.
+- Page bodies larger than 5 MB are rejected (measured after transport decompression, both before and after charset decoding).
+- The body is converted to UTF-8 using the `charset` in `Content-Type`, or,
+  if absent, the BOM or `<meta charset>` in the HTML (Shift_JIS, EUC-JP, etc.
+  are supported).
+- No JavaScript. `<meta http-equiv="refresh">` is followed up to 5 times
+  (ignored inside `<template>`).
+- Jumping to in-page anchors (`#...`) is not supported yet.
+- Long lines in `<pre>` are not wrapped; horizontal scrolling is not supported,
+  so they are cut off at the right edge of the screen.
+- Fetching a page (including redirects and meta refresh) times out after
+  15 seconds in total. Rendering after the fetch is not included in this
+  budget, but is bounded by fixed size limits. Key input is not accepted
+  while loading.
+- Very large pages are truncated at 100,000 lines; only the first 10,000 links
+  are numbered.
+
+## License
+
+[MIT](LICENSE)

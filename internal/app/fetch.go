@@ -1,0 +1,515 @@
+// Package app は KTB の端末UIとページ取得を提供する。
+package app
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/charset"
+	"golang.org/x/text/encoding/htmlindex"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
+
+	"github.com/kujirahand/kt-browser/internal/core"
+)
+
+const (
+	// UserAgent は KTB が送る User-Agent。
+	UserAgent = "ktb/0.1 (+https://github.com/kujirahand/kt-browser)"
+
+	// DefaultTimeout は1回の Fetch 全体（リダイレクト・meta refresh の追従を含む）のタイムアウト。
+	DefaultTimeout = 15 * time.Second
+
+	// DefaultMaxBodySize は受け付ける本文の最大バイト数（5MB）。
+	DefaultMaxBodySize = 5 << 20
+
+	// DefaultMaxRefresh は meta refresh を追従する最大回数。
+	DefaultMaxRefresh = 5
+)
+
+var (
+	// ErrUnsupportedScheme は http/https 以外のURLを開こうとしたときのエラー。
+	ErrUnsupportedScheme = errors.New("未対応のスキームです（http/https のみ対応）")
+
+	// ErrUnsupportedType は HTML/テキスト以外の Content-Type のときのエラー。
+	ErrUnsupportedType = errors.New("未対応の Content-Type です（HTML/テキストのみ対応）")
+
+	// ErrTooLarge は本文が最大サイズを超えたときのエラー。
+	ErrTooLarge = errors.New("ページが大きすぎます")
+)
+
+// Result は取得したページ。
+type Result struct {
+	FinalURL    string // リダイレクト・meta refresh 追従後のURL
+	ContentType string
+	StatusCode  int
+	Body        []byte // UTF-8 にデコード済みの本文
+}
+
+// IsHTML は本文が HTML なら true、プレーンテキストなら false を返す。
+func (r *Result) IsHTML() bool {
+	return isHTMLType(r.ContentType)
+}
+
+// Fetcher はページを取得する。ゼロ値ではなく NewFetcher で作る。
+type Fetcher struct {
+	Client             *http.Client
+	Timeout            time.Duration // Fetch 全体の期限（0 以下なら DefaultTimeout）
+	MaxBodySize        int64
+	MaxRefresh         int
+	parseRefreshTarget func(*Result) (string, bool)
+}
+
+// NewFetcher は既定の設定の Fetcher を作る。リダイレクトは http.Client の標準動作に任せる。
+// 期限は Fetch 全体にかけるので、http.Client 側にはタイムアウトを設定しない。
+func NewFetcher() *Fetcher {
+	return &Fetcher{
+		Client:             &http.Client{},
+		Timeout:            DefaultTimeout,
+		MaxBodySize:        DefaultMaxBodySize,
+		MaxRefresh:         DefaultMaxRefresh,
+		parseRefreshTarget: refreshTargetParsed,
+	}
+}
+
+// Fetch は rawurl を GET で取得する。HTML 内の meta refresh は最大 MaxRefresh 回まで追従する。
+// 追従を含めた全体に Timeout の期限をかける。
+func (f *Fetcher) Fetch(rawurl string) (*Result, error) {
+	timeout := f.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	// 本文を読み終えた直後に期限が切れた場合も、取得には成功しているので get はエラーにならない。
+	// 期限内に終わらなかった Fetch を成功にしないよう、各 get の後と最後に期限を確かめる。
+	res, err := f.get(ctx, rawurl)
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < f.MaxRefresh; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		next, ok, err := f.refreshTarget(ctx, res)
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !ok {
+			break
+		}
+		res, err = f.get(ctx, next)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			return nil, fmt.Errorf("meta refresh の追従に失敗しました: %w", err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func (f *Fetcher) get(ctx context.Context, rawurl string) (*Result, error) {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return nil, errors.New("URLが不正です")
+	}
+	if !core.IsNavigableScheme(u.Scheme) {
+		return nil, fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
+	}
+	if core.ValidateURL(u) != nil {
+		return nil, errors.New("URLが不正です")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, errors.New("URLが不正です")
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1")
+
+	client := http.Client{}
+	if f.Client != nil {
+		client = *f.Client
+	}
+	checkRedirect := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.Response != nil {
+			ref, err := url.Parse(req.Response.Header.Get("Location"))
+			if err != nil || ref.User != nil {
+				return errors.New("認証情報を含むリダイレクト先は使用できません")
+			}
+		}
+		req.URL.User = nil
+		req.Header.Del("Authorization")
+		if err := core.ValidateURL(req.URL); err != nil {
+			return err
+		}
+		if checkRedirect != nil {
+			return checkRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	tracker := &requestTrackingTransport{transport: transport, lastURL: req.URL.String()}
+	client.Transport = tracker
+	resp, err := client.Do(req)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			safe := *urlErr
+			safe.URL = redactURLPasswords(safe.URL)
+			if hasNilURLError(&safe) {
+				// カスタム RoundTripper が Err のない url.Error を返すと Error() が panic するので置き換える
+				safe.Err = errors.New("通信に失敗しました")
+			} else if strings.HasPrefix(safe.Err.Error(), "failed to parse Location header ") {
+				safe.Err = errors.New("リダイレクト先のURLが不正です")
+			} else {
+				safe.Err = redactedError{safe.Err}
+			}
+			return nil, &safe
+		}
+		return nil, redactedError{err}
+	}
+	defer resp.Body.Close()
+
+	ct := resp.Header.Get("Content-Type")
+	if ct != "" && !isSupportedType(ct) {
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+	}
+	limit := f.MaxBodySize
+	if limit <= 0 {
+		limit = DefaultMaxBodySize
+	}
+	if resp.ContentLength > limit {
+		return nil, fmt.Errorf("%w（%d バイト、上限 %d バイト）", ErrTooLarge, resp.ContentLength, limit)
+	}
+	// デコード後がほとんど空になる本文（状態切り替えのエスケープ列だけなど）でも受信量が際限なく
+	// 増えないよう、受信した生のバイト数にも上限をかける。上限を1バイト超えて読めたら大きすぎる
+	rawBody := &io.LimitedReader{R: resp.Body, N: limit + 1}
+	raw := bufio.NewReader(rawBody)
+	if ct == "" {
+		// 種類はデコード前のバイト列で判定する。判定結果の charset は推測にすぎないので使わない
+		head, _ := raw.Peek(512)
+		ct = mediaType(http.DetectContentType(head))
+		if !isSupportedType(ct) {
+			return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
+		}
+	}
+	decoded, err := decodeBody(raw, ct)
+	if err != nil {
+		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
+	}
+	body, err := io.ReadAll(io.LimitReader(decoded, limit+1))
+	// 生の本文を上限で打ち切ったことによるデコードの失敗より、大きすぎることを優先して報告する
+	if rawBody.N <= 0 || int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w（上限 %d バイト）", ErrTooLarge, limit)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("本文の読み込みに失敗しました: %w", err)
+	}
+
+	finalURL := tracker.lastURL
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
+	final, err := url.Parse(finalURL)
+	if err != nil || core.ValidateURL(final) != nil {
+		return nil, errors.New("最終URLが不正です")
+	}
+	return &Result{
+		FinalURL:    finalURL,
+		ContentType: ct,
+		StatusCode:  resp.StatusCode,
+		Body:        body,
+	}, nil
+}
+
+type requestTrackingTransport struct {
+	transport http.RoundTripper
+	lastURL   string
+}
+
+func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	queryWithSpaces := ""
+	if req.URL.RawQuery != "" {
+		queryWithSpaces = strings.ReplaceAll(req.URL.RawQuery, "+", " ")
+	}
+	for _, path := range []string{req.URL.EscapedPath(), req.URL.Path} {
+		if core.ContainsDecodedCredentials(path) {
+			return nil, errors.New("認証情報を含むパスは使用できません")
+		}
+		// "/wiki/Special:Search?search=alice@example.com" のような通常の URL を拒否しないよう、
+		// パスとクエリをまたぐ検査は "/user:sec?ret@host" のような認証文脈の語があるときだけ行う
+		if queryWithSpaces != "" && core.HasAuthContextColon(path) && core.ContainsDecodedCredentials(path+"?"+queryWithSpaces) {
+			return nil, errors.New("認証情報を含むパス・クエリは使用できません")
+		}
+	}
+	for _, field := range strings.Split(req.URL.RawQuery, "&") {
+		for _, part := range strings.SplitN(field, "=", 2) {
+			decoded, err := url.QueryUnescape(part)
+			if err != nil {
+				decoded = part
+			}
+			if core.ContainsDecodedCredentials(decoded) {
+				return nil, errors.New("認証情報を含むクエリは使用できません")
+			}
+		}
+	}
+	t.lastURL = req.URL.String()
+	return t.transport.RoundTrip(req)
+}
+
+// decodeBody は本文を UTF-8 にデコードする Reader を返す。
+// HTML は Content-Type の charset（なければ BOM や HTML 内の meta から推定）でデコードする。
+// テキストは HTML として扱わず、Content-Type の charset があればそのラベルで、なければ BOM に従い、
+// BOM もなければ UTF-8 としてデコードする（本文中の meta タグ風の文字列には影響されない）。
+func decodeBody(r io.Reader, ct string) (io.Reader, error) {
+	if isHTMLType(ct) {
+		decoded, err := charset.NewReader(r, ct)
+		if errors.Is(err, io.EOF) { // 本文が空
+			return bytes.NewReader(nil), nil
+		}
+		return decoded, err
+	}
+	if _, params, err := mime.ParseMediaType(ct); err == nil {
+		if label := strings.TrimSpace(params["charset"]); label != "" {
+			// 未知のラベルなら、指定がない場合と同じく BOM か UTF-8 として読む
+			if enc, err := htmlindex.Get(label); err == nil {
+				return transform.NewReader(r, enc.NewDecoder()), nil
+			}
+		}
+	}
+	return transform.NewReader(r, unicode.BOMOverride(unicode.UTF8.NewDecoder())), nil
+}
+
+func isHTMLType(ct string) bool {
+	mt := mediaType(ct)
+	return mt == "text/html" || mt == "application/xhtml+xml"
+}
+
+func mediaType(ct string) string {
+	if mt, _, err := mime.ParseMediaType(ct); err == nil {
+		return mt
+	}
+	mt, _, _ := strings.Cut(ct, ";")
+	return strings.ToLower(strings.TrimSpace(mt))
+}
+
+func isSupportedType(ct string) bool {
+	switch mediaType(ct) {
+	case "text/html", "application/xhtml+xml", "text/plain":
+		return true
+	}
+	return false
+}
+
+// redactedError はエラーの原因を保持しつつ表示文字列から認証情報を除く。
+type redactedError struct{ error }
+
+func (e redactedError) Error() string { return redactURLPasswords(e.error.Error()) }
+func (e redactedError) Unwrap() error { return e.error }
+
+// hasNilURLError は err の連鎖に Err が nil の url.Error があるか調べる。http.Client は RoundTripper の
+// エラーを url.Error で包むので、外側だけでなく内側の url.Error も確かめる。
+func hasNilURLError(err error) bool {
+	for err != nil {
+		if urlErr, ok := err.(*url.Error); ok && (urlErr == nil || urlErr.Err == nil) {
+			return true
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
+}
+
+// refreshTarget は HTML の meta refresh の移動先を返す。
+// 移動先がない・自分自身・http/https 以外の場合は ok が false。
+// Fetch は期限内に返り、解析自体は協調的にキャンセルしない。本文はサイズ上限があり、
+// 解析は短時間で終了し、期限後の結果は破棄される。
+func (f *Fetcher) refreshTarget(ctx context.Context, res *Result) (string, bool, error) {
+	if !res.IsHTML() {
+		return "", false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	type result struct {
+		target string
+		ok     bool
+	}
+	ch := make(chan result, 1)
+	go func() {
+		target, ok := f.parseRefreshTarget(res)
+		ch <- result{target, ok}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", false, ctx.Err()
+	case r := <-ch:
+		if err := ctx.Err(); err != nil {
+			return "", false, err
+		}
+		return r.target, r.ok, nil
+	}
+}
+
+func refreshTargetParsed(res *Result) (string, bool) {
+	content, ok := findMetaRefresh(res.Body)
+	if !ok {
+		return "", false
+	}
+	_, target, ok := core.ParseMetaRefresh(content)
+	if !ok || target == "" {
+		return "", false
+	}
+	base, err := url.Parse(res.FinalURL)
+	if err != nil {
+		return "", false
+	}
+	ref, err := url.Parse(target)
+	if err != nil || ref.User != nil {
+		return "", false
+	}
+	resolveBase := base
+	if !ref.IsAbs() && bytes.Contains(bytes.ToLower(res.Body), []byte("<base")) {
+		if documentURL, ok := core.DocumentBase(res.Body, res.FinalURL); ok {
+			resolveBase = parseURLOr(documentURL, base)
+		}
+	}
+	next := resolveBase.ResolveReference(ref)
+	if ref.Host == "" && ref.User == nil {
+		next.User = nil
+	}
+	if core.ValidateURL(next) != nil {
+		return "", false
+	}
+	next.Fragment, next.RawFragment = "", ""
+	base.Fragment, base.RawFragment = "", ""
+	baseCompare, nextCompare := *base, *next
+	normalizeRefreshHost(&baseCompare)
+	normalizeRefreshHost(&nextCompare)
+	if baseCompare.Path == "" {
+		baseCompare.Path = "/"
+	}
+	if nextCompare.Path == "" {
+		nextCompare.Path = "/"
+	}
+	if nextCompare.String() == baseCompare.String() {
+		return "", false
+	}
+	return next.String(), true
+}
+
+// parseURLOr は raw を解析した URL を返す。解析に失敗したら（nil を使わないよう）fallback を返す。
+func parseURLOr(raw string, fallback *url.URL) *url.URL {
+	if u, err := url.Parse(raw); err == nil {
+		return u
+	}
+	return fallback
+}
+
+// normalizeRefreshHost は比較用 URL のホスト名と既定ポートを正規化する。
+func normalizeRefreshHost(u *url.URL) {
+	host, port := u.Hostname(), u.Port()
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = strings.ToLower(host[:i]) + host[i:]
+	} else {
+		host = strings.ToLower(host)
+	}
+	portNumber, err := strconv.ParseUint(port, 10, 16)
+	if err == nil && ((u.Scheme == "http" && portNumber == 80) || (u.Scheme == "https" && portNumber == 443)) {
+		port = ""
+	}
+	if port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		u.Host = "[" + host + "]"
+	} else {
+		u.Host = host
+	}
+}
+
+// findMetaRefresh は HTML 名前空間の template 外にある最初の refresh を返す。
+func findMetaRefresh(body []byte) (string, bool) {
+	doc, err := html.ParseWithOptions(bytes.NewReader(body), html.ParseOptionEnableScripting(false))
+	if err != nil {
+		return "", false
+	}
+	// 深く入れ子になった文書でもスタックを消費しないよう、再帰せずポインタをたどって文書順に走査する
+	for n := doc; n != nil; {
+		skipChildren := false
+		if n.Type == html.ElementNode && n.Namespace == "" {
+			skipChildren = n.Data == "template"
+			if n.Data == "meta" {
+				if content, ok := metaRefreshContent(n); ok {
+					return content, true
+				}
+			}
+		}
+		if !skipChildren && n.FirstChild != nil {
+			n = n.FirstChild
+			continue
+		}
+		for n != doc && n.NextSibling == nil {
+			n = n.Parent
+		}
+		if n == doc {
+			break
+		}
+		n = n.NextSibling
+	}
+	return "", false
+}
+
+// metaRefreshContent は meta 要素 n が refresh 指定なら、その content を返す。
+func metaRefreshContent(n *html.Node) (string, bool) {
+	var equiv, content string
+	var hasEquiv, hasContent bool
+	for _, a := range n.Attr {
+		if a.Namespace != "" {
+			continue
+		}
+		switch a.Key {
+		case "http-equiv":
+			if !hasEquiv {
+				equiv, hasEquiv = a.Val, true
+			}
+		case "content":
+			if !hasContent {
+				content, hasContent = a.Val, true
+			}
+		}
+	}
+	if hasContent && strings.EqualFold(strings.TrimSpace(equiv), "refresh") {
+		return content, true
+	}
+	return "", false
+}
