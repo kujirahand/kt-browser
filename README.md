@@ -134,7 +134,8 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `Esc` | Cancel input and return to the page |
 | `k` / `j`, `↑` / `↓` | Scroll one line |
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
-| `Home` / `End` | Top / bottom of the page |
+| `Space` | Scroll down one screen |
+| `g` / `G`, `Home` / `End` | Top / bottom of the page |
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
 | `:` or `：` | Command mode |
@@ -143,6 +144,11 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 In URL / command input: `Enter` submits, `Esc` cancels, `←` `→` `Home` `End`
 (`Ctrl+A` / `Ctrl+E`) move the cursor, `Backspace` / `Delete` delete, `Ctrl+U`
 clears the line.
+
+Pasted text goes into the current input. If you paste while viewing a page, KTB opens the URL input and puts the text
+there. In both cases, nothing is sent until you press `Enter`. Line breaks inside the pasted text become spaces.
+Your terminal must support bracketed paste. This is not supported on Windows, where pasted text is treated as
+individual key presses.
 
 ## Confirming possible credentials
 
@@ -172,7 +178,7 @@ return to the page you were reading.
 | `:forward` | Forward |
 | `:reload` | Reload |
 | `:toggle` | Toggle main content only / full page |
-| `:open URL`, `:o URL` | Open a URL (or search) |
+| `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
 | `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |

@@ -104,6 +104,7 @@ type App struct {
 	input          []rune
 	cursor         int
 	inputTruncated bool
+	paste          pasteState
 	pending        core.Target     // modeConfirm で確認中の移動先
 	pendingPost    *postForm       // modeConfirm で確認中の送信が POST なら、その内容
 	approved       map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
@@ -135,6 +136,7 @@ func Run(opts Options) error {
 	}
 	defer s.Fini()
 	s.EnableMouse()
+	s.EnablePaste()
 
 	a := newApp(s, opts)
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
@@ -179,7 +181,9 @@ func (a *App) run(start core.Target) {
 				a.setError(i18n.T("Cookie を保存できません（終了するまでは使えます）: %v", err))
 			}
 		}
-		a.draw()
+		if !a.paste.active { // 長い貼り付けで、1文字ごとに描き直さない
+			a.draw()
+		}
 		switch ev := a.screen.PollEvent().(type) {
 		case nil:
 			return
@@ -188,6 +192,8 @@ func (a *App) run(start core.Target) {
 			a.resize()
 		case *tcell.EventKey:
 			a.handleKey(ev)
+		case *tcell.EventPaste:
+			a.handlePaste(ev)
 		case *tcell.EventMouse:
 			a.handleMouse(ev)
 		}
@@ -1027,6 +1033,9 @@ func (a *App) submitInput() {
 // ---- キー入力 ----
 
 func (a *App) handleKey(ev *tcell.EventKey) {
+	if a.paste.active && a.pasteKey(ev) {
+		return
+	}
 	if a.mode == modeConfirm && ev.Key() != tcell.KeyCtrlQ {
 		a.handleConfirmKey(ev)
 		return
@@ -1119,8 +1128,12 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.scrollBy(1)
 		case 'h':
 			a.scrollBy(-page)
-		case 'l':
+		case 'l', ' ':
 			a.scrollBy(page)
+		case 'g':
+			a.scroll = 0
+		case 'G':
+			a.scrollBy(1 << 30)
 		case 'b':
 			a.back()
 		case 'n':
@@ -1202,17 +1215,7 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 	case tcell.KeyCtrlU:
 		a.input, a.cursor = nil, 0
 	case tcell.KeyRune:
-		limit := maxInputRunes
-		if a.mode == modeField {
-			limit = maxFieldRunes
-		}
-		if len(a.input) >= limit {
-			a.inputTruncated = true
-			a.setError(i18n.T("入力は %d 文字までです", limit))
-			return
-		}
-		a.input = append(a.input[:a.cursor], append([]rune{ev.Rune()}, a.input[a.cursor:]...)...)
-		a.cursor++
+		a.insertInput([]rune{ev.Rune()})
 	}
 	if len(a.input) == 0 {
 		a.inputTruncated = false
@@ -1225,6 +1228,9 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	btn := ev.Buttons()
 	pressed := btn&tcell.Button1 != 0 && a.prevButtons&tcell.Button1 == 0
 	a.prevButtons = btn
+	if a.paste.active {
+		return // 貼り付けた文字を入れる先が、途中で変わらないようにする
+	}
 	switch {
 	case btn&tcell.WheelUp != 0:
 		a.scrollBy(-3)

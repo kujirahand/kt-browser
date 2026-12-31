@@ -16,7 +16,7 @@ const (
 	CmdForward
 	CmdReload
 	CmdToggle
-	// CmdOpen は URL を開く。
+	// CmdOpen は URL を開くか、検索する。
 	CmdOpen
 	// CmdFollow はリンク番号を辿る。
 	CmdFollow
@@ -75,10 +75,11 @@ func ParseCommand(s string) (Command, error) {
 	case "help":
 		return noArgs(CmdHelp)
 	case "open", "o":
-		if len(args) != 1 {
-			return Command{}, i18n.Errorf(":%s には URL を1つ指定してください", name)
+		if len(args) == 0 {
+			return Command{}, i18n.Errorf(":%s には URL か検索語句を指定してください", name)
 		}
-		return Command{Kind: CmdOpen, URL: args[0]}, nil
+		// 検索語句は空白を含むので、残り全体を URL の入力欄と同じ1つの入力として渡す
+		return Command{Kind: CmdOpen, URL: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
 	}
 
 	switch name {
