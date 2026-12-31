@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -21,12 +22,32 @@ func (s *startTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		Body: io.NopCloser(strings.NewReader(`<p>result</p>`))}, nil
 }
 
+// testDocs は、README は実物、起動画面はすべての部品を使った見本を返す。docs/FrontPage*.md の文章を直しても、
+// 仕組みのテストに影響しないようにする。
+func testDocs(t *testing.T) fstest.MapFS {
+	t.Helper()
+	docs := fstest.MapFS{}
+	for _, name := range readmes {
+		body, err := os.ReadFile("../../" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs[name] = &fstest.MapFile{Data: body}
+	}
+	for _, name := range frontPages {
+		docs[name] = &fstest.MapFile{Data: []byte("# KTB\n入力:\n{{$searchbox}}\n{{$bookmarks}}\n## 使い方\n{{$keys}}\n{{$readme}}\n")}
+	}
+	return docs
+}
+
+var frontPages = []string{"docs/FrontPage.md", "docs/FrontPage-ja.md"}
+
 func newStartApp(t *testing.T, w, h int) (*App, tcell.SimulationScreen, *startTransport) {
 	t.Helper()
 	a, s := newTestApp(t, w, h)
 	tr := &startTransport{}
 	a.fetcher.Client.Transport = tr
-	a.docs = os.DirFS("../..")
+	a.docs = testDocs(t)
 	a.openApproved(startURL)
 	a.draw()
 	return a, s, tr

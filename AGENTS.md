@@ -65,8 +65,9 @@ go test -race ./... -count=1
 | `internal/app/selection.go` | キーとマウスでの選択 |
 | `internal/app/clipboard.go` | クリップボードへのコピー（OS のコマンドと OSC 52） |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
-| `internal/app/start.go` | URL を指定せずに起動したときの画面（検索ボックス・使い方）と、埋め込んだ README の表示 |
-| `internal/core/markdown.go` | README の Markdown から HTML への変換 |
+| `internal/app/start.go` | URL を指定せずに起動したときの画面（`docs/FrontPage*.md`）の部品と、埋め込んだ README の表示 |
+| `internal/app/frontpage.go` | 設定ファイルの `FrontPage` の読み取りと、起動直後のページの選択 |
+| `internal/core/markdown.go` | README と起動画面の Markdown から HTML への変換。`{{$searchbox}}` などの変数の置き換え |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
 | `internal/app/anchor.go` | ページ内リンクの移動 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |

@@ -90,8 +90,8 @@ func TestBookmarkCommands(t *testing.T) {
 func TestBookmarkOnStartPage(t *testing.T) {
 	a, _, _ := newBookmarkApp(t)
 	a.openApproved(startURL)
-	if strings.Contains(bodyText(a), "ブックマーク\n") {
-		t.Error("ブックマークがないのに見出しを出した")
+	if !strings.Contains(bodyText(a), "ブックマークはありません") {
+		t.Error("ブックマークがないことを示していない")
 	}
 	for i := range startPageBookmarks + 1 {
 		if err := a.bookmarks.add(core.Bookmark{URL: fmt.Sprintf("https://h.test/%d", i), Title: fmt.Sprintf("T%d.", i)}); err != nil {
@@ -186,7 +186,7 @@ func TestBookmarkKeepsConfig(t *testing.T) {
 		t.Errorf("一覧 = %q", bodyText(a))
 	}
 	a.openApproved(startURL) // 起動画面は出る
-	if !strings.Contains(bodyText(a), "使い方") {
+	if !strings.Contains(bodyText(a), "[検索]") {
 		t.Error("起動画面を出せない")
 	}
 }

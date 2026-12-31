@@ -103,8 +103,9 @@ ktb [options] [URL or search words]
   -h, --help                show help
 ```
 
-If no URL is given, KTB shows a start page with a search box, a short guide and links to the READMEs
-(built into KTB, so they open without a connection). In the search box (`F1`), `Enter` searches right away. Going back returns to the start page. KTB needs a terminal; when no
+If no URL is given, KTB shows a start page with a search box and more. To show another page, set the [front
+page](#front-page). The start page and the READMEs are built into KTB, so they open without a connection. Type a URL or search
+words in the search box (`F1`) and press `Enter` to open it right away. KTB needs a terminal; when no
 terminal is available it prints an error and exits with status 1.
 
 ## Screen
@@ -209,7 +210,7 @@ page](#find-in-page) shows one. Move the cursor to where you want to start and p
 
 `:bookmark` adds the current page to the bookmarks. You can add a memo, as in `:bookmark read later`.
 `:bookmarks` shows the list, where you open a page by its link number or by
-clicking it. The 10 newest ones are also shown on the start page.
+clicking it. The 10 newest ones can also be shown on the [start page](#front-page).
 
 To remove a bookmark, type `:unbookmark` on that page, or give the link number in the list, as in `:unbookmark 3`.
 
@@ -395,6 +396,7 @@ bookmark.
 ```toml
 [ui]
 language = "en"
+FrontPage = "https://example.com"
 
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
@@ -403,6 +405,7 @@ language = "en"
 | Setting | Content |
 | --- | --- |
 | `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
+| `FrontPage` in `[ui]` | [Front page](#front-page): a URL or a Markdown file |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
 - If the environment variable `XDG_CONFIG_HOME` is set, KTB uses `$XDG_CONFIG_HOME/kt-browser/config.toml`. To use another file,
@@ -410,6 +413,42 @@ language = "en"
 - The former location, `~/.config/ktb/config.toml`, is no longer read. If you set the language there, move it to the new file.
 - The location is the same on Windows (`.config` in your user folder).
 - [Cookies](#cookies) and the [cache](#cache) are saved in other places.
+
+### Front page
+
+`FrontPage` in `[ui]` is the page to open when KTB starts without a URL.
+
+| Value | Action |
+| --- | --- |
+| `"https://example.com"` | Load that page. Going back returns to the standard start page |
+| `"home.md"` | Use your own Markdown file (`.md`, `.markdown`) as the start page. Paths starting with `~/` and absolute paths also work; others are relative to the folder of the configuration file |
+| not set | Show the standard start page ([docs/FrontPage.md](docs/FrontPage.md), or [docs/FrontPage-ja.md](docs/FrontPage-ja.md) in Japanese) |
+
+You can put these variables in the Markdown file. Write each one alone on its line.
+
+| Variable | Shows |
+| --- | --- |
+| `{{$searchbox}}` | DuckDuckGo search box. It also accepts URLs |
+| `{{$bookmarks}}` | The 10 newest [bookmarks](#bookmarks), without a heading |
+| `{{$keys}}` | List of the main keys |
+| `{{$readme}}` | Links to the READMEs |
+
+Example:
+
+```markdown
+# My page
+
+{{$searchbox}}
+
+## Bookmarks
+
+{{$bookmarks}}
+```
+
+- Supported syntax: headings, paragraphs, lists without nesting, tables, code, bold and links (`[name](URL)`). Start the URL with `https://`.
+- After editing the file, press `Ctrl+R` to show the changes. It can be up to 256 KB.
+- Write Windows paths in single quotes, such as `'C:\Users\me\home.md'`.
+- If the setting is wrong, KTB shows the reason and the standard start page.
 
 ## Roadmap
 

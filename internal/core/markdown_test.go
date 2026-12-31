@@ -17,3 +17,16 @@ func TestMarkdownToHTML(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownTemplateToHTML(t *testing.T) {
+	vars := map[string]func() string{"box": func() string { return "<hr>" }}
+	for _, tt := range []struct{ name, src, want string }{
+		{"段落の次の行", "a\n{{$box}}\nb", "<p>a</p>\n<hr>\n<p>b</p>\n"},
+		{"箇条書きの次の行", "- a\n {{ $box }} \n", "<ul>\n<li>a</li>\n</ul>\n<hr>\n"},
+		{"文の途中・知らない名前・コードの中は、そのまま", "a {{$box}}\n\n{{$x}}\n```\n{{$box}}\n```", "<p>a {{$box}}</p>\n<p>{{$x}}</p>\n<pre>{{$box}}\n</pre>\n"},
+	} {
+		if got := MarkdownTemplateToHTML(tt.src, nil, vars); got != tt.want {
+			t.Errorf("%s:\n got %q\nwant %q", tt.name, got, tt.want)
+		}
+	}
+}

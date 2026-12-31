@@ -767,40 +767,35 @@ var messages = map[string][3]string{
 	},
 
 	// 起動画面
+	"設定ファイルの FrontPage を表示できません: %v": {
+		"Cannot show FrontPage in the configuration file: %v",
+		"无法显示配置文件中的 FrontPage：%v",
+		"설정 파일의 FrontPage를 표시할 수 없습니다: %v",
+	},
+	"http:// か https:// で始まる URL か、.md ファイルを指定してください": {
+		"Specify a URL starting with http:// or https://, or an .md file",
+		"请指定以 http:// 或 https:// 开头的网址，或 .md 文件",
+		"http:// 또는 https://로 시작하는 URL이나 .md 파일을 지정하세요",
+	},
+	"Markdown ファイルとして読めません（256KB まで）": {
+		"Cannot read it as a Markdown file (up to 256 KB)",
+		"无法作为 Markdown 文件读取（最大 256KB）",
+		"Markdown 파일로 읽을 수 없습니다 (최대 256KB)",
+	},
+	"FrontPage の値は、引用符で囲んで1行に書いてください": {
+		"Write the value of FrontPage in quotes on one line",
+		"请将 FrontPage 的值用引号括起来写在一行内",
+		"FrontPage 값은 따옴표로 묶어 한 줄에 쓰세요",
+	},
 	"Enter で検索、Esc で取り消し": {
 		"Enter to search, Esc to cancel",
 		"按 Enter 搜索，按 Esc 取消",
 		"Enter로 검색, Esc로 취소",
 	},
-	"DuckDuckGo で検索": {
-		"Search DuckDuckGo",
-		"用 DuckDuckGo 搜索",
-		"DuckDuckGo 검색",
-	},
 	"検索": {
 		"Search",
 		"搜索",
 		"검색",
-	},
-	"使い方": {
-		"How to use",
-		"使用方法",
-		"사용법",
-	},
-	"検索ボックスは、クリックするか f 1 の順にキーを押すと使えます。Enter で検索します。": {
-		"To use the search box, click it or press f then 1. Press Enter to search.",
-		"点击搜索框或依次按 f、1 即可使用，按 Enter 搜索。",
-		"검색창은 클릭하거나 f, 1을 차례로 눌러서 쓸 수 있습니다. Enter를 누르면 검색합니다.",
-	},
-	"i を押すと、URL か検索語句を入力してページを開けます。Esc で取り消します。": {
-		"Press i to type a URL or search words and open a page. Esc cancels.",
-		"按 i 可输入网址或搜索词来打开页面，按 Esc 取消。",
-		"i를 누르면 URL이나 검색어를 입력해 페이지를 열 수 있습니다. Esc로 취소합니다.",
-	},
-	"リンクは、クリックするか番号（例: 01）を入力すると開きます。": {
-		"To open a link, click it or type its number (e.g. 01).",
-		"点击链接或输入其编号（例如 01）即可打开。",
-		"링크는 클릭하거나 번호(예: 01)를 입력하면 열립니다.",
 	},
 	"キー": {
 		"Key",
@@ -856,11 +851,6 @@ var messages = map[string][3]string{
 		"Quit",
 		"退出",
 		"종료",
-	},
-	"詳しい説明": {
-		"Documentation",
-		"详细说明",
-		"자세한 설명",
 	},
 	"フォームの欄 F1 の操作": {
 		"Operate form field F1",

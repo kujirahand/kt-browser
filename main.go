@@ -18,10 +18,10 @@ import (
 	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
-// readmes は起動画面から開く README。通信できなくても、入れたバージョンの説明を読めるよう埋め込む。
+// docs は起動画面と、そこから開く README。通信できなくても、入れたバージョンの説明を読めるよう埋め込む。
 //
-//go:embed README.md README-ja.md
-var readmes embed.FS
+//go:embed README.md README-ja.md docs/FrontPage.md docs/FrontPage-ja.md
+var docs embed.FS
 
 // version は配布用のビルドで scripts/build-release.sh が -ldflags で埋め込む。
 var version string
@@ -82,7 +82,7 @@ func run(args []string) int {
 		return 2
 	}
 
-	opts := app.Options{NoImages: *noImages, NoCache: *noCache, Docs: readmes}
+	opts := app.Options{NoImages: *noImages, NoCache: *noCache, Docs: docs}
 	if fs.NArg() == 1 {
 		if utf8.RuneCountInString(fs.Arg(0)) > app.MaxInputRunes {
 			fmt.Fprintln(os.Stderr, "ktb:", i18n.T("URL は %d 文字までです", app.MaxInputRunes))
