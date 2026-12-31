@@ -102,7 +102,7 @@ ktb [options] [URL or search words]
 ```
 
 If no URL is given, KTB shows a start page with a search box, a short guide and links to the READMEs
-(built into KTB, so they open without a connection), and opens the URL input line. In the search box (`[F1]`), `Enter` searches right away. Going back returns to the start page. KTB needs a terminal; when no
+(built into KTB, so they open without a connection). In the search box (`[F1]`), `Enter` searches right away. Going back returns to the start page. KTB needs a terminal; when no
 terminal is available it prints an error and exits with status 1.
 
 ## Screen

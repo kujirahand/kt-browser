@@ -27,7 +27,7 @@ func newStartApp(t *testing.T, w, h int) (*App, tcell.SimulationScreen, *startTr
 	tr := &startTransport{}
 	a.fetcher.Client.Transport = tr
 	a.docs = os.DirFS("../..")
-	a.showStartPage()
+	a.openApproved(startURL)
 	a.draw()
 	return a, s, tr
 }
@@ -49,7 +49,7 @@ func bodyText(a *App) string {
 
 func TestStartPage(t *testing.T) {
 	a, s, tr := newStartApp(t, 80, 40)
-	if a.mode != modeURL || a.statusErr || a.status != "" || len(tr.sent) != 0 {
+	if a.mode != modeView || a.statusErr || a.status != "" || len(tr.sent) != 0 {
 		t.Fatalf("mode = %v, status = %q, sent = %v", a.mode, a.status, tr.sent)
 	}
 	if got := rowText(s, 0, 80); !strings.Contains(got, "URLか検索語句を入力してください") || strings.Contains(got, "ktb.invalid") {
@@ -65,6 +65,7 @@ func TestStartPage(t *testing.T) {
 	}
 
 	// 入力欄から開いた後、「戻る」で通信せずに起動画面へ戻れる
+	a.enterURLMode()
 	typeKeys(a, "https://h.test/")
 	if len(tr.sent) != 1 || a.onStartPage() {
 		t.Fatalf("sent = %v", tr.sent)
@@ -160,6 +161,7 @@ func TestBuiltinReadme(t *testing.T) {
 // 埋め込んだページを表示していても、相対 URL の入力をその基準で開かない。
 func TestBuiltinPageIsNotInputBase(t *testing.T) {
 	a, _, tr := newStartApp(t, 80, 24)
+	a.enterURLMode()
 	typeKeys(a, "/README.md")
 	for _, u := range append(tr.sent, a.res.FinalURL) {
 		if strings.Contains(u, "ktb.invalid/README") {

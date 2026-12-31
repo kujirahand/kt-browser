@@ -652,20 +652,15 @@ var messages = map[string][3]string{
 		"使用方法",
 		"사용법",
 	},
-	"画面の上の欄に URL か検索語句を入力して Enter を押すと、ページを開きます。": {
-		"Type a URL or search words in the line at the top and press Enter to open a page.",
-		"在屏幕上方的输入栏中输入网址或搜索词，按 Enter 即可打开页面。",
-		"화면 위쪽 입력란에 URL이나 검색어를 입력하고 Enter를 누르면 페이지가 열립니다.",
+	"検索ボックスは、クリックするか :F1 と入力すると使えます。Enter で検索します。": {
+		"To use the search box, click it or type :F1. Press Enter to search.",
+		"点击搜索框或输入 :F1 即可使用，按 Enter 搜索。",
+		"검색창은 클릭하거나 :F1을 입력해서 쓸 수 있습니다. Enter를 누르면 검색합니다.",
 	},
-	"Esc を押すと欄を閉じ、下のキーを使えます。i を押すと、また入力できます。": {
-		"Press Esc to close that line and use the keys below. Press i to type again.",
-		"按 Esc 关闭输入栏后，可以使用下面的按键。按 i 可再次输入。",
-		"Esc를 누르면 입력란이 닫히고 아래 키를 쓸 수 있습니다. i를 누르면 다시 입력할 수 있습니다.",
-	},
-	"検索ボックスは、クリックするか :F1 と入力しても使えます。": {
-		"You can also use the search box: click it or type :F1.",
-		"也可以使用搜索框：点击它或输入 :F1。",
-		"검색창은 클릭하거나 :F1을 입력해서 쓸 수도 있습니다.",
+	"i を押すと、URL か検索語句を入力してページを開けます。Esc で取り消します。": {
+		"Press i to type a URL or search words and open a page. Esc cancels.",
+		"按 i 可输入网址或搜索词来打开页面，按 Esc 取消。",
+		"i를 누르면 URL이나 검색어를 입력해 페이지를 열 수 있습니다. Esc로 취소합니다.",
 	},
 	"リンクは、クリックするか番号（例: 01）を入力すると開きます。": {
 		"To open a link, click it or type its number (e.g. 01).",

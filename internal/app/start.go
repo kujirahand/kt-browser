@@ -61,12 +61,6 @@ func (a *App) onStartPage() bool {
 	return a.res != nil && withoutFragment(a.res.FinalURL) == startURL
 }
 
-// showStartPage は起動画面を表示する。すぐに URL や検索語句を打てるよう、入力欄も開いておく。
-func (a *App) showStartPage() {
-	a.openApproved(startURL)
-	a.enterURLMode()
-}
-
 // startPage は起動画面を HTML で作る。検索ボックスや折り返しなどを、普通のページと同じ処理で扱うため。
 func startPage() *Result {
 	var b strings.Builder
@@ -76,9 +70,8 @@ func startPage() *Result {
 		text(strings.TrimSuffix(core.SearchURLPrefix, "?q=")), text(i18n.T("DuckDuckGo で検索")), text(i18n.T("検索")))
 	fmt.Fprintf(&b, "<h2>%s</h2><ul>", text(i18n.T("使い方")))
 	for _, s := range []string{
-		i18n.T("画面の上の欄に URL か検索語句を入力して Enter を押すと、ページを開きます。"),
-		i18n.T("Esc を押すと欄を閉じ、下のキーを使えます。i を押すと、また入力できます。"),
-		i18n.T("検索ボックスは、クリックするか :F1 と入力しても使えます。"),
+		i18n.T("検索ボックスは、クリックするか :F1 と入力すると使えます。Enter で検索します。"),
+		i18n.T("i を押すと、URL か検索語句を入力してページを開けます。Esc で取り消します。"),
 		i18n.T("リンクは、クリックするか番号（例: 01）を入力すると開きます。"),
 	} {
 		fmt.Fprintf(&b, "<li>%s</li>", text(s))

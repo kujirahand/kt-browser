@@ -19,7 +19,7 @@ import (
 
 // Options は起動時の設定。
 type Options struct {
-	Start    core.Target // 最初に開く移動先（URL が空なら起動画面を出し、URL 入力から始める）
+	Start    core.Target // 最初に開く移動先（URL が空なら起動画面を出す）
 	NoImages bool        // 画像を OFF にして始める
 	Docs     fs.FS       // 起動画面から開く README
 	graphics graphics    // 端末に画像を表示する方法（Run が端末に問い合わせて決める）
@@ -132,7 +132,7 @@ func (a *App) run(start core.Target) {
 	if start.URL != "" {
 		a.visit(start)
 	} else {
-		a.showStartPage()
+		a.openApproved(startURL)
 	}
 	for !a.quit {
 		if !a.statusErr { // ページのエラーを隠さず、消えてから知らせる
