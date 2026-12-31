@@ -102,6 +102,10 @@ type Line struct {
 	Text   string
 	Links  []LinkSpan
 	Fields []LinkSpan // フォームの欄の範囲。Index は欄の番号
+
+	// Heading は見出しの行のレベル（<h1> なら 1）。見出しでなければ 0。
+	// 本文が "# " で始まることもあるので、Text の行頭では見分けない。
+	Heading int
 }
 
 // LinkSpan は行内のリンク範囲。Start/End は表示桁（0始まり、End は含まない）。
@@ -179,6 +183,7 @@ type renderer struct {
 	zeroRun int    // runs の末尾に連続する幅0の文字の数
 	prefix  string // 段落1行目の行頭文字列
 	indent  string // 折り返し行の行頭文字列
+	level   int    // 辿っている見出しのレベル（0 なら見出しの外）
 
 	skipSpace   bool // 直後の空白を捨てる（リンク番号の直後など）
 	linkCur     int
@@ -823,12 +828,13 @@ func (rd *renderer) heading(n *html.Node, level int) {
 	}
 	rd.flush()
 	rd.blankLine()
-	savedPrefix, savedIndent := rd.prefix, rd.indent
+	savedPrefix, savedIndent, savedLevel := rd.prefix, rd.indent, rd.level
+	rd.level = level
 	rd.prefix = strings.Repeat("#", level) + " "
 	rd.indent = strings.Repeat(" ", level+1)
 	rd.walkChildren(n)
 	rd.flush()
-	rd.prefix, rd.indent = savedPrefix, savedIndent
+	rd.prefix, rd.indent, rd.level = savedPrefix, savedIndent, savedLevel
 	rd.blankLine()
 }
 
@@ -1088,6 +1094,14 @@ func (rd *renderer) push(c cell) bool {
 	return true
 }
 
+// appendLines は本文の行を、見出しのレベルを付けて追加する。
+func (rd *renderer) appendLines(lines ...Line) {
+	for i := range lines {
+		lines[i].Heading = rd.level
+	}
+	rd.lines = append(rd.lines, lines...)
+}
+
 // flush は組み立て中の段落を折り返して行に追加する。何か出力したら true。
 // 段落が maxParagraphCells セルを超える場合は、先頭からその数までに切り詰める。
 func (rd *renderer) flush() bool {
@@ -1106,7 +1120,7 @@ func (rd *renderer) flush() bool {
 		return false
 	}
 	lines, used, ok := wrapCellsTracked(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines), MaxCells-rd.cells, func(c cell, row, end int) { rd.recordCell(c, len(rd.lines)+row, end) })
-	rd.lines = append(rd.lines, lines...)
+	rd.appendLines(lines...)
 	rd.cells += used
 	if !ok {
 		rd.cells = MaxCells // 予算に収まらない行があったので、以降は出力しない
@@ -1143,7 +1157,7 @@ func (rd *renderer) flushPre() {
 			cells = truncateCells(cells, MaxCells-rd.cells)
 			w = cellsWidth(cells)
 		}
-		rd.lines = append(rd.lines, toLineTracked("", cells, func(c cell, end int) { rd.recordCell(c, len(rd.lines), end) }))
+		rd.appendLines(toLineTracked("", cells, func(c cell, end int) { rd.recordCell(c, len(rd.lines), end) }))
 		rd.cells += w
 		if full {
 			rd.cells = MaxCells

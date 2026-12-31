@@ -1204,8 +1204,29 @@ func (a *App) drawBody(top, bottom, w int) {
 	}
 }
 
+// headingStyle は見出しの行のスタイルを返す。基本の16色は端末の配色によって地の色に埋もれるので、
+// 配色の影響を受けにくい256色のほうから選ぶ。上部バーの紺とも見分けられる色にする。
+func headingStyle(level int) tcell.Style {
+	color := tcell.PaletteColor(240) // <h3> 以降は灰色
+	switch level {
+	case 1:
+		color = tcell.PaletteColor(125) // 赤紫
+	case 2:
+		color = tcell.PaletteColor(30) // 青緑
+	}
+	return tcell.StyleDefault.Background(color).Foreground(tcell.PaletteColor(231)).Bold(true)
+}
+
 // drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "01" は強調表示にする。
+// 見出しの行は太字にし、レベルごとの背景色を右端まで付ける。
 func (a *App) drawLine(y, w int, line core.Line) {
+	text, link, inputField, inputLabel := styleText, styleLink, styleField, styleFieldLabel
+	if line.Heading > 0 {
+		text = headingStyle(line.Heading)
+		link = text.Foreground(tcell.PaletteColor(159)).Underline(true) // 青は帯の上で読みにくいので水色にする
+		inputField = text.Underline(true)
+		inputLabel = styleFieldLabel.Reverse(true) // <h2> の帯と同じ青緑なので、反転して見分ける
+	}
 	rw := a.newRowWriter(0, y, w)
 	field := 0 // 次に描画する可能性のある欄の範囲
 	fieldLabelEnd := -1
@@ -1214,7 +1235,7 @@ func (a *App) drawLine(y, w int, line core.Line) {
 	for i, r := range line.Text {
 		if core.RuneWidth(r) == 0 {
 			// 結合文字は直前のセルのスタイルを引き継ぐ。
-			if !rw.put(r, styleText) {
+			if !rw.put(r, text) {
 				break
 			}
 			continue
@@ -1240,22 +1261,27 @@ func (a *App) drawLine(y, w int, line core.Line) {
 				fieldLabelEnd = col + len(label)
 			}
 		}
-		style := styleText
+		style := text
 		switch {
 		case inField && col < fieldLabelEnd:
-			style = styleFieldLabel
+			style = inputLabel
 		case inField:
-			style = styleField
+			style = inputField
 		case active && col < labelEnd:
 			style = styleLinkLabel
 		case active:
-			style = styleLink
+			style = link
 		}
 		if !rw.put(r, style) {
 			break
 		}
 	}
 	rw.finish()
+	if line.Heading > 0 {
+		for x := rw.x; x < w; x++ {
+			a.screen.SetContent(x, y, ' ', nil, text)
+		}
+	}
 	if a.drawnLinks == nil {
 		a.drawnLinks = make(map[int][]core.LinkSpan)
 	}
