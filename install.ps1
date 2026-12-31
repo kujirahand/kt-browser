@@ -53,16 +53,38 @@
         throw (Get-Text "$exe というフォルダーがあるため、インストールできません" "Cannot install: $exe is a folder")
     }
 
-    function Get-Asset($name, $out) {
+    # 取得中に新しい版が公開されても配布ファイルと checksums.txt の版が食い違わないよう、最初に1回だけタグを確定する
+    function Resolve-Version {
+        if ($env:KTB_VERSION) { return $env:KTB_VERSION }
+        $latest = "https://github.com/$repo/releases/latest"
+        try {
+            $req = [Net.HttpWebRequest]::Create($latest)
+            $req.Method = 'HEAD'
+            $req.AllowAutoRedirect = $false
+            $res = $req.GetResponse()
+            try { $loc = $res.Headers['Location'] } finally { $res.Close() }
+        } catch {
+            $reason = $_.Exception.Message
+            throw (Get-Text "最新のバージョンを確認できませんでした: $latest ($reason)" `
+                "Could not determine the latest version: $latest ($reason)")
+        }
+        $prefix = "/$repo/releases/tag/"
+        if ($loc) {
+            $uri = [Uri]::new([Uri]$latest, $loc)
+            if ($uri.Host -eq 'github.com' -and $uri.AbsolutePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $tag = ($uri.AbsolutePath.Substring($prefix.Length) -split '/')[0]
+                if ($tag) { return $tag }
+            }
+        }
+        throw (Get-Text "公開されているリリースが見つかりません: $latest" "No published release found: $latest")
+    }
+
+    function Get-Asset($version, $name, $out) {
         if ($env:KTB_DOWNLOAD_BASE) {
             Copy-Item -LiteralPath (Join-Path $env:KTB_DOWNLOAD_BASE $name) -Destination $out
             return
         }
-        $url = if ($env:KTB_VERSION) {
-            "https://github.com/$repo/releases/download/$($env:KTB_VERSION)/$name"
-        } else {
-            "https://github.com/$repo/releases/latest/download/$name"
-        }
+        $url = "https://github.com/$repo/releases/download/$version/$name"
         try {
             Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
         } catch {
@@ -75,11 +97,12 @@
     $new = Join-Path $dir ("kt-browser." + [Guid]::NewGuid().ToString('N') + '.exe')
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
+        $version = if (-not $env:KTB_DOWNLOAD_BASE) { Resolve-Version }
         Write-Host (Get-Text "$asset を取得しています..." "Downloading $asset...")
         $zip = Join-Path $tmp $asset
         $sums = Join-Path $tmp 'checksums.txt'
-        Get-Asset $asset $zip
-        Get-Asset 'checksums.txt' $sums
+        Get-Asset $version $asset $zip
+        Get-Asset $version 'checksums.txt' $sums
         $want = Get-Content -LiteralPath $sums | ForEach-Object {
             $f = $_ -split '\s+'
             if ($f[1] -eq $asset) { $f[0] }

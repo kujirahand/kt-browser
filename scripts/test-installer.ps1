@@ -100,6 +100,70 @@ try {
             Remove-Item $env:KTB_DOWNLOAD_BASE -Recurse -Force
             $env:KTB_DOWNLOAD_BASE = $good
         }
+
+        # 取得中に新しい版が公開されても、最初に確定したタグで配布ファイルと checksums.txt の両方を取る
+        $good = $env:KTB_DOWNLOAD_BASE
+        $v1 = Join-Path ([IO.Path]::GetTempPath()) "ktb-v1-$PID"
+        $v2 = Join-Path ([IO.Path]::GetTempPath()) "ktb-v2-$PID"
+        $runner = Join-Path ([IO.Path]::GetTempPath()) "ktb-race-$PID.ps1"
+        $tcp = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $tcp.Start()
+        $port = ([Net.IPEndPoint]$tcp.LocalEndpoint).Port
+        $tcp.Stop()
+        $listener = [Net.HttpListener]::new()
+        $listener.Prefixes.Add("http://127.0.0.1:$port/")
+        $listener.Start()
+        $serverJob = [PowerShell]::Create().AddScript({
+            param($listener, $v1, $v2)
+            $published = $false
+            while ($listener.IsListening) {
+                try { $ctx = $listener.GetContext() } catch { break }
+                $req = $ctx.Request
+                $res = $ctx.Response
+                $path = $req.Url.AbsolutePath
+                if ($path -eq '/kujirahand/kt-browser/releases/latest') {
+                    $tag = if ($published) { 'v0.2.0' } else { $published = $true; 'v0.1.0' }
+                    $res.StatusCode = 302
+                    $res.RedirectLocation = "http://127.0.0.1:$($req.Url.Port)/kujirahand/kt-browser/releases/tag/$tag"
+                } elseif ($path -match '^/kujirahand/kt-browser/releases/download/(v0\.[12]\.0)/([^/]+)$') {
+                    $folder = if ($Matches[1] -eq 'v0.1.0') { $v1 } else { $v2 }
+                    $file = Join-Path $folder $Matches[2]
+                    if (Test-Path -LiteralPath $file) {
+                        $bytes = [IO.File]::ReadAllBytes($file)
+                        $res.ContentLength64 = $bytes.Length
+                        $res.OutputStream.Write($bytes, 0, $bytes.Length)
+                    } else {
+                        $res.StatusCode = 404
+                    }
+                } else {
+                    $res.StatusCode = 404
+                }
+                $res.Close()
+            }
+        }).AddArgument($listener).AddArgument($v1).AddArgument($v2)
+        $null = $serverJob.BeginInvoke()
+        try {
+            Copy-Item $good $v1 -Recurse
+            Copy-Item $good $v2 -Recurse
+            Get-ChildItem $v2 -Filter *.zip | ForEach-Object {
+                Add-Content -LiteralPath $_.FullName -Value 'x'
+                $h = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                "$h  $($_.Name)"
+            } | Set-Content -LiteralPath (Join-Path $v2 'checksums.txt')
+            $env:KTB_DOWNLOAD_BASE = $null
+            $file = Join-Path $root 'install.ps1'
+            $code = [IO.File]::ReadAllText($file).Replace('https://github.com', "http://127.0.0.1:$port").Replace("'github.com'", "'127.0.0.1'")
+            [IO.File]::WriteAllText($runner, $code, [Text.UTF8Encoding]::new($false))
+            & $shell -NoProfile -Command "[IO.File]::ReadAllText('$runner') | iex" | Out-Host
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw "${shell}: 公開中の競合でインストールに失敗" }
+            if ((Invoke-Script $shell 'uninstall.ps1') -ne 0) { throw "${shell}: 競合テスト後のアンインストールに失敗" }
+        } finally {
+            $listener.Stop()
+            $listener.Close()
+            $serverJob.Dispose()
+            $env:KTB_DOWNLOAD_BASE = $good
+            Remove-Item $v1, $v2, $runner -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 } finally {
     if ($hadPath) {

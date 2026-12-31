@@ -63,18 +63,34 @@ detect_target() {
   fi
 }
 
+# resolve_version は、取得中に新しい版が公開されても配布ファイルと checksums.txt の版が
+# 食い違わないよう、最初に1回だけタグを確定する
+resolve_version() {
+  [ -z "${KTB_DOWNLOAD_BASE:-}" ] || return 0
+  command -v curl >/dev/null 2>&1 || die "curl が必要です" "curl is required"
+  version="${KTB_VERSION:-}"
+  if [ -z "$version" ]; then
+    latest="https://github.com/$REPO/releases/latest"
+    final=$(curl --proto '=https' --tlsv1.2 -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$latest") ||
+      die "最新のバージョンを確認できませんでした: $latest" "Could not determine the latest version: $latest"
+    case "$final" in
+      "https://github.com/$REPO/releases/tag/"*)
+        version=${final#"https://github.com/$REPO/releases/tag/"}
+        version=${version%%[/?#]*}
+        ;;
+    esac
+    [ -n "$version" ] ||
+      die "公開されているリリースが見つかりません: $latest" "No published release found: $latest"
+  fi
+}
+
 # fetch 名前 保存先
 fetch() {
   if [ -n "${KTB_DOWNLOAD_BASE:-}" ]; then
     cp "$KTB_DOWNLOAD_BASE/$1" "$2" || die "$1 がありません" "$1 not found"
     return
   fi
-  command -v curl >/dev/null 2>&1 || die "curl が必要です" "curl is required"
-  if [ -n "${KTB_VERSION:-}" ]; then
-    url="https://github.com/$REPO/releases/download/$KTB_VERSION/$1"
-  else
-    url="https://github.com/$REPO/releases/latest/download/$1"
-  fi
+  url="https://github.com/$REPO/releases/download/$version/$1"
   curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$2" "$url" ||
     die "ダウンロードできませんでした: $url" "Download failed: $url"
 }
@@ -222,6 +238,7 @@ main() {
   trap 'rm -rf "$tmp"; [ -z "$newdir" ] || rm -rf "$newdir"' EXIT
   trap 'exit 1' HUP INT TERM
 
+  resolve_version
   asset="${CMD}_${os}_${arch}.tar.gz"
   say "$asset を取得しています..." "Downloading $asset..."
   fetch "$asset" "$tmp/$asset"
