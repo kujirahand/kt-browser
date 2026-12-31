@@ -40,6 +40,27 @@ for shell in zsh bash fish sh; do
   [ "$(cat "$HOME/dotfiles/rc")" = "export A=1" ] || fail "$shell: 設定ファイルが元に戻っていない"
 done
 
+# 実際に bash を起動して、ログインシェルでも通常の端末でも見つかることを確かめる
+if command -v bash >/dev/null 2>&1; then
+  for login in .bash_profile .bash_login .profile; do
+    export HOME="$work/bash$login" SHELL=/bin/bash
+    mkdir -p "$HOME"
+    echo 'export A=1' >"$HOME/$login"
+    sh "$root/install.sh"
+    for flag in -lc -ic; do
+      found=$(bash $flag 'command -v kt-browser' 2>/dev/null) || true
+      [ "$found" = "$HOME/.local/bin/kt-browser" ] || fail "bash $flag ($login): PATH から見つからない"
+    done
+    sh "$root/uninstall.sh"
+    [ "$(cat "$HOME/$login")" = "export A=1" ] || fail "$login: 元に戻っていない"
+  done
+fi
+
+# 同じ名前のディレクトリがあれば中止する
+export HOME="$work/dir"
+mkdir -p "$HOME/.local/bin/kt-browser"
+if sh "$root/install.sh"; then fail "ディレクトリの中に入れた"; fi
+
 # 改ざんされた配布ファイルは入れず、前の版を残す
 export HOME="$work/tampered"
 mkdir -p "$HOME/.local/bin" "$work/bad"
@@ -49,8 +70,10 @@ for f in "$work"/bad/*.tar.gz; do echo x >>"$f"; done
 if KTB_DOWNLOAD_BASE="$work/bad" sh "$root/install.sh"; then fail "改ざんを検出できない"; fi
 [ "$(cat "$HOME/.local/bin/kt-browser")" = old ] || fail "前の版が残っていない"
 
-# 終わりの目印がない設定ファイルでは、後ろの行を消さない
+# 終わりの目印がない設定ファイルでは、入れ直してから消しても、後ろの行を消さない
+export SHELL=/bin/zsh
 printf '# >>> kt-browser >>>\nexport B=2\n' >"$HOME/.zshrc"
+sh "$root/install.sh"
 sh "$root/uninstall.sh"
 grep -q 'B=2' "$HOME/.zshrc" || fail "利用者の設定を消した"
 

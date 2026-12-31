@@ -30,6 +30,25 @@ try {
         if (Test-Path -LiteralPath $env:KTB_INSTALL_DIR) { throw "${shell}: フォルダーが残っている" }
         if ((Get-UserPath) -ne $base) { throw "${shell}: PATH が元に戻っていない: $(Get-UserPath)" }
 
+        # 利用者が先に追加していた PATH の項目は消さない
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value "$env:KTB_INSTALL_DIR;$base" -Type ExpandString
+        if ((Invoke-Script $shell 'install.ps1') -ne 0) { throw "${shell}: インストールに失敗" }
+        if ((Invoke-Script $shell 'uninstall.ps1') -ne 0) { throw "${shell}: アンインストールに失敗" }
+        if ((Get-UserPath) -ne "$env:KTB_INSTALL_DIR;$base") { throw "${shell}: 利用者の PATH を消した" }
+        Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $base -Type ExpandString
+        if (Test-Path 'HKCU:\Software\kt-browser') { throw "${shell}: 記録が残っている" }
+
+        # 現在の場所に依存するパスと、同じ名前のフォルダーは拒否する
+        $good = $env:KTB_INSTALL_DIR
+        foreach ($bad in 'C:tools', '\tools', 'tools') {
+            $env:KTB_INSTALL_DIR = $bad
+            if ((Invoke-Script $shell 'install.ps1') -eq 0) { throw "${shell}: $bad を受け付けた" }
+        }
+        $env:KTB_INSTALL_DIR = $good
+        New-Item -ItemType Directory -Path $exe -Force | Out-Null
+        if ((Invoke-Script $shell 'install.ps1') -eq 0) { throw "${shell}: フォルダーの中に入れた" }
+        Remove-Item -LiteralPath $env:KTB_INSTALL_DIR -Recurse -Force
+
         # 改ざんされた配布ファイルは入れない
         $good = $env:KTB_DOWNLOAD_BASE
         $env:KTB_DOWNLOAD_BASE = Join-Path ([IO.Path]::GetTempPath()) "ktb-bad-$PID"

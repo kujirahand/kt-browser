@@ -33,7 +33,7 @@ detect_target() {
   case "$arch" in
     x86_64 | amd64) arch=amd64 ;;
     arm64 | aarch64) arch=arm64 ;;
-    *) die "対応していない CPU です: $arch（Go があれば go install github.com/$REPO@latest で入れられます）" ;;
+    *) die "対応していない CPU です: ${arch}（Go があれば go install github.com/$REPO@latest で入れられます）" ;;
   esac
   # Rosetta で動くシェルは Apple シリコンでも x86_64 と答える
   if [ "$os/$arch" = darwin/amd64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
@@ -92,34 +92,44 @@ add_to_path() {
       ;;
   esac
 
-  line="export PATH='$dir':\"\$PATH\""
+  # 複数の設定ファイルから読まれても、PATH に重ねて追加しない
+  line="case \":\$PATH:\" in *:'$dir':*) ;; *) export PATH='$dir':\"\$PATH\" ;; esac"
   case "$(basename "${SHELL:-sh}")" in
-    zsh) rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+    zsh) write_rc "${ZDOTDIR:-$HOME}/.zshrc" ;;
     bash)
-      rc="$HOME/.bashrc"
-      if [ "$os" = darwin ]; then
-        # macOS の端末はログインシェルを開く。.bash_profile を新しく作ると
-        # 既存の .profile が読まれなくなるので、いまあるものに書く
-        for rc in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
-          [ ! -e "$rc" ] || break
-        done
-      fi
+      # 通常の端末は .bashrc を、ログインシェル（SSH や macOS の端末）は次のうち最初にあるものを読む。
+      # .bash_profile を新しく作ると既存の .profile が読まれなくなるので、いまあるものに書く
+      write_rc "$HOME/.bashrc"
+      for login in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+        [ ! -e "$login" ] || break
+      done
+      write_rc "$login"
       ;;
     fish)
-      rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/kt-browser.fish"
       line="set -gx PATH '$dir' \$PATH"
+      write_rc "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/kt-browser.fish"
       ;;
-    *) rc="$HOME/.profile" ;;
+    *) write_rc "$HOME/.profile" ;;
   esac
+}
 
-  mkdir -p "$(dirname "$rc")"
-  if [ -f "$rc" ]; then
-    remove_block "$rc"
+# write_rc 設定ファイル: $line を目印で囲んで書く
+write_rc() {
+  mkdir -p "$(dirname "$1")"
+  if [ -f "$1" ]; then
+    remove_block "$1"
+    # 終わりの目印がない古い設定に追記すると、アンインストールのときに
+    # 新しい目印までの間にある利用者の設定も消えてしまう
+    if grep -qxF "$MARK_BEGIN" "$1"; then
+      say "注意: $1 の kt-browser の設定は形が変わっているため、変更しませんでした。"
+      say "  「${MARK_BEGIN}」の行を削除して、$dir を PATH に追加してください。"
+      return
+    fi
     # 最後の行に改行がないと、目印がその行につながってしまう
-    if [ -n "$(tail -c 1 "$rc")" ]; then echo >>"$rc"; fi
+    if [ -n "$(tail -c 1 "$1")" ]; then echo >>"$1"; fi
   fi
-  printf '%s\n%s\n%s\n' "$MARK_BEGIN" "$line" "$MARK_END" >>"$rc"
-  say "$rc に PATH の設定を追加しました。新しい端末を開くと有効になります。"
+  printf '%s\n%s\n%s\n' "$MARK_BEGIN" "$line" "$MARK_END" >>"$1"
+  say "$1 に PATH の設定を追加しました。新しい端末を開くと有効になります。"
 }
 
 # 途中までしか届かなかったスクリプトを実行しないよう、全体を関数にして最後に呼ぶ
@@ -131,6 +141,9 @@ main() {
     /*) ;;
     *) die "KTB_INSTALL_DIR は絶対パスで指定してください" ;;
   esac
+
+  # mv はディレクトリの中へ移動して成功してしまう
+  [ ! -d "$dir/$CMD" ] || die "$dir/$CMD というディレクトリがあるため、インストールできません"
 
   new=""
   tmp=$(mktemp -d)

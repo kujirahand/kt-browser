@@ -6,7 +6,12 @@
 & {
     $ErrorActionPreference = 'Stop'
     $dir = if ($env:KTB_INSTALL_DIR) { $env:KTB_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\kt-browser' }
-    $dir = $dir.TrimEnd('\')
+    # C:tools や \tools は現在の場所によって指す先が変わるので受け付けない
+    if ($dir -notmatch '^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])' -or $dir.Contains(';')) {
+        throw 'KTB_INSTALL_DIR は C:\tools のような、; を含まない絶対パスで指定してください'
+    }
+    $dir = [IO.Path]::GetFullPath($dir).TrimEnd('\')
+    if ($dir.EndsWith(':')) { $dir += '\' }
     $exe = Join-Path $dir 'kt-browser.exe'
 
     if (Test-Path -LiteralPath $exe) {
@@ -26,6 +31,16 @@
         return
     }
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Force }
+
+    # インストーラーが追加した項目だけを消す
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\kt-browser\PathAdded', $true)
+    if (-not $key) { return }
+    $added = $key.GetValue($dir)
+    $key.DeleteValue($dir, $false)
+    $left = $key.ValueCount
+    $key.Close()
+    if ($left -eq 0) { Remove-Item -LiteralPath 'HKCU:\Software\kt-browser' -Recurse -Force }
+    if (-not $added) { return }
 
     $path = [string](Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     $entries = $path -split ';'

@@ -28,11 +28,18 @@
     }
     $asset = "kt-browser_windows_$arch.zip"
     $dir = if ($env:KTB_INSTALL_DIR) { $env:KTB_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\kt-browser' }
-    if (-not [IO.Path]::IsPathRooted($dir) -or $dir.Contains(';')) {
-        throw 'KTB_INSTALL_DIR は ; を含まない絶対パスで指定してください'
+    # C:tools や \tools は現在の場所によって指す先が変わるので受け付けない
+    if ($dir -notmatch '^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])' -or $dir.Contains(';')) {
+        throw 'KTB_INSTALL_DIR は C:\tools のような、; を含まない絶対パスで指定してください'
     }
-    $dir = $dir.TrimEnd('\')
+    $dir = [IO.Path]::GetFullPath($dir).TrimEnd('\')
+    if ($dir.EndsWith(':')) { $dir += '\' }
     $exe = Join-Path $dir 'kt-browser.exe'
+
+    # Move-Item はフォルダーの中へ移動して成功してしまう
+    if (Test-Path -LiteralPath $exe -PathType Container) {
+        throw "$exe というフォルダーがあるため、インストールできません"
+    }
 
     function Get-Asset($name, $out) {
         if ($env:KTB_DOWNLOAD_BASE) {
@@ -98,6 +105,10 @@
     if (($path -split ';') -notcontains $dir) {
         $value = if ($path) { "$dir;$path" } else { $dir }
         Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $value -Type ExpandString
+        # 利用者が自分で追加した項目をアンインストールで消さないよう、追加したことを記録する
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\kt-browser\PathAdded')
+        $key.SetValue($dir, 1)
+        $key.Close()
         # ユーザー環境変数を .NET で触ると、起動中のエクスプローラーなどに変更が通知される
         [Environment]::SetEnvironmentVariable('KTB_PATH_NOTIFY', $null, 'User')
         Write-Host 'PATH に追加しました。'
