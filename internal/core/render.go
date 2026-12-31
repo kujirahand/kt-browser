@@ -708,7 +708,7 @@ func (rd *renderer) resolve(href string) (string, bool) {
 	if len(target) > maxURLBytes || rd.urlBytes+len(target) > maxTotalURLBytes {
 		return "", false
 	}
-	if isRel && containsDecodedCredentials(target) {
+	if isRel && CheckURLCredentials(u, true) != nil {
 		return "", false
 	}
 	return target, true
