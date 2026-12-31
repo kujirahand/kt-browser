@@ -70,7 +70,7 @@ type Page struct {
 
 	// Forms は文書全体のフォーム。表示の範囲によらず同じ内容になる。
 	Forms []Form
-	// Fields は画面に出した欄の位置。番号 "[F1]" の欄が Fields[0] に当たる。
+	// Fields は画面に出した欄の位置。番号 "F1" の欄が Fields[0] に当たる。
 	// 画面に出なかった欄は Form が -1 になるので、Field を使って調べる。
 	Fields []FieldRef
 
@@ -109,7 +109,7 @@ type LinkSpan struct {
 	Start int
 	End   int
 	Index int // Link.Index に対応するリンク番号
-	Label int // 範囲の先頭にあるリンク番号の桁数。折り返した2行目以降とフォームの欄では 0
+	Label int // 範囲の先頭にある番号の桁数。折り返した2行目以降では 0
 }
 
 // Link はページ内の辿れるリンク。Index は1始まりの表示番号。
@@ -130,9 +130,11 @@ type cell struct {
 	r     rune
 	mark  int32 // ページ内リンクの移動先の印（0 ならなし。anchorMarks を参照）
 	link  int
-	field int // フォームの欄の番号（0 なら欄の外）
-	label bool
-	image bool // 画像の説明（リンク内で代わりに表示する alt を含む）
+	field int  // フォームの欄の番号（0 なら欄の外）
+	label bool // リンク番号
+	// fieldLabel は欄の番号。値が "F1" で始まる行と見分けるため、label とは別に印を付ける
+	fieldLabel bool
+	image      bool // 画像の説明（リンク内で代わりに表示する alt を含む）
 }
 
 type renderer struct {
@@ -336,7 +338,7 @@ func (rd *renderer) shownFields(lines []Line) []FieldRef {
 				end = min(end, rd.width)
 			}
 			shown[sp.Index-1] += max(end-sp.Start, 0)
-			if shown[sp.Index-1] >= len(fmt.Sprintf("[F%d]", sp.Index)) {
+			if shown[sp.Index-1] >= len(fieldLabel(sp.Index)) {
 				fields[sp.Index-1] = rd.fields[sp.Index-1]
 			}
 		}
@@ -711,8 +713,9 @@ func (rd *renderer) formField(ref FieldRef) {
 		return
 	}
 	rd.fields = append(rd.fields, ref)
-	for _, r := range text {
-		rd.push(cell{r: r, field: number})
+	labelLen := len(fieldLabel(number))
+	for i, r := range text {
+		rd.push(cell{r: r, field: number, fieldLabel: i < labelLen})
 	}
 	rd.skipSpace = false
 	rd.linkPending = false // リンクの中の欄も本文なので、リンク番号の後に改行できる
@@ -1423,7 +1426,7 @@ func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {
 			record(c, col+w)
 		}
 		links.add(c.r, c.link, col, w, c.label)
-		fields.add(c.r, c.field, col, w, false)
+		fields.add(c.r, c.field, col, w, c.fieldLabel)
 		b.WriteRune(c.r)
 		col += w
 	}

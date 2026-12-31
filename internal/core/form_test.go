@@ -47,7 +47,7 @@ func TestFormDisplay(t *testing.T) {
 1行目
 2行目</textarea><input type=file name=up><button>探す</button><input type=submit></form><input name=outside>`
 	got := pageText(formPage(t, src, nil))
-	want := "検索 [F1]q: ____ [F2]pw: ●●● [F3][x] c [F4][ ] d [F5](○) r=1 [F6](●) r=2 [F7]s:\n乙 [F8]t: 1行目↵2行目 [F9]up: （ファイルの選択は未対応） [F10][探す] [F11][送信]"
+	want := "検索 F1q: ____ F2pw: ●●● F3[x] c F4[ ] d F5(○) r=1 F6(●) r=2 F7s:\n乙 F8t: 1行目↵2行目 F9up: （ファイルの選択は未対応） F10[探す] F11[送信]"
 	if strings.ReplaceAll(strings.ReplaceAll(got, "\n", ""), " ", "") != strings.ReplaceAll(strings.ReplaceAll(want, "\n", ""), " ", "") {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
@@ -62,7 +62,7 @@ func TestFormDisplay(t *testing.T) {
 	// 範囲が欄の文字と一致する
 	for _, l := range page.Lines {
 		for _, sp := range l.Fields {
-			if cell := cutColumns(l.Text, sp.Start, sp.End); sp.Start > 0 && !strings.HasPrefix(cell, fmt.Sprintf("[F%d]", sp.Index)) {
+			if cell := cutColumns(l.Text, sp.Start, sp.End); sp.Start > 0 && !strings.HasPrefix(cell, fmt.Sprintf("F%d", sp.Index)) {
 				t.Errorf("F%d の範囲 = %q", sp.Index, cell)
 			}
 		}
@@ -98,7 +98,7 @@ func TestFormValues(t *testing.T) {
 		t.Errorf("最後の次は先頭: %d", next)
 	}
 	got := strings.ReplaceAll(pageText(formPage(t, src, v)), "\n", " ")
-	if want := "[F1]q: new [F2](○) r=1 [F3](●) r=2 [F4]s: C"; got != want {
+	if want := "F1q: new F2(○) r=1 F3(●) r=2 F4s: C"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	req, err := build(t, page, v, FieldRef{0, -1})
