@@ -116,6 +116,11 @@ type Line struct {
 	// Heading は見出しの行のレベル（<h1> なら 1）。見出しでなければ 0。
 	// 本文が "# " で始まることもあるので、Text の行頭では見分けない。
 	Heading int
+
+	// Wrapped は、前の行を折り返した続きの行であることを示す。
+	Wrapped   bool
+	WrapSpace bool // 折り返した位置にあった空白を省いた
+	Indent    int  // 続きの行の行頭に加えた字下げの桁数
 }
 
 // LinkSpan は行内のリンク範囲。Start/End は表示桁（0始まり、End は含まない）。
@@ -1320,6 +1325,8 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 	}
 	firstW, restW := DisplayWidth(first), DisplayWidth(rest)
 	var rows [][]cell
+	var gaps []bool // その行の前で空白を省いたか
+	gap := false
 	if width <= 0 {
 		rows = [][]cell{cells}
 	} else {
@@ -1328,6 +1335,12 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 				return max(width-firstW, 1)
 			}
 			return max(width-restW, 1)
+		}
+		// emit は行を確定する。末尾に空白があれば省く。
+		emit := func(row []cell) {
+			trimmed := trimRightSpace(row)
+			rows, gaps = append(rows, trimmed), append(gaps, gap)
+			gap = len(trimmed) < len(row)
 		}
 		var line []cell
 		lineW := 0
@@ -1339,7 +1352,7 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 			w := RuneWidth(c.r)
 			if labelW := unbrokenLabelWidth(cells, idx); labelW > 0 && len(line) > 0 {
 				if lineW+labelW > avail() && labelW <= max(width-restW, 1) {
-					rows = append(rows, trimRightSpace(line))
+					emit(line)
 					line, lineW, cut, next = nil, 0, -1, -1
 					if len(rows) >= limit {
 						break
@@ -1351,10 +1364,12 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 			}
 			if c.r == ' ' {
 				if len(line) == 0 {
+					gap = true
 					continue
 				}
 				if lineW+1 > avail() {
-					rows = append(rows, line)
+					emit(line)
+					gap = true
 					line, lineW, cut, next = nil, 0, -1, -1
 					continue
 				}
@@ -1368,15 +1383,16 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 			}
 			if lineW+w > avail() && len(line) > 0 {
 				if cut > 0 {
-					rows = append(rows, trimRightSpace(line[:cut]))
+					emit(line[:cut])
+					gap = gap || next > cut
 					line = append([]cell(nil), line[next:]...)
 				} else {
-					rows = append(rows, trimRightSpace(line))
+					emit(line)
 					line = nil
 				}
 				lineW, cut, next = cellsWidth(line), -1, -1
 				if lineW+w > avail() && len(line) > 0 {
-					rows = append(rows, line)
+					emit(line)
 					line, lineW = nil, 0
 				}
 			}
@@ -1387,7 +1403,7 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 			}
 		}
 		if len(line) > 0 && len(rows) < limit {
-			rows = append(rows, trimRightSpace(line))
+			emit(line)
 		}
 		if len(rows) > limit { // 1文字で2行確定した場合
 			rows = rows[:limit]
@@ -1412,6 +1428,7 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 					}
 				}))
 				used += prefixW + cellsWidth(row)
+				markWrapped(lines, gaps, restW)
 			}
 			return lines, used, false
 		}
@@ -1422,7 +1439,15 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 		}))
 		used += w
 	}
+	markWrapped(lines, gaps, restW)
 	return lines, used, true
+}
+
+// markWrapped は、折り返した2行目以降に続きの行の印を付ける。
+func markWrapped(lines []Line, gaps []bool, indent int) {
+	for i := 1; i < len(lines); i++ {
+		lines[i].Wrapped, lines[i].WrapSpace, lines[i].Indent = true, gaps[i], indent
+	}
 }
 
 // toLine は行頭文字列と文字列から Line を作り、リンク範囲を表示桁で記録する。

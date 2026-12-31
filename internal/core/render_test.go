@@ -278,8 +278,8 @@ func TestRenderLinks(t *testing.T) {
 			width: 9,
 			wantLines: []Line{
 				{Text: "xx"},
-				{Text: "01hello", Links: []LinkSpan{{Start: 0, End: 7, Index: 1, Label: 2}}},
-				{Text: "world", Links: []LinkSpan{{Start: 0, End: 5, Index: 1}}},
+				{Text: "01hello", Links: []LinkSpan{{Start: 0, End: 7, Index: 1, Label: 2}}, Wrapped: true, WrapSpace: true},
+				{Text: "world", Links: []LinkSpan{{Start: 0, End: 5, Index: 1}}, Wrapped: true, WrapSpace: true},
 			},
 			wantLinks: []Link{{Index: 1, URL: "https://e.x/", Text: "hello world"}},
 		},

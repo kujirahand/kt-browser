@@ -54,6 +54,8 @@ func TestParseCommand(t *testing.T) {
 		{":o  go  言語 ", Command{Kind: CmdOpen, URL: "go  言語"}, false},
 		{":open open o", Command{Kind: CmdOpen, URL: "open o"}, false},
 		{":o   ", Command{}, true},
+		{":find go  言語 ", Command{Kind: CmdFind, Value: "go  言語"}, false},
+		{":find", Command{}, true},
 		{":0", Command{}, true},
 		{":-1", Command{}, true},
 		{":3 4", Command{}, true},

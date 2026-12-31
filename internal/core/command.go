@@ -30,6 +30,8 @@ const (
 	CmdClearCache
 	// CmdHelp はキーとコマンドの一覧を表示する。
 	CmdHelp
+	// CmdFind はページの中を検索する。
+	CmdFind
 )
 
 // Command は解析済みのコマンド。
@@ -38,7 +40,7 @@ type Command struct {
 	URL   string // CmdOpen のときの引数（未正規化）
 	Link  int    // CmdFollow のときのリンク番号（1以上）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
-	Value string // CmdFill のときの値
+	Value string // CmdFill のときの値と、CmdFind のときの語句
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
 }
 
@@ -83,6 +85,11 @@ func ParseCommand(s string) (Command, error) {
 	}
 
 	switch name {
+	case "find":
+		if len(args) == 0 {
+			return Command{}, i18n.Errorf(":find には検索する語句を指定してください")
+		}
+		return Command{Kind: CmdFind, Value: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
 	case "fill":
 		n, ok := 0, false
 		if len(args) > 0 {

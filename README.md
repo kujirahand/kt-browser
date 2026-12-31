@@ -131,17 +131,18 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `Ctrl+L`, `i` | Enter a URL or search words |
 | `u` | Edit the URL of the current page and open it. A URL that contains credentials such as a password cannot be edited |
 | `Ctrl+P`, `b`, `←` | Back |
-| `Ctrl+N`, `n`, `→` | Forward |
+| `Ctrl+N`, `n`, `→` | Forward (during [find in page](#find-in-page), `n` goes to the next match) |
 | `Ctrl+R` | Reload |
 | `Ctrl+T` | Toggle main content only / full page |
 | `Ctrl+G`, `Ctrl+I` | Turn images on / off |
-| `Esc` | Cancel input and return to the page |
+| `Esc` | Cancel input and return to the page. Ends find in page |
 | `k` / `j`, `↑` / `↓` | Scroll one line |
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
 | `Space` | Scroll down one screen |
 | `g` / `G`, `Home` / `End` | Top / bottom of the page |
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
+| `/` | [Find in page](#find-in-page) |
 | `:` or `：` | Command mode |
 | mouse wheel | Scroll |
 
@@ -153,6 +154,24 @@ Pasted text goes into the current input. If you paste while viewing a page, KTB 
 there. In both cases, nothing is sent until you press `Enter`. Line breaks inside the pasted text become spaces.
 Your terminal must support bracketed paste. This is not supported on Windows, where pasted text is treated as
 individual key presses.
+
+## Find in page
+
+Press `/`, type the text and press `Enter` (or use `:find TEXT`). KTB highlights the text in the current page and moves to
+the first match below the top of the screen. The bottom bar shows the count, such as `Match 3/12`.
+
+| Key | Action |
+| --- | --- |
+| `n` | Next match (after the last one, back to the first) |
+| `N` | Previous match |
+| `Esc` | End the search |
+
+- Upper and lower case are treated as the same. Full-width and half-width characters are treated as different.
+- Text that wraps onto the next line or has a link inside is also found. Link and field numbers are not searched.
+- In the main-content view, only the main content is searched. To include navigation and so on, switch to the full page
+  with `Ctrl+T`.
+- Opening another page ends the search. Only the first 10,000 matches are used.
+- Matches in the part of a `<pre>` line cut off at the right edge are counted, even though they are not visible.
 
 ## Confirming possible credentials
 
@@ -183,6 +202,7 @@ return to the page you were reading.
 | `:reload` | Reload |
 | `:toggle` | Toggle main content only / full page |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
+| `:find TEXT` | [Find in page](#find-in-page) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
 | `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |

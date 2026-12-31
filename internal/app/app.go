@@ -34,6 +34,7 @@ const (
 	modeCommand
 	modeConfirm // 認証情報を含むかもしれない入力を送信してよいか確認中
 	modeField   // フォームの欄を編集中
+	modeFind    // ページ内検索の語句を入力中
 )
 
 var (
@@ -57,7 +58,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "fill", "submit", "q", "clear-cache"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -93,6 +94,7 @@ type App struct {
 	snapOrder  []int
 	snapBytes  int64
 	pageImages
+	find findState
 
 	res         *Result
 	page        *core.Page
@@ -453,6 +455,7 @@ func (a *App) loadWithOpts(target string, fetch func(string) (*Result, error), r
 	a.resetImages()
 	res.FinalURL = inheritFragment(res.FinalURL, target)
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
+	a.endFind()
 	a.formValues = nil
 	a.requestImagesWith(reloadImages)
 	a.setStatus("")
@@ -597,6 +600,7 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 	a.resetImages()
 	a.contentOnly = pos.ContentOnly
 	a.res, a.page, a.renderWidth = &resCopy, page, w
+	a.endFind()
 	a.formValues = values
 	a.requestImages()
 	a.setStatus("")
@@ -659,10 +663,11 @@ func textPage(body []byte, width int) *core.Page {
 	var lines []core.Line
 	var b strings.Builder
 	col, cells, zeroRun := 0, 0, 0
+	wrapped := false // 今の行は、前の行を折り返した続き
 	flush := func() {
-		lines = append(lines, core.Line{Text: b.String()})
+		lines = append(lines, core.Line{Text: b.String(), Wrapped: wrapped})
 		b.Reset()
-		col = 0
+		col, wrapped = 0, false
 	}
 	put := func(r rune) bool {
 		w := core.RuneWidth(r)
@@ -682,6 +687,7 @@ func textPage(body []byte, width int) *core.Page {
 		}
 		if width > 0 && col > 0 && col+w > width {
 			flush()
+			wrapped = true
 			if len(lines) >= core.MaxLines {
 				return false
 			}
@@ -891,6 +897,8 @@ func (a *App) execCommand(text string) {
 		a.reload()
 	case core.CmdToggle:
 		a.toggle()
+	case core.CmdFind:
+		a.findText(cmd.Value)
 	case core.CmdOpen:
 		if err := a.openInput(cmd.URL); err != nil {
 			a.setError(err.Error())
@@ -923,7 +931,7 @@ func (a *App) layout() (w, top, bottom int) {
 	if a.mode == modeCommand {
 		bottom = h - 3
 	}
-	if a.mode == modeField {
+	if a.mode == modeField || a.mode == modeFind {
 		bottom = h - 2
 	}
 	return w, top, max(bottom, top)
@@ -982,7 +990,7 @@ func (a *App) enterCommandMode() {
 func (a *App) inputFits(m mode) bool {
 	w, h := a.screen.Size()
 	switch m {
-	case modeURL, modeField:
+	case modeURL, modeField, modeFind:
 		return h > 2 && w >= 8
 	case modeCommand:
 		return h > 3 && w >= 4
@@ -994,7 +1002,7 @@ func (a *App) inputFits(m mode) bool {
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if ((m == modeURL || m == modeField) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) {
+	if ((m == modeURL || m == modeField || m == modeFind) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) {
 		return i18n.T("幅")
 	}
 	return i18n.T("高さ")
@@ -1045,6 +1053,9 @@ func (a *App) submitInput() {
 				a.setError(err.Error())
 			}
 		}
+	case modeFind:
+		a.leaveInput()
+		a.findText(text)
 	case modeCommand:
 		if strings.TrimSpace(text) == "" {
 			a.leaveInput()
@@ -1096,8 +1107,13 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.setStatus(i18n.T("URL入力を取り消しました")) // 無効な URL のエラー表示を残さない
 		case a.mode == modeField:
 			a.setStatus(i18n.T("欄の編集を取り消しました"))
+		case a.mode == modeFind:
+			a.setStatus(i18n.T("検索の入力を取り消しました"))
 		case a.digits != "":
 			a.cancelDigits()
+		case a.find.query != "":
+			a.endFind()
+			a.setStatus(i18n.T("検索を終えました"))
 		}
 		a.leaveInput()
 		return
@@ -1161,7 +1177,17 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		case 'b':
 			a.back()
 		case 'n':
-			a.forward()
+			if a.find.query != "" { // 検索中だけは、次の候補への移動に使う
+				a.moveMatch(1)
+			} else {
+				a.forward()
+			}
+		case 'N':
+			if a.find.query != "" {
+				a.moveMatch(-1)
+			}
+		case '/', '／':
+			a.enterInput(modeFind)
 		case ':', '：':
 			a.enterCommandMode()
 		case 'i':
@@ -1336,6 +1362,9 @@ func (a *App) draw() {
 	if a.mode == modeField && a.inputFits(modeField) {
 		a.drawInput(h-2, w, a.fieldPrompt(w))
 	}
+	if a.mode == modeFind && a.inputFits(modeFind) {
+		a.drawInput(h-2, w, "/")
+	}
 	if h > 1 {
 		a.drawBottomBar(h-1, w)
 	}
@@ -1479,6 +1508,7 @@ func (a *App) drawBody(top, bottom, w int) {
 	if a.page == nil {
 		return
 	}
+	a.updateFind()
 	for y := top; y < bottom; y++ {
 		i, place, row := a.rowAt(a.scroll + y - top)
 		if place >= 0 {
@@ -1488,7 +1518,7 @@ func (a *App) drawBody(top, bottom, w int) {
 		if i >= len(a.page.Lines) {
 			break
 		}
-		a.drawLine(y, w, a.page.Lines[i])
+		a.drawLine(y, w, a.page.Lines[i], a.findMarks(i)...)
 	}
 }
 
@@ -1507,7 +1537,7 @@ func headingStyle(level int) tcell.Style {
 
 // drawLine は1行を描く。リンク範囲は青＋下線、先頭のリンク番号 "01" は強調表示にする。
 // 見出しの行は太字にし、レベルごとの背景色を右端まで付ける。
-func (a *App) drawLine(y, w int, line core.Line) {
+func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 	text, link, inputField, inputLabel := styleText, styleLink, styleField, styleFieldLabel
 	if line.Heading > 0 {
 		text = headingStyle(line.Heading)
@@ -1557,6 +1587,15 @@ func (a *App) drawLine(y, w int, line core.Line) {
 			style = styleLinkLabel
 		case active:
 			style = link
+		}
+		for len(marks) > 0 && col >= marks[0].end {
+			marks = marks[1:]
+		}
+		if len(marks) > 0 && col >= marks[0].start {
+			style = styleMatch
+			if marks[0].current {
+				style = styleCurrentMatch
+			}
 		}
 		if !rw.put(r, style) {
 			break
@@ -1641,7 +1680,7 @@ func (a *App) drawCandidates(y, w int) {
 		x0 := x
 		x = a.drawText(x, y, w, "["+c+"]", styleCandidate)
 		// 引数の要るコマンドは、続きを入力できるようにする
-		if prefix, ok := map[string]string{"open": "open ", "fill": "fill F"}[c]; ok {
+		if prefix, ok := map[string]string{"open": "open ", "find": "find ", "fill": "fill F"}[c]; ok {
 			a.addHit(y, x0, x, func() {
 				a.input = []rune(prefix)
 				a.cursor = len(a.input)
