@@ -15,7 +15,7 @@ say() { printf '%s\n' "$*"; }
 # 次の2つは install.sh と同じ処理
 
 # remove_block 設定ファイル: 目印で囲んだ部分のうち、$dir のものだけを消す（別の場所にも入れていることがある）。
-# 戻り値は、消したら 0、該当がなければ 1、目印の対応が崩れていれば 2。
+# 戻り値は、消したら 0、該当がなければ 1、目印の対応が崩れていれば 2、書き込めなければ 3。
 # 崩れているときは、利用者の設定を巻き込まないよう何も変えない。
 # mv ではなく cat で書き戻すのは、dotfiles へのシンボリックリンクと権限を保つため。
 remove_block() {
@@ -31,7 +31,7 @@ remove_block() {
     inside { held = held "\n" $0; next }
     { print }
     END { exit inside ? 2 : (removed ? 0 : 1) }' "$1" >"$tmp/rc" || result=$?
-  if [ "$result" = 0 ]; then cat "$tmp/rc" >"$1"; fi
+  if [ "$result" = 0 ]; then cat "$tmp/rc" >"$1" || return 3; fi
   return "$result"
 }
 
@@ -47,6 +47,13 @@ zsh_dir() {
 
 main() {
   dir="${KTB_INSTALL_DIR:-${HOME:?HOME が設定されていません}/.local/bin}"
+  case "$dir" in
+    /*) ;;
+    *)
+      say "エラー: KTB_INSTALL_DIR は絶対パスで指定してください" >&2
+      exit 1
+      ;;
+  esac
   dir="${dir%/}"
   bin="$dir/$CMD"
   tmp=$(mktemp -d)
@@ -72,6 +79,7 @@ main() {
     remove_block "$rc" || result=$?
     case "$result" in
       0) say "$rc から PATH の設定を削除しました。" ;;
+      3) say "注意: $rc に書き込めないため、kt-browser の設定が残っています。" ;;
       2) say "注意: $rc の kt-browser の設定は形が変わっているため、手で削除してください。" ;;
     esac
   done

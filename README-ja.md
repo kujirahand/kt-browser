@@ -34,6 +34,8 @@ kt-browser https://example.com
 - 入れる場所は、macOS / Linux では `~/.local/bin`、Windows では `%LOCALAPPDATA%\Programs\kt-browser` です。
 - その場所が PATH になければ追加します。macOS / Linux では `.zshrc` などのシェルの設定ファイルに、
   Windows ではユーザーの環境変数に書き込みます。
+- 古い Windows PowerShell 5.1 で `irm` が接続エラーになるときは、先に次を実行してください（アンインストールも同じ）。
+  `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`
 - 取得したファイルは、SHA-256 のチェックサムが一致したときだけ入れます。
 - バイナリには開発元の署名がありません。ダウンロードしたファイルの起動を OS が止めないよう、インストーラーは
   `kt-browser` のファイルに限って、macOS の隔離属性と Windows の「インターネットから取得」の印を外します。

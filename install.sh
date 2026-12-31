@@ -67,7 +67,7 @@ sha256_of() {
 }
 
 # remove_block 設定ファイル: 目印で囲んだ部分のうち、$dir のものだけを消す（別の場所にも入れていることがある）。
-# 戻り値は、消したら 0、該当がなければ 1、目印の対応が崩れていれば 2。
+# 戻り値は、消したら 0、該当がなければ 1、目印の対応が崩れていれば 2、書き込めなければ 3。
 # 崩れているときは、利用者の設定を巻き込まないよう何も変えない。
 # mv ではなく cat で書き戻すのは、dotfiles へのシンボリックリンクと権限を保つため。
 remove_block() {
@@ -83,7 +83,7 @@ remove_block() {
     inside { held = held "\n" $0; next }
     { print }
     END { exit inside ? 2 : (removed ? 0 : 1) }' "$1" >"$tmp/rc" || result=$?
-  if [ "$result" = 0 ]; then cat "$tmp/rc" >"$1"; fi
+  if [ "$result" = 0 ]; then cat "$tmp/rc" >"$1" || return 3; fi
   return "$result"
 }
 
@@ -145,6 +145,10 @@ write_rc() {
       say "  「${MARK_BEGIN}」の行を削除して、$dir を PATH に追加してください。"
       return
     fi
+    if [ ! -w "$1" ]; then
+      say "注意: $1 に書き込めません。$dir を PATH に追加してください。"
+      return
+    fi
     # 最後の行に改行がないと、目印がその行につながってしまう
     if [ -n "$(tail -c 1 "$1")" ]; then echo >>"$1"; fi
   fi
@@ -166,9 +170,9 @@ main() {
   # mv はディレクトリの中へ移動して成功してしまう
   [ ! -d "$dir/$CMD" ] || die "$dir/$CMD というディレクトリがあるため、インストールできません"
 
-  new=""
+  newdir=""
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"; [ -z "$new" ] || rm -f "$new"' EXIT
+  trap 'rm -rf "$tmp"; [ -z "$newdir" ] || rm -rf "$newdir"' EXIT
   trap 'exit 1' HUP INT TERM
 
   asset="${CMD}_${os}_${arch}.tar.gz"
@@ -182,7 +186,9 @@ main() {
 
   mkdir -p "$dir" || die "$dir を作れません"
   # 入れる場所で動作を確かめてから置き換える。失敗しても前の版が残る
-  new="$dir/.$CMD.$$"
+  # 共有の場所でも、ほかの利用者のファイルと入れ替わらないよう専用のディレクトリを作る
+  newdir=$(mktemp -d "$dir/.$CMD.XXXXXX") || die "$dir に書き込めません"
+  new="$newdir/$CMD"
   cp "$tmp/$CMD" "$new" || die "$dir に書き込めません"
   chmod 755 "$new"
   if [ "$os" = darwin ]; then
@@ -191,7 +197,6 @@ main() {
   fi
   installed=$("$new" --version) || die "取得したバイナリを実行できません"
   mv -f "$new" "$dir/$CMD"
-  new=""
 
   say "$installed を $dir/$CMD にインストールしました。"
   add_to_path

@@ -59,7 +59,7 @@
     }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kt-browser-" + [Guid]::NewGuid().ToString('N'))
-    $new = Join-Path $dir "kt-browser.$PID.new.exe"
+    $new = Join-Path $dir ("kt-browser." + [Guid]::NewGuid().ToString('N') + '.exe')
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         Write-Host "$asset を取得しています..."

@@ -77,6 +77,26 @@ if command -v zsh >/dev/null 2>&1; then
   [ ! -s "$HOME/z/.zshrc" ] || fail "ZDOTDIR: 設定が残っている"
 fi
 
+# 相対パスは、入れるときも消すときも拒否する
+export HOME="$work/relative"
+mkdir -p "$HOME/tools"
+echo mine >"$HOME/tools/kt-browser"
+for name in install.sh uninstall.sh; do
+  if (cd "$HOME" && KTB_INSTALL_DIR=tools sh "$root/$name"); then fail "$name: 相対パスを受け付けた"; fi
+done
+[ "$(cat "$HOME/tools/kt-browser")" = mine ] || fail "別のファイルを消した"
+
+# 書き込めない設定ファイルを、変更したことにしない（root は書き込めるので試せない）
+if [ "$(id -u)" != 0 ]; then
+  export HOME="$work/readonly" SHELL=/bin/sh
+  mkdir -p "$HOME"
+  sh "$root/install.sh"
+  chmod 400 "$HOME/.profile"
+  sh "$root/install.sh" | grep -q '書き込めません' || fail "書き込めないことを知らせない"
+  sh "$root/uninstall.sh" | grep -q '設定が残っています' || fail "書き込めないことを知らせない"
+fi
+[ -z "$(find "$work" -name '.kt-browser.*')" ] || fail "一時ファイルが残っている"
+
 # 同じ名前のディレクトリがあれば中止する
 export HOME="$work/dir"
 mkdir -p "$HOME/.local/bin/kt-browser"

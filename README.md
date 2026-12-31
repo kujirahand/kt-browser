@@ -36,6 +36,8 @@ kt-browser https://example.com
 - It is installed in `~/.local/bin` on macOS / Linux, and in `%LOCALAPPDATA%\Programs\kt-browser` on Windows.
 - If that directory is not in your PATH, the installer adds it: to your shell's startup file (such as `.zshrc`) on
   macOS / Linux, and to your user environment variables on Windows.
+- If `irm` fails to connect in an old Windows PowerShell 5.1, run this first (also when uninstalling):
+  `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`
 - The download is installed only if its SHA-256 checksum matches.
 - The binaries are not signed by the developer. So that the OS does not block the downloaded file, the installer
   removes the macOS quarantine attribute or the Windows "downloaded from the internet" mark, from the `kt-browser`
