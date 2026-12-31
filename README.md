@@ -143,7 +143,7 @@ Before sending your input to the search service or a site, KTB checks whether it
 
 - Clear cases without spaces, such as `lookup user:secret@example.com`, are rejected with an error and not sent.
 - When KTB cannot tell, as with `bob: my secret @example.com` or `std::vector @ cppreference`, it asks
-  `This may contain a password. Send it to …? (y/N)`.
+  `This may contain login information. Send it to …? (y/N)`.
   Press `y` to send. Any other key cancels (`Ctrl+Q` quits).
 - Once you approve a URL, reload, back and forward do not ask again until you quit. The approval does not apply to
   redirect targets or links in pages.

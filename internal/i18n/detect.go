@@ -76,23 +76,11 @@ func readConfig(path string) string {
 func configLanguage(src string) string {
 	table, multiline := "", ""
 	for line := range strings.SplitSeq(strings.TrimPrefix(src, "\ufeff"), "\n") {
-		if multiline != "" { // 複数行の文字列の中にある "[ui]" などは設定ではない
-			if strings.Contains(line, multiline) {
-				multiline = ""
-			}
-			continue
-		}
+		inside := multiline != "" // 複数行の文字列の中にある "[ui]" などは設定ではない
+		multiline = openString(line, multiline)
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") {
+		if inside || strings.HasPrefix(line, "#") {
 			continue
-		}
-		if _, value, ok := strings.Cut(line, "="); ok {
-			value = strings.TrimSpace(value)
-			for _, quote := range []string{`"""`, "'''"} {
-				if rest, ok := strings.CutPrefix(value, quote); ok && !strings.Contains(rest, quote) {
-					multiline = quote
-				}
-			}
 		}
 		if rest, ok := strings.CutPrefix(line, "["); ok {
 			name, _, _ := strings.Cut(rest, "]")
@@ -114,4 +102,42 @@ func configLanguage(src string) string {
 		return value
 	}
 	return ""
+}
+
+// openString は、line の終わりで開いたままの複数行の文字列の引用符（なければ空文字）を返す。
+// quote は line の始まりで開いている文字列の引用符。
+func openString(line, quote string) string {
+	for {
+		if quote != "" {
+			end := closing(line, quote)
+			if end < 0 {
+				if len(quote) == 1 {
+					return "" // 1行の文字列は行をまたがない
+				}
+				return quote
+			}
+			line = line[end:]
+		}
+		i := strings.IndexAny(line, "\"'#")
+		if i < 0 || line[i] == '#' {
+			return ""
+		}
+		quote = line[i : i+1]
+		if triple := strings.Repeat(quote, 3); strings.HasPrefix(line[i:], triple) {
+			quote = triple
+		}
+		line = line[i+len(quote):]
+	}
+}
+
+// closing は s の中で文字列を閉じる quote の直後の位置を返す。なければ -1。
+func closing(s, quote string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && quote[0] == '"' {
+			i++ // "\"" のような、文字列の中の引用符
+		} else if strings.HasPrefix(s[i:], quote) {
+			return i + len(quote)
+		}
+	}
+	return -1
 }
