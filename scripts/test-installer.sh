@@ -96,8 +96,9 @@ if [ "$(id -u)" != 0 ]; then
   mkdir -p "$HOME"
   sh "$root/install.sh"
   chmod 400 "$HOME/.profile"
-  sh "$root/install.sh" | grep -q '書き込めません' || fail "書き込めないことを知らせない"
-  sh "$root/uninstall.sh" | grep -q '設定が残っています' || fail "書き込めないことを知らせない"
+  # grep -q は途中で読むのをやめ、書き込めなくなったスクリプトが後片付けの前に止まることがある
+  sh "$root/install.sh" | grep '書き込めません' >/dev/null || fail "書き込めないことを知らせない"
+  sh "$root/uninstall.sh" | grep '設定が残っています' >/dev/null || fail "書き込めないことを知らせない"
 fi
 [ -z "$(find "$work" -name '.kt-browser.*' -o -name '*-backup.*')" ] || fail "一時ファイルが残っている"
 
@@ -107,13 +108,13 @@ language() { # 期待する言語 環境変数...
   shift
   export HOME="$work/lang" SHELL=/bin/sh
   mkdir -p "$HOME"
-  out=$(for name in install uninstall uninstall; do env -u LANG "$@" sh "$root/$name.sh"; done
-    env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/install.sh" 2>&1 || true
-    env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/uninstall.sh" 2>&1 || true)
+  # PATH を絞るのは、利用者が入れている kt-browser への注意を出さないため。パスの日本語は翻訳漏れではないので除く
+  out=$({
+    for name in install uninstall uninstall; do env -u LANG PATH=/usr/bin:/bin "$@" sh "$root/$name.sh"; done
+    for name in install uninstall; do env -u LANG "$@" KTB_INSTALL_DIR=tools sh "$root/$name.sh" 2>&1 || true; done
+  } | sed "s|$work||g")
   if [ "$want" = ja ]; then
-    # 日本語を含まない行がないこと
-    [ -z "$(printf '%s\n' "$out" | LC_ALL=C grep -v '[^ -~]')" ] ||
-      fail "日本語になっていない（$*）: $out"
+    if printf '%s\n' "$out" | LC_ALL=C grep -qv '[^ -~]'; then fail "日本語になっていない（$*）: $out"; fi
   elif printf '%s\n' "$out" | LC_ALL=C grep -q '[^ -~]'; then
     fail "英語になっていない（$*）: $out"
   fi
@@ -127,7 +128,10 @@ language en LANG=jam_JM.UTF-8
 language en LC_ALL=C LC_CTYPE=ja_JP.UTF-8
 language ja LANG=ja_JP.UTF-8
 language ja LANG=ja
-language ja LANGUAGE=ko:ja:en LANG=en_US.UTF-8
+language ja LANGUAGE=fr:ja:en LANG=en_US.UTF-8
+language en LANGUAGE=ko:ja:en LANG=ja_JP.UTF-8
+language ja LANGUAGE=' ja_JP.UTF-8' LANG=en_US.UTF-8
+language en LANGUAGE=ja- LANG=en_US.UTF-8
 language ja LC_CTYPE=ja_JP.UTF-8
 
 # 同じ名前のディレクトリがあれば中止する

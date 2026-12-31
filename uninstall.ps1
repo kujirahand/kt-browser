@@ -6,11 +6,15 @@
 & {
     $ErrorActionPreference = 'Stop'
 
-    # 本体（internal/i18n/detect.go）と同じ順に、環境変数と Windows の表示言語を調べ、日本語か英語を選ぶ
+    # 本体（internal/i18n/detect.go）と同じ順に、環境変数と Windows の表示言語を調べ、日本語なら日本語、
+    # ほかの言語なら英語を選ぶ。本体が中国語や韓国語で表示するときも英語にする
     $languages = @("$env:LANGUAGE" -split ':') + $env:LC_ALL + $env:LC_MESSAGES + $env:LANG
     if (-not $env:LC_ALL) { $languages += $env:LC_CTYPE } # LC_ALL=C などがあれば、LC_CTYPE は効かない
+    $desktop = Get-ItemProperty 'HKCU:\Control Panel\Desktop' -ErrorAction SilentlyContinue
+    if ($desktop) { $languages += $desktop.PreferredUILanguages } # 優先順の一覧。設定していなければない
     $languages += (Get-UICulture).Name
-    $japanese = "$($languages -match '^(ja|en)([-_.@]|$)' | Select-Object -First 1)" -like 'ja*'
+    $locale = '^\s*(en|ja|zh|ko)([_-][A-Za-z0-9]+)*(\.[A-Za-z0-9_-]+)?(@[A-Za-z0-9_-]+)?\s*$'
+    $japanese = "$($languages -match $locale | Select-Object -First 1)".Trim() -like 'ja*'
     function Get-Text($ja, $en) { if ($japanese) { $ja } else { $en } }
 
     $dir = if ($env:KTB_INSTALL_DIR) { $env:KTB_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\kt-browser' }

@@ -59,14 +59,15 @@ try {
         Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $base -Type ExpandString
 
         # 文言が、環境変数で選んだ言語になること（英語は ASCII だけ）
-        foreach ($case in @('en', 'LANG', 'en_US.UTF-8'), @('en', 'LC_ALL', 'en'), @('ja', 'LANG', 'ja_JP.UTF-8'), @('ja', 'LANGUAGE', 'ko:ja:en')) {
+        foreach ($case in @('en', 'LANG', 'en_US.UTF-8'), @('en', 'LC_ALL', 'en'), @('ja', 'LANG', 'ja_JP.UTF-8'), @('ja', 'LANGUAGE', 'fr:ja:en'), @('en', 'LANGUAGE', 'ko:ja')) {
             [Environment]::SetEnvironmentVariable($case[1], $case[2])
             $texts = foreach ($name in 'install.ps1', 'uninstall.ps1') {
                 # 出力の文字コードは PowerShell の版と端末で違うので、文字の番号で受け取る
                 $file = Join-Path $root $name
                 $codes = & $shell -NoProfile -Command "`$t = (& { [IO.File]::ReadAllText('$file') | iex } 6>&1) -join ' '; (`$t.ToCharArray() | ForEach-Object { [int]`$_ }) -join ' '"
                 if ($LASTEXITCODE -ne 0) { throw "${shell}: $name に失敗（$case）" }
-                -join ("$codes" -split ' ' | ForEach-Object { [char][int]$_ })
+                # パスの日本語は翻訳漏れではないので除く
+                (-join ("$codes" -split ' ' | ForEach-Object { [char][int]$_ })).Replace($env:KTB_INSTALL_DIR, '')
             }
             [Environment]::SetEnvironmentVariable($case[1], $null)
             $expected = if ($case[0] -eq 'ja') { 'インストールしました', '削除しました' } else { 'Installed ', 'Removed ' }

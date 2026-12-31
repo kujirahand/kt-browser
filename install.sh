@@ -26,21 +26,18 @@ die() {
   exit 1
 }
 
-# detect_language は本体（internal/i18n/detect.go）と同じ順に環境変数を調べ、日本語か英語を選ぶ
+# detect_language は本体（internal/i18n/detect.go）と同じ順に環境変数を調べ、日本語なら日本語、
+# ほかの言語なら英語を選ぶ。本体が中国語や韓国語で表示するときも英語にする
 detect_language() {
-  langs="${LANGUAGE:-}:${LC_ALL:-}:${LC_MESSAGES:-}:${LANG:-}:"
-  # LC_ALL=C などがあれば、LC_CTYPE は効かない
-  [ -n "${LC_ALL:-}" ] || langs="$langs${LC_CTYPE:-}:"
-  while [ -n "$langs" ]; do
-    case "${langs%%:*}" in
-      [Jj][Aa] | [Jj][Aa][-_.@]*)
-        japanese=1
-        return
-        ;;
-      [Ee][Nn] | [Ee][Nn][-_.@]*) return ;;
-    esac
-    langs="${langs#*:}"
-  done
+  locale='([A-Za-z]{2,3})([_-][A-Za-z0-9]+)*(\.[A-Za-z0-9_-]+)?(@[A-Za-z0-9_-]+)?'
+  found=$({
+    printf '%s\n' "${LANGUAGE:-}" | tr ':' '\n'
+    printf '%s\n' "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"
+    # LC_ALL=C などがあれば、LC_CTYPE は効かない
+    [ -n "${LC_ALL:-}" ] || printf '%s\n' "${LC_CTYPE:-}"
+  } | LC_ALL=C sed -n -E "s/^[[:space:]]*$locale[[:space:]]*\$/\\1/p" | tr '[:upper:]' '[:lower:]' |
+    sed -n -E '/^(en|ja|zh|ko)$/p' | sed -n 1p)
+  [ "$found" != ja ] || japanese=1
 }
 
 detect_target() {
