@@ -1172,10 +1172,12 @@ func redactLeadingAuthority(s string) string {
 		end += i
 	}
 	authority := s[i:end]
-	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-		if colon := strings.IndexByte(authority[:at], ':'); colon >= 0 {
-			authority = authority[:colon+1] + "****" + authority[at:]
-		}
+	at := strings.LastIndexByte(authority, '@')
+	if at < 0 {
+		return redactAuthorities(s)
+	}
+	if colon := strings.IndexByte(authority[:at], ':'); colon >= 0 {
+		authority = authority[:colon+1] + "****" + authority[at:]
 	}
 	return s[:i] + authority + redactAuthorities(s[end:])
 }
@@ -1205,13 +1207,19 @@ func redactAuthorities(s string) string {
 	diff := make([]int, len(s)+1)
 	hidden := false
 	afterAt := false
+	seenScheme := false
 	for i := 0; i < len(decoded); {
 		start := i
 		r, size := utf8.DecodeRune(decoded[i:])
 		i += size
 		switch {
-		case unicode.IsSpace(r) && afterAt:
-			colon, afterAt = -1, false
+		case unicode.IsSpace(r):
+			seenScheme = false
+			if afterAt {
+				colon, afterAt = -1, false
+			}
+		case colon < 0 && (r == '?' || r == '&' || r == '='):
+			seenScheme = false
 		case r == ':' || r == '\uFF1A':
 			if colon < 0 {
 				if i < len(decoded) {
@@ -1220,7 +1228,8 @@ func redactAuthorities(s string) string {
 						continue
 					}
 				}
-				if i+1 < len(decoded) && decoded[i] == '/' && decoded[i+1] == '/' {
+				if !seenScheme && r == ':' && s[starts[start]] == ':' && i+1 < len(decoded) && decoded[i] == '/' && decoded[i+1] == '/' && s[starts[i]] == '/' && s[starts[i+1]] == '/' {
+					seenScheme = true
 					continue
 				}
 				colon = ends[i-1]

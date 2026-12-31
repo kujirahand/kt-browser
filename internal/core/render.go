@@ -668,8 +668,9 @@ func (rd *renderer) resolve(href string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	isRel := !u.IsAbs()
 	if rd.base != nil {
-		if !u.IsAbs() { // 絶対URLの解決は base を使わないので数えない
+		if isRel { // 絶対URLの解決は base を使わないので数えない
 			cost := rd.baseLen + len(href)
 			if rd.baseLen > maxResolveBaseBytes || rd.resolveBytes+cost > maxResolveBytes {
 				return "", false
@@ -681,9 +682,6 @@ func (rd *renderer) resolve(href string) (string, bool) {
 		}
 	}
 	u.User = nil
-	if !u.IsAbs() && containsDecodedCredentials(u.String()) {
-		return "", false
-	}
 	if rd.base != nil {
 		ref := u
 		u = rd.base.ResolveReference(ref)
@@ -692,7 +690,14 @@ func (rd *renderer) resolve(href string) (string, bool) {
 	if ValidateURL(u) != nil {
 		return "", false
 	}
-	return u.String(), true
+	target := u.String()
+	if len(target) > maxURLBytes || rd.urlBytes+len(target) > maxTotalURLBytes {
+		return "", false
+	}
+	if isRel && containsDecodedCredentials(target) {
+		return "", false
+	}
+	return target, true
 }
 
 func (rd *renderer) lineBreak() {

@@ -259,9 +259,16 @@ type requestTrackingTransport struct {
 }
 
 func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	queryWithSpaces := ""
+	if req.URL.RawQuery != "" {
+		queryWithSpaces = strings.ReplaceAll(req.URL.RawQuery, "+", " ")
+	}
 	for _, path := range []string{req.URL.EscapedPath(), req.URL.Path} {
 		if core.ContainsDecodedCredentials(path) {
 			return nil, errors.New("認証情報を含むパスは使用できません")
+		}
+		if queryWithSpaces != "" && containsDecodedColon(path) && core.ContainsDecodedCredentials(path+"?"+queryWithSpaces) {
+			return nil, errors.New("認証情報を含むパス・クエリは使用できません")
 		}
 	}
 	for _, field := range strings.Split(req.URL.RawQuery, "&") {
@@ -277,6 +284,48 @@ func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response,
 	}
 	t.lastURL = req.URL.String()
 	return t.transport.RoundTrip(req)
+}
+
+func containsDecodedColon(s string) bool {
+	if strings.ContainsAny(s, ":\uff1a") {
+		return true
+	}
+	cur := s
+	for range 3 {
+		if !strings.Contains(cur, "%") {
+			return false
+		}
+		next, err := url.PathUnescape(cur)
+		if err != nil {
+			// 不正な % を含む場合は有効な %XX だけデコードする
+			var b strings.Builder
+			b.Grow(len(cur))
+			changed := false
+			for i := 0; i < len(cur); i++ {
+				if cur[i] == '%' && i+2 < len(cur) {
+					if v, perr := strconv.ParseUint(cur[i+1:i+3], 16, 8); perr == nil {
+						b.WriteByte(byte(v))
+						i += 2
+						changed = true
+						continue
+					}
+				}
+				b.WriteByte(cur[i])
+			}
+			if !changed {
+				return false
+			}
+			next = b.String()
+		}
+		if next == cur {
+			return false
+		}
+		if strings.ContainsAny(next, ":\uff1a") {
+			return true
+		}
+		cur = next
+	}
+	return false
 }
 
 // decodeBody は本文を UTF-8 にデコードする Reader を返す。
