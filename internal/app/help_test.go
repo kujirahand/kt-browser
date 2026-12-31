@@ -27,7 +27,7 @@ func TestHelpCommand(t *testing.T) {
 			t.Errorf("一覧に :%s がない", c)
 		}
 	}
-	for _, key := range []string{"Ctrl+L", "Ctrl+P", "Ctrl+N", "Ctrl+R", "Ctrl+T", "Ctrl+G", "Ctrl+Q", "Home / End", "Esc"} {
+	for _, key := range []string{"Ctrl+L", "b, ←, Ctrl+P", "n, →, Ctrl+N", "Ctrl+R", "Ctrl+T", "Ctrl+G", "Ctrl+Q", "Home / End", "Esc"} {
 		if !strings.Contains(text, key) {
 			t.Errorf("一覧に %s がない", key)
 		}
@@ -61,5 +61,43 @@ func TestHelpLanguages(t *testing.T) {
 		if text := bodyText(a); !strings.Contains(text, want) {
 			t.Errorf("%s: %q がない:\n%s", lang, want, text)
 		}
+	}
+}
+
+// b と n で履歴を移動し、入力中は文字として、番号の入力中は取り消しとして扱うこと。
+func TestBackForwardKeys(t *testing.T) {
+	a, _, tr := newStartApp(t, 80, 24)
+	press := func(r rune) { a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone)) }
+	a.enterURLMode()
+	typeKeys(a, "https://h.test/")
+	typeKeys(a, ":help")
+
+	press('0')
+	press('b')
+	if a.digits != "" || a.res.FinalURL != helpURL {
+		t.Fatalf("番号の入力中の b: digits = %q, url = %q", a.digits, a.res.FinalURL)
+	}
+	press('b')
+	if a.res.FinalURL != "https://h.test/" || a.statusErr {
+		t.Fatalf("b: url = %q, status = %q", a.res.FinalURL, a.status)
+	}
+	a.enterURLMode()
+	a.input, a.cursor = nil, 0
+	press('b')
+	press('n')
+	if a.mode != modeURL || string(a.input) != "bn" || a.res.FinalURL != "https://h.test/" {
+		t.Fatalf("入力中: mode = %v, input = %q, url = %q", a.mode, string(a.input), a.res.FinalURL)
+	}
+	a.leaveInput()
+	press('n')
+	if a.res.FinalURL != helpURL || a.statusErr {
+		t.Fatalf("n: url = %q, status = %q", a.res.FinalURL, a.status)
+	}
+	press('n')
+	if a.res.FinalURL != helpURL || a.status != "進めるページがありません" {
+		t.Errorf("進めないときの n: url = %q, status = %q", a.res.FinalURL, a.status)
+	}
+	if len(tr.sent) != 1 {
+		t.Errorf("sent = %v", tr.sent)
 	}
 }

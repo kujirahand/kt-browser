@@ -1121,6 +1121,10 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.scrollBy(-page)
 		case 'l':
 			a.scrollBy(page)
+		case 'b':
+			a.back()
+		case 'n':
+			a.forward()
 		case ':', '：':
 			a.enterCommandMode()
 		case 'i':
