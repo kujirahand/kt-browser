@@ -45,7 +45,7 @@ func TestCookieScope(t *testing.T) {
 		{"http://127.0.0.1/", "n=v; Domain=0.0.1", "http://127.0.0.1/", ""},
 		{"http://127.0.0.1/", "n=v", "http://127.0.0.1/", "n=v"},
 		{"https://日本.test/", "n=v; Domain=xn--wgv71a.test", "https://www.日本.test/", "n=v"},
-		{"https://A.TEST/", "n=v", "https://a.test./", "n=v"},
+		{"https://A.TEST/", "n=v", "https://a.test/", "n=v"},
 		{"https://a.test/dir/page", "n=v", "https://a.test/dir/other", "n=v"}, // Path の既定は今いるフォルダー
 		{"https://a.test/dir/page", "n=v", "https://a.test/", ""},
 		{"https://a.test/", "n=v; Path=/dir", "https://a.test/dir/x", "n=v"},
@@ -59,6 +59,8 @@ func TestCookieScope(t *testing.T) {
 		{"http://[fe80::1%25lanA]/", "n=v", "http://[fe80::1%25lana]/", ""},   // ゾーンは大文字と小文字を区別する
 		{"http://[::1]/", "n=v", "http://[::1]:8080/", "n=v"},
 		{"https://a.test/", "n=v; Domain=a.test.", "https://sub.a.test/", ""},
+		{"http://a.test/", "n=v", "http://a.test./", ""}, // 検索ドメインによっては別のサーバー
+		{"http://a.test./", "n=v", "http://a.test./", "n=v"},
 		{"https://i.test/", "n=v", "https://İ.test/", ""}, // 小文字にすると同じになる別のホスト
 		{"http://a.test/", "n=v; Domain=a.test", "http://[fe80::1%25z.a.test]/", ""},
 		{"https://a.test/", "__Secure-n=v", "https://a.test/", ""},
@@ -243,6 +245,69 @@ func TestCookieFileSymlinkParent(t *testing.T) {
 	receive(t, newCookieJar(link), "https://a.test/", "a=1")
 	if _, err := os.Stat(filepath.Join(dir, "real", "jar.txt")); err != nil {
 		t.Error(err)
+	}
+}
+
+// 行き先の決まらないリンクで、別の場所に保存しない。
+func TestCookieFileSymlinkMissingParent(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "real", "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "cookies.txt")
+	for name, target := range map[string]string{filepath.Join(dir, "alias"): "real/sub", link: "alias/../missing/jar.txt"} {
+		if err := os.Symlink(filepath.FromSlash(target), name); err != nil {
+			t.Skip(err)
+		}
+	}
+	j := newCookieJar(link)
+	receive(t, j, "https://a.test/", "a=1")
+	if _, err := os.Stat(filepath.Join(dir, "missing")); !os.IsNotExist(err) || j.takeError() == nil {
+		t.Errorf("別の場所に保存した: %v", err)
+	}
+}
+
+// 使えない行は送らず、書き直しても残す。
+func TestCookieFileKeepsUnknownLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	bad := []string{"a.test\tFALSE\t/\tTRU\t\tsid\tx", "a.test\tFALSE\t/\tTRUE\tbad\tsid2\tx", "#HttpOnly_a.test\tFALSE\t/\tFALSE\t\tn\tあ"}
+	if err := os.WriteFile(path, []byte(cookieFileHeader+"\n"+strings.Join(bad, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j := newCookieJar(path)
+	receive(t, j, "https://a.test/", "ok=1")
+	if got := j.header(cookieURL(t, "https://a.test/")); got != "ok=1" {
+		t.Errorf("got %q", got)
+	}
+	body, _ := os.ReadFile(path)
+	for _, line := range append(bad, "ok\t1") {
+		if !strings.Contains(string(body), line+"\n") {
+			t.Errorf("%q が消えた:\n%s", line, body)
+		}
+	}
+}
+
+// 別の ktb が Secure を外した Cookie は、メモリに古い内容が残っていても、http の応答で削除できる。
+func TestCookieFileStaleSecure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cookies.txt")
+	a := newCookieJar(path)
+	receive(t, a, "https://a.test/", "sid=old; Secure; Path=/")
+	receive(t, newCookieJar(path), "https://a.test/", "sid=new; Path=/")
+	receive(t, a, "http://a.test/", "sid=; Path=/; Max-Age=0")
+	if got := newCookieJar(path).header(cookieURL(t, "https://a.test/")); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestCookieManyHeaders(t *testing.T) {
+	lines := make([]string, 50000)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("n%05d=x; Path=/", i)
+	}
+	start := time.Now()
+	receive(t, newCookieJar(""), "http://a.test/", lines...)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("%v", d)
 	}
 }
 
