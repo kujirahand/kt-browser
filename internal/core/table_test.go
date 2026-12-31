@@ -189,8 +189,18 @@ func TestTableCharsOrder(t *testing.T) {
 func TestFieldNumberCut(t *testing.T) {
 	src := strings.Repeat("<p>"+strings.Repeat("x", 500000)+"</p>", 3) + "<p>" + strings.Repeat("x", 499999) + "</p><form><input name=q></form>"
 	page := renderWidth(t, src, 80)
-	if n := len(page.Lines); !strings.HasSuffix(page.Lines[n-1].Text, "F") || page.Fields[0].Form >= 0 {
-		t.Errorf("last = %q, fields = %v", page.Lines[n-1].Text, page.Fields)
+	if n := len(page.Lines); !strings.HasSuffix(page.Lines[n-1].Text, "F") || page.Fields[0].Form >= 0 || page.MaxField() != 0 {
+		t.Errorf("last = %q, fields = %v, maxField = %d", page.Lines[n-1].Text, page.Fields, page.MaxField())
+	}
+	// 行末の残り1桁に番号が来るときは、番号の途中で折り返さずに次の行へ送る
+	wrapped := renderWidth(t, "<form>xx<input name=q></form>", 3)
+	if _, ok := wrapped.Field(1); !ok || len(wrapped.Lines) < 2 || !strings.HasPrefix(wrapped.Lines[1].Text, "F1") {
+		t.Errorf("wrapped = %v, fields = %v", wrapped.Lines, wrapped.Fields)
+	}
+	// 画面幅が番号より狭くて番号が2行に分かれた欄は、操作できない
+	narrow := renderWidth(t, "<form><input name=q></form>", 1)
+	if _, ok := narrow.Field(1); ok || narrow.MaxField() != 0 {
+		t.Errorf("narrow fields = %v, maxField = %d", narrow.Fields, narrow.MaxField())
 	}
 }
 

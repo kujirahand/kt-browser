@@ -86,6 +86,16 @@ func (p *Page) Field(number int) (FieldRef, bool) {
 	return p.Fields[number-1], true
 }
 
+// MaxField は画面に出ている最大の欄の番号を返す。画面に出ている欄がなければ 0 を返す。
+func (p *Page) MaxField() int {
+	for i := len(p.Fields); i > 0; i-- {
+		if p.Fields[i-1].Form >= 0 {
+			return i
+		}
+	}
+	return 0
+}
+
 // ShownForms は画面に欄が出ているフォームの位置を、出ている順に返す。
 func (p *Page) ShownForms() []int {
 	var forms []int
@@ -323,22 +333,20 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 		Forms: forms, Fields: rd.shownFields(lines)}, nil
 }
 
-// shownFields は番号を付けた欄を返す。行数の上限や <pre> の右端で切れて、番号が画面に出ない欄は、
-// 見えないまま番号で操作できないよう Form を -1 にする。
+// shownFields は番号を付けた欄を返す。行数の上限や <pre> の右端で切れたり、極端に狭い画面で行をまたいで
+// 番号が分かれたりして、番号ラベルが1行で完全に出ない欄は、番号で操作できないよう Form を -1 にする。
 func (rd *renderer) shownFields(lines []Line) []FieldRef {
 	fields := make([]FieldRef, len(rd.fields))
 	for i := range fields {
 		fields[i].Form = -1
 	}
-	shown := make([]int, len(rd.fields)) // 画面に出る桁数
 	for _, line := range lines {
 		for _, sp := range line.Fields {
-			end := sp.End
+			end := sp.Start + sp.Label
 			if rd.width > 0 {
 				end = min(end, rd.width)
 			}
-			shown[sp.Index-1] += max(end-sp.Start, 0)
-			if shown[sp.Index-1] >= len(fieldLabel(sp.Index)) {
+			if max(end-sp.Start, 0) >= len(fieldLabel(sp.Index)) {
 				fields[sp.Index-1] = rd.fields[sp.Index-1]
 			}
 		}
@@ -1236,6 +1244,27 @@ func cellsWidth(cells []cell) int {
 }
 
 // truncateCells は cells を表示幅 width 以内に切り詰める。
+// unbrokenLabelWidth は cells[idx] がリンク番号か欄の番号の先頭なら、その番号全体の表示幅を返す。
+// 番号の途中で折り返すと読みづらく、番号が分かれたリンクや欄は操作できなくなるため、先に改行する判定に使う。
+func unbrokenLabelWidth(cells []cell, idx int) int {
+	c := cells[idx]
+	switch {
+	case c.label && (idx == 0 || !cells[idx-1].label || cells[idx-1].link != c.link):
+		w := 0
+		for j := idx; j < len(cells) && cells[j].label && cells[j].link == c.link; j++ {
+			w += RuneWidth(cells[j].r)
+		}
+		return w
+	case c.fieldLabel && (idx == 0 || !cells[idx-1].fieldLabel || cells[idx-1].field != c.field):
+		w := 0
+		for j := idx; j < len(cells) && cells[j].fieldLabel && cells[j].field == c.field; j++ {
+			w += RuneWidth(cells[j].r)
+		}
+		return w
+	}
+	return 0
+}
+
 func truncateCells(cells []cell, width int) []cell {
 	w := 0
 	for i, c := range cells {
@@ -1294,11 +1323,7 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 				break
 			}
 			w := RuneWidth(c.r)
-			if c.label && (idx == 0 || !cells[idx-1].label || cells[idx-1].link != c.link) && len(line) > 0 {
-				labelW := 0
-				for j := idx; j < len(cells) && cells[j].label && cells[j].link == c.link; j++ {
-					labelW += RuneWidth(cells[j].r)
-				}
+			if labelW := unbrokenLabelWidth(cells, idx); labelW > 0 && len(line) > 0 {
 				if lineW+labelW > avail() && labelW <= max(width-restW, 1) {
 					rows = append(rows, trimRightSpace(line))
 					line, lineW, cut, next = nil, 0, -1, -1

@@ -29,7 +29,7 @@ func (a *App) field(number int) (core.FieldRef, *core.Field, bool) {
 
 // startFieldNumber は f キーで、欄の番号の入力を始める。
 func (a *App) startFieldNumber() {
-	if a.page == nil || len(a.page.Fields) == 0 {
+	if a.page == nil || a.page.MaxField() == 0 {
 		a.setError(i18n.T("このページに入力できる欄はありません"))
 		return
 	}
@@ -50,7 +50,7 @@ func (a *App) handleFieldNumberKey(ev *tcell.EventKey) {
 		a.digits += string(d)
 	}
 	n, _ := strconv.Atoi(a.digits[1:]) // 欄の数より大きくなる前に操作するので、桁あふれしない
-	if isDigit && n > 0 && n*10 <= len(a.page.Fields) {
+	if isDigit && n > 0 && n*10 <= a.page.MaxField() {
 		a.setStatus(i18n.T("欄の番号: %s_（Enter で確定）", a.digits))
 		return
 	}

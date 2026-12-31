@@ -346,6 +346,34 @@ func TestFieldNumberKey(t *testing.T) {
 			}
 		})
 	}
+
+	// 表示量の上限などで後半の欄が画面に出なかったときは、表示されている最大の番号だけで続きを待つかを決める
+	t.Run("画面に出なかった欄は数えない", func(t *testing.T) {
+		a, _ := newTestApp(t, 80, 24)
+		var b strings.Builder
+		b.WriteString("<form>")
+		for i := 1; i <= 12; i++ {
+			fmt.Fprintf(&b, "<p><input name=n%d></p>", i)
+		}
+		a.res = htmlResult("https://h.test/", b.String()+"</form>")
+		a.rerender()
+		for i := 5; i < len(a.page.Fields); i++ {
+			a.page.Fields[i].Form = -1
+		}
+		key(a, "f1")
+		if a.mode != modeField || a.editLabel != "F1 n1" {
+			t.Errorf("mode = %v, label = %q, status = %q", a.mode, a.editLabel, a.status)
+		}
+
+		for i := range a.page.Fields {
+			a.page.Fields[i].Form = -1
+		}
+		a.leaveInput()
+		key(a, "f")
+		if a.digits != "" || !strings.Contains(a.status, "欄はありません") {
+			t.Errorf("digits = %q, status = %q", a.digits, a.status)
+		}
+	})
 }
 
 // 欄の番号はリンク番号と同じ色で出し、値が番号と同じ文字で始まっても、値には色を付けない。
