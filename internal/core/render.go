@@ -249,7 +249,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	}
 	root := doc
 	if contentOnly {
-		root = contentRoot(doc, opts.Images)
+		root = contentRoot(doc, opts.Images, forms, fieldRefs)
 	}
 
 	// 無効化するアンカーは単調に増えるので、不整合がなくなるまで描き直せば収束する。
@@ -1331,10 +1331,7 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 // リンク末尾の空白は範囲に含めない。
 func (rd *renderer) recordCell(c cell, row, end int) {
 	if c.r != ' ' && !c.label && !c.image {
-		for len(rd.chars) <= row {
-			rd.chars = append(rd.chars, 0)
-		}
-		rd.chars[row]++
+		rd.countChars(row, 1)
 	}
 	if c.label {
 		i := c.link - 1
@@ -1347,6 +1344,13 @@ func (rd *renderer) recordCell(c cell, row, end int) {
 		rd.labelCounts[i]++
 		rd.labelEnds[i] = end
 	}
+}
+
+func (rd *renderer) countChars(row, n int) {
+	for len(rd.chars) <= row {
+		rd.chars = append(rd.chars, 0)
+	}
+	rd.chars[row] += n
 }
 
 func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {

@@ -10,6 +10,8 @@ import (
 // contentFinder は「本文のみ」で表示する範囲を探す。
 type contentFinder struct {
 	images bool // 画像だけの範囲も中身があるとみなす
+	forms  []Form
+	fields map[*html.Node]FieldRef // 表示する欄。フォームに属さない欄は表示しない
 
 	seq     int // 要素の文書順の番号
 	main    *html.Node
@@ -25,8 +27,8 @@ type contentFinder struct {
 //  3. 文書全体。<article> には絞り込まない。記事一覧では複数並び、その外にも本文があることが多いため
 //
 // JavaScript が後から中身を入れる空の <main> を選ぶと、何も表示されなくなるので飛ばす。
-func contentRoot(doc *html.Node, images bool) *html.Node {
-	f := &contentFinder{images: images}
+func contentRoot(doc *html.Node, images bool, forms []Form, fields map[*html.Node]FieldRef) *html.Node {
+	f := &contentFinder{images: images, forms: forms, fields: fields}
 	f.walk(doc, 0)
 	switch {
 	case f.main != nil:
@@ -54,11 +56,9 @@ func (f *contentFinder) walk(n *html.Node, depth int) bool {
 		return false
 	case atom.Img:
 		return f.images
-	case atom.Input:
-		kind, _ := attr(n, "type")
-		return !strings.EqualFold(strings.TrimSpace(kind), "hidden")
-	case atom.Textarea, atom.Select, atom.Button:
-		return true
+	}
+	if ref, ok := f.fields[n]; ok {
+		return f.forms[ref.Form].Fields[ref.Field].Type != "hidden"
 	}
 	f.seq++
 	seq := f.seq

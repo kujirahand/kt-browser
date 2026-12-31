@@ -16,6 +16,7 @@ const (
 	maxAlignColumns  = 200     // 列をそろえる表の列数の上限
 	maxRepeatedCells = 50000   // 1つの表で、rowspan の続きとして複製するセルの数の上限
 	maxTableCells    = 1000000 // 列幅を決めるためにためておく文字とセルの数の上限。超えた行からは1行ずつ出力する
+	maxNameCells     = 200     // 「列名: 値」の列名の文字数の上限。行ごとに繰り返すので、長いものは途中まで出す
 )
 
 const columnSeparator = " | "
@@ -31,6 +32,7 @@ type tableCell struct {
 type tableRow struct {
 	cells []tableCell
 	head  bool // <thead> の中
+	plain bool // 「列名: 値」の形でも、セルを1行につなげて出す
 }
 
 // tableData は列幅を決めるためにためておく表。
@@ -67,7 +69,8 @@ func (rd *renderer) table(n *html.Node) {
 	carried := map[int]carriedCell{}
 	repeated := 0
 	flushed := false // 大きすぎるので、ためるのをやめた
-	rd.eachTableChild(n, func(c *html.Node, head bool) {
+	var group *html.Node
+	rd.eachTableChild(n, func(c, parent *html.Node) {
 		if c.DataAtom != atom.Tr {
 			rd.walk(c) // caption など
 			return
@@ -76,10 +79,14 @@ func (rd *renderer) table(n *html.Node) {
 			rd.walk(c)
 			return
 		}
+		if parent != group { // rowspan は <tbody> などをまたがない
+			group = parent
+			clear(carried)
+		}
 		rd.depth++
 		row := rd.readRow(c, t, &carried, &repeated)
 		rd.depth--
-		row.head = head
+		row.head = parent.DataAtom == atom.Thead
 		if slices.ContainsFunc(row.cells, func(c tableCell) bool { return len(c.runs) > 0 && !c.repeated }) {
 			t.rows = append(t.rows, row)
 		}
@@ -97,8 +104,8 @@ func (rd *renderer) table(n *html.Node) {
 	rd.placeImages()
 }
 
-// eachTableChild は table の行と、行以外の子要素を順に渡す。
-func (rd *renderer) eachTableChild(table *html.Node, fn func(n *html.Node, head bool)) {
+// eachTableChild は table の行と、行以外の子要素を、親（<tbody> など）と一緒に順に渡す。
+func (rd *renderer) eachTableChild(table *html.Node, fn func(n, parent *html.Node)) {
 	for c := table.FirstChild; c != nil && rd.canWalk(); c = c.NextSibling {
 		switch c.DataAtom {
 		case atom.Thead, atom.Tbody, atom.Tfoot:
@@ -107,18 +114,18 @@ func (rd *renderer) eachTableChild(table *html.Node, fn func(n *html.Node, head 
 			}
 			rd.depth++
 			for r := c.FirstChild; r != nil && rd.canWalk(); r = r.NextSibling {
-				fn(r, c.DataAtom == atom.Thead)
+				fn(r, c)
 			}
 			rd.depth--
 		default:
-			fn(c, false)
+			fn(c, table)
 		}
 	}
 }
 
 // layoutTable は、画面の配置に使われている表のセルを、1つずつ段落として出す。
 func (rd *renderer) layoutTable(n *html.Node) {
-	rd.eachTableChild(n, func(c *html.Node, _ bool) {
+	rd.eachTableChild(n, func(c, _ *html.Node) {
 		if c.DataAtom != atom.Tr {
 			rd.walk(c)
 			return
@@ -328,6 +335,8 @@ func (rd *renderer) emitTable(t *tableData) {
 		t.header = 0 // 列名だけの表では、それを中身として扱う。全列にまたがる題名だけの行は列名ではない
 	}
 
+	hasHeading = hasHeading || t.header > 0 // <thead> の中が <td> だけの表
+
 	avail := 0
 	if rd.width > 0 {
 		avail = max(rd.width-max(DisplayWidth(rd.prefix), DisplayWidth(rd.indent)), 1)
@@ -442,29 +451,52 @@ func (rd *renderer) emitAligned(t *tableData, widths []int) {
 func (rd *renderer) emitRecords(t *tableData) {
 	names := map[int][]cell{}
 	var body []tableRow
+	hidden := 0 // 列名としてだけ出す行の本文の文字数
 	for _, row := range t.rows[:t.header] {
 		if isTitleRow(row, t.columns) {
 			body = append(body, row)
 			continue
+		}
+		if slices.ContainsFunc(row.cells, func(c tableCell) bool {
+			return !c.repeated && slices.ContainsFunc(c.runs, func(c cell) bool { return c.label || c.field != 0 })
+		}) {
+			// 並べ替えのリンクや検索の欄。列名からは番号を除くので、操作できるよう行のままでも出す
+			row.plain = true
+			body = append(body, row)
+		} else {
+			for _, c := range row.cells {
+				hidden += textCells(c.runs)
+			}
 		}
 		for _, c := range row.cells {
 			if c.repeated || len(c.runs) == 0 {
 				continue
 			}
 			name := plainRuns(c.runs)
+			if len(name) > maxNameCells {
+				name = append(slices.Clone(name[:maxNameCells]), decoration("…")...)
+			}
 			for column := c.column; column < c.column+c.span; column++ {
-				if len(names[column]) > 0 {
-					names[column] = append(names[column], cell{r: ' '})
+				if len(names[column]) == 0 {
+					names[column] = slices.Clip(name)
+				} else if len(names[column]) < maxNameCells {
+					names[column] = append(append(names[column], cell{r: ' '}), name...)
 				}
-				names[column] = append(slices.Clip(names[column]), name...)
 			}
 		}
 	}
 	body = append(body, t.rows[t.header:]...)
+	if hidden > 0 { // 画像の切り替えで表の形が変わっても、本文の位置を数え違えないようにする
+		rd.countChars(len(rd.lines), hidden)
+	}
 	rest := rd.indent + "  "
 	for i, row := range body {
 		if i > 0 {
 			rd.lines = append(rd.lines, Line{})
+		}
+		if row.plain {
+			rd.emitJoinedRow(row)
+			continue
 		}
 		var cells []tableCell
 		for _, c := range row.cells {
@@ -500,16 +532,31 @@ func (rd *renderer) emitRecords(t *tableData) {
 // emitJoined は、列名がなく幅に収まらない表を、1行ごとにセルを区切ってつなげて出力する。
 func (rd *renderer) emitJoined(t *tableData) {
 	for _, row := range t.rows {
-		var line []cell
-		for i, c := range row.cells {
-			if c.repeated {
-				continue
-			}
-			if i > 0 {
-				line = append(trimRightSpace(line), decoration(columnSeparator)...)
-			}
-			line = append(line, c.runs...)
-		}
-		rd.emitCells(trimLeftSpace(trimRightSpace(line)), rd.width, rd.indent)
+		rd.emitJoinedRow(row)
 	}
+}
+
+func (rd *renderer) emitJoinedRow(row tableRow) {
+	var line []cell
+	for i, c := range row.cells {
+		if c.repeated {
+			continue
+		}
+		if i > 0 {
+			line = append(trimRightSpace(line), decoration(columnSeparator)...)
+		}
+		line = append(line, c.runs...)
+	}
+	rd.emitCells(trimLeftSpace(trimRightSpace(line)), rd.width, rd.indent)
+}
+
+// textCells は本文として数える文字の数を返す（Page.Chars と同じ数え方）。
+func textCells(runs []cell) int {
+	n := 0
+	for _, c := range runs {
+		if c.r != ' ' && !c.label && !c.image {
+			n++
+		}
+	}
+	return n
 }

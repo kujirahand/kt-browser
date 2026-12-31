@@ -38,6 +38,12 @@ func TestTable(t *testing.T) {
 			"説明: 青森で採れた赤\n  くて甘いりんご\n\n値段: 100"},
 		{"収まらない表のrowspanは繰り返す", `<table><tr><th>年<th>内容<tr><td rowspan=2>2024<td>aaaaaaaaaaaaaaaa<tr><td>b</table>`, 20,
 			"年: 2024\n内容:\n  aaaaaaaaaaaaaaaa\n\n年: 2024\n内容: b"},
+		{"theadの中がtdでも列名", `<table><thead><tr><td>名前<td>値段</thead><tr><td>abcdefgh<td>123456789</table>`, 16,
+			"名前: abcdefgh\n値段: 123456789"},
+		{"rowspanはtbodyをまたがない", `<table><tr><th>区分<th>値<tbody><tr><td rowspan=0>旧<td>1<tbody><tr><td>新<td>12345678901234567890</table>`, 16,
+			"区分: 旧\n値: 1\n\n区分: 新\n値:\n  12345678901234\n  567890"},
+		{"列名の行の欄", `<form><table><tr><th><input name=q value=abc><th>値<tr><td>abcdefghijklmnop<td>1</table></form>`, 18,
+			"[F1]q: abc | 値\n\n列1:\n  abcdefghijklmnop\n値: 1"},
 		{"列名がなく収まらない表", `<table><tr><td>aaaaaaaa<td>bbbbbbbb<td>cccccccc</table>`, 20, "aaaaaaaa | bbbbbbbb\n| cccccccc"},
 		{"引用符の中の表", `<ul><li><table><tr><td>a<td>b<tr><td>cc<td>d</table></ul>`, 40, "- a  | b\n  cc | d"},
 		{"表の中に表がある配置用の表", `<table><tr><td><p>左</p><td><table><tr><td>a<td>b</table></table>`, 40, "左\n\na | b"},
@@ -57,7 +63,8 @@ func TestTable(t *testing.T) {
 // 表の中のリンクと欄は、どの形で出しても番号と範囲が合う。
 func TestTableLinksAndFields(t *testing.T) {
 	const src = `<form><table><tr><th><a href=/sort>名前</a><th>操作<tr><td><a href=/1>りんご</a><td><input name=q value=abc><tr><td><a href=/2>みかん</a><td><button>削除</button></table></form>`
-	for width, links := range map[int]int{80: 3, 16: 2} { // 狭い幅では列名を繰り返すので、列名のリンクは番号を付けない
+	for _, width := range []int{80, 16} { // 狭い幅で「列名: 値」の形にしても、列名の行のリンクを操作できる
+		const links = 3
 		page := renderWidth(t, src, width)
 		if len(page.Links) != links {
 			t.Errorf("幅 %d: links = %v\n%s", width, page.Links, pageText(page))
@@ -88,14 +95,15 @@ func TestContentRoot(t *testing.T) {
 	for name, tt := range map[string][2]string{
 		"空のmainは飛ばす":       {`<main></main><main><p>本文</p></main><p>外</p>`, "本文"},
 		"中身のあるmainがなければ全体": {`<main><nav>menu</nav></main><p>外</p>`, "外"},
-		"role=main":            {`<div>広告</div><div role=main><p>本文</p></div>`, "本文"},
-		"mainをrole=mainより優先":   {`<div role=main>x</div><main>本文</main>`, "本文"},
-		"formの中のmain":          {`<form><div>広告</div><main>本文</main></form>`, "本文"},
-		"欄だけのmain":             {`<p>外</p><form><main><input name=q></main></form>`, "[F1]q: ____"},
-		"articleには絞らない":        {`<p>前</p><article>記事</article>`, "前\n記事"},
-		"headerの見出しは残す":        {`<main><header><div><h1>題名</h1></div><p>日付</p><nav><h2>目次</h2></nav></header><p>本文</p></main>`, "# 題名\n\n本文"},
-		"headerの見出しのリンク":       {`<header><h1><a href=/>題名</a></h1></header>`, "# [01]題名"},
-		"headerの中のmainは候補にしない": {`<header><main>x</main></header><p>本文</p>`, "本文"},
+		"role=main":          {`<div>広告</div><div role=main><p>本文</p></div>`, "本文"},
+		"mainをrole=mainより優先": {`<div role=main>x</div><main>本文</main>`, "本文"},
+		"formの中のmain":        {`<form><div>広告</div><main>本文</main></form>`, "本文"},
+		"欄だけのmain":           {`<p>外</p><form><main><input name=q></main></form>`, "[F1]q: ____"},
+		"フォームに属さない欄だけのrole=main": {`<div role=main><input name=q></div><p>本文</p>`, "本文"},
+		"articleには絞らない":          {`<p>前</p><article>記事</article>`, "前\n記事"},
+		"headerの見出しは残す":          {`<main><header><div><h1>題名</h1></div><p>日付</p><nav><h2>目次</h2></nav></header><p>本文</p></main>`, "# 題名\n\n本文"},
+		"headerの見出しのリンク":         {`<header><h1><a href=/>題名</a></h1></header>`, "# [01]題名"},
+		"headerの中のmainは候補にしない":   {`<header><main>x</main></header><p>本文</p>`, "本文"},
 	} {
 		got := strings.ReplaceAll(pageText(renderWidth(t, tt[0], 40)), "\n\n記事", "\n記事")
 		if got != tt[1] {
@@ -106,14 +114,16 @@ func TestContentRoot(t *testing.T) {
 
 func TestTablePerformance(t *testing.T) {
 	for name, src := range map[string]string{
-		"大量の行":       "<table>" + strings.Repeat("<tr><td>a<td>b", 300000) + "</table>",
-		"大量の列":       "<table><tr>" + strings.Repeat("<th>a", 700000) + "</table>",
-		"大きなrowspan": "<table>" + strings.Repeat("<tr><td rowspan=65534>"+strings.Repeat("x", 100), 30000) + "</table>",
-		"大きなcolspan": "<table>" + strings.Repeat("<tr><td colspan=1000 rowspan=0>x<td>y", 100000) + "</table>",
-		"長い列名の繰り返し":  "<table><tr><th>" + strings.Repeat("n", 500000) + "<th>b" + strings.Repeat("<tr><td>1<td>2", 100000) + "</table>",
-		"入れ子の表":      strings.Repeat("<table><tr><td>a<td>", 120) + strings.Repeat("x ", 1<<20),
-		"入れ子のmain":   strings.Repeat("<main>", 400) + strings.Repeat("<i> </i>", 200000),
-		"列名のリンク":     "<table><tr>" + strings.Repeat("<th><a href=/>n</a>", 3000) + strings.Repeat("<tr><td>1<td>2", 30000) + "</table>",
+		"大量の行":         "<table>" + strings.Repeat("<tr><td>a<td>b", 300000) + "</table>",
+		"大量の列":         "<table><tr>" + strings.Repeat("<th>a", 700000) + "</table>",
+		"大きなrowspan":   "<table>" + strings.Repeat("<tr><td rowspan=65534>"+strings.Repeat("x", 100), 30000) + "</table>",
+		"大きなcolspan":   "<table>" + strings.Repeat("<tr><td colspan=1000 rowspan=0>x<td>y", 100000) + "</table>",
+		"長い列名の繰り返し":    "<table><tr><th>" + strings.Repeat("n", 500000) + "<th>b" + strings.Repeat("<tr><td>1<td>2", 100000) + "</table>",
+		"入れ子の表":        strings.Repeat("<table><tr><td>a<td>", 120) + strings.Repeat("x ", 1<<20),
+		"入れ子のmain":     strings.Repeat("<main>", 400) + strings.Repeat("<i> </i>", 200000),
+		"長い列名のcolspan": "<table><thead><tr><th colspan=50>" + strings.Repeat("n", 900000) + "<th>B</thead><tr><td>a<td>b</table>",
+		"大量の列名の行":      "<table><thead>" + strings.Repeat("<tr><th>"+strings.Repeat("n", 16)+"<th>b", 20000) + "</thead><tr><td>" + strings.Repeat("v", 100) + "<td>b</table>",
+		"列名のリンク":       "<table><tr>" + strings.Repeat("<th><a href=/>n</a>", 3000) + strings.Repeat("<tr><td>1<td>2", 30000) + "</table>",
 	} {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
@@ -124,6 +134,26 @@ func TestTablePerformance(t *testing.T) {
 				t.Errorf("%v, %d 行", d, len(page.Lines))
 			}
 		})
+	}
+}
+
+// 画像の表示で表の形が変わっても、本文の文字数の合計は変わらない（画面の位置を保つのに使う）。
+func TestTableChars(t *testing.T) {
+	const src = `<table><tr><th>品名<th>値段<tr><td>a<td>b<img src=/p.png alt="これは長い画像の説明です"></table><p>後続</p>`
+	var sums, lines []int
+	for _, images := range []bool{false, true} {
+		page, err := RenderPage(strings.NewReader(src), mustURL(t, "https://h.test/"), RenderOptions{Width: 20, Images: images})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := 0
+		for _, n := range page.Chars {
+			sum += n
+		}
+		sums, lines = append(sums, sum), append(lines, len(page.Lines))
+	}
+	if sums[0] != sums[1] || lines[0] == lines[1] {
+		t.Errorf("文字数 = %v, 行数 = %v", sums, lines)
 	}
 }
 

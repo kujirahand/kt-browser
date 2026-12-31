@@ -118,7 +118,7 @@ KTB opens a page showing its main content only. Press `Ctrl+T` to switch to the 
 
 Tables are shown with aligned columns.
 
-- A table wider than the screen is shown as `column: value`, one line per cell. Links in the column names become plain text.
+- A table wider than the screen is shown as `column: value`, one line per cell. A header row containing links or fields is also shown as it is.
   If the table has no column names, its cells are joined with ` | ` and wrapped.
 - A cell that spans rows is shown only in its first row when the columns are aligned, and in every row in the `column: value` form.
 - A table that contains another table, or one without column names that arranges headings, lists and so on, is treated as
