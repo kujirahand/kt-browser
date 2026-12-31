@@ -49,6 +49,7 @@ func run(args []string) int {
 	// flag パッケージは -name と --name の両方を受け付けるので、1回の定義で
 	// -no-images / --no-images、-h / --help の両方に対応できる。
 	noImages := fs.Bool("no-images", false, i18n.T("画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）"))
+	noCache := fs.Bool("no-cache", false, i18n.T("キャッシュを使わない"))
 	showVersion := fs.Bool("version", false, i18n.T("バージョンを表示する"))
 	fs.Usage = func() {
 		out := fs.Output()
@@ -81,7 +82,7 @@ func run(args []string) int {
 		return 2
 	}
 
-	opts := app.Options{NoImages: *noImages, Docs: readmes}
+	opts := app.Options{NoImages: *noImages, NoCache: *noCache, Docs: readmes}
 	if fs.NArg() == 1 {
 		if utf8.RuneCountInString(fs.Arg(0)) > app.MaxInputRunes {
 			fmt.Fprintln(os.Stderr, "ktb:", i18n.T("URL は %d 文字までです", app.MaxInputRunes))

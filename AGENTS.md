@@ -62,7 +62,8 @@ go test -race ./... -count=1
 | `internal/app/anchor.go` | ページ内リンクの移動 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |
 | `internal/app/cookies.go` | Cookie の受け取り・送信・保存（`lock_*.go` は保存ファイルのロック） |
-| `internal/app/image.go` | 画像の復号・縮小と、裏での並行取得 |
+| `internal/app/cache.go` | ページと画像の HTTP キャッシュ（メモリ・ディスク・条件付きリクエスト） |
+| `internal/app/image.go` | 画像の復号・縮小・復号済みキャッシュと、裏での並行取得 |
 | `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
 | `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
 | `internal/app/pageimages.go` | 画像の配置、本文の行と画面の行の変換、画像の描画と消去 |

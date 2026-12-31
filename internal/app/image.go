@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"net/url"
+	"slices"
 	"sync"
 
 	// 復号できる形式はここで登録したものだけ。SVG などは未対応
@@ -25,6 +26,9 @@ const (
 	minImageSide   = 32         // これより小さい画像は、アイコンや計測用とみなして表示しない
 	maxStoredSide  = 1200       // メモリを節約するため、長辺がこの大きさに収まるよう縮めて持つ
 	imageWorkers   = 4          // 同時に取得する画像の数
+
+	maxDecodedImages     = 128      // 復号済み画像のキャッシュ件数の上限
+	maxDecodedImageBytes = 64 << 20 // 復号済み画像のキャッシュの合計バイト数の上限
 )
 
 // decodeMu は復号を1枚ずつに制限する。2500万画素の画像は展開すると100MBを超えるため。
@@ -36,6 +40,101 @@ type loadedImage struct {
 	width, height int // 元の大きさ（向きの補正後のピクセル）
 	pixels        *image.RGBA
 	png           []byte // kitty 方式で送るデータ
+}
+
+func (img *loadedImage) byteSize() int64 {
+	var n int64
+	if img.pixels != nil {
+		n += int64(len(img.pixels.Pix))
+	}
+	n += int64(len(img.png))
+	return max(n, 64)
+}
+
+func (img *loadedImage) clone() *loadedImage {
+	return &loadedImage{width: img.width, height: img.height, pixels: img.pixels, png: img.png}
+}
+
+// decodedImageCache は復号・縮小済みの画像を URL ごとに保持する LRU キャッシュ。
+// 戻る・進むや同じページの再表示で、取得も復号もせずに即座に画像を描くために使う。
+type decodedImageCache struct {
+	mu      sync.Mutex
+	entries map[string]*loadedImage
+	order   []string
+	bytes   int64
+}
+
+func newDecodedImageCache() *decodedImageCache {
+	return &decodedImageCache{entries: make(map[string]*loadedImage)}
+}
+
+func decodedImageKey(rawurl string, usePNG bool) string {
+	key := cacheKey(true, rawurl)
+	if usePNG {
+		return "png:" + key
+	}
+	return "rgba:" + key
+}
+
+func (c *decodedImageCache) get(rawurl string, usePNG bool) *loadedImage {
+	if c == nil {
+		return nil
+	}
+	key := decodedImageKey(rawurl, usePNG)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	img, ok := c.entries[key]
+	if !ok {
+		return nil
+	}
+	if i := slices.Index(c.order, key); i >= 0 {
+		c.order = slices.Delete(c.order, i, i+1)
+		c.order = append(c.order, key)
+	}
+	return img.clone()
+}
+
+func (c *decodedImageCache) put(rawurl string, usePNG bool, img *loadedImage) {
+	if c == nil || img == nil {
+		return
+	}
+	size := img.byteSize()
+	if size > maxDecodedImageBytes {
+		return
+	}
+	key := decodedImageKey(rawurl, usePNG)
+	saved := img.clone()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.removeLocked(key)
+	for len(c.order) > 0 && (len(c.order) >= maxDecodedImages || c.bytes+size > maxDecodedImageBytes) {
+		c.removeLocked(c.order[0])
+	}
+	c.entries[key] = saved
+	c.order = append(c.order, key)
+	c.bytes += size
+}
+
+func (c *decodedImageCache) removeLocked(key string) {
+	if old, ok := c.entries[key]; ok {
+		c.bytes -= old.byteSize()
+		delete(c.entries, key)
+		if i := slices.Index(c.order, key); i >= 0 {
+			c.order = slices.Delete(c.order, i, i+1)
+		}
+	}
+}
+
+func (c *decodedImageCache) clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.entries = make(map[string]*loadedImage)
+	c.order = nil
+	c.bytes = 0
+	c.mu.Unlock()
 }
 
 // decodeImage は body を復号し、向きを直して縮め、白い背景に重ねる。
@@ -182,8 +281,10 @@ type imageResult struct {
 // imageLoader は1ページ分の画像を裏で取得する。別のページへ移るときは作り直す。
 type imageLoader struct {
 	fetcher *Fetcher
+	decoded *decodedImageCache
 	page    *url.URL // 画像を載せているページ
 	usePNG  bool
+	reload  bool
 	ctx     context.Context
 	cancel  context.CancelFunc
 	slots   chan struct{}
@@ -193,9 +294,19 @@ type imageLoader struct {
 	results []imageResult
 }
 
-func newImageLoader(f *Fetcher, page *url.URL, usePNG bool, notify func()) *imageLoader {
+func newImageLoader(f *Fetcher, decoded *decodedImageCache, page *url.URL, usePNG, reload bool, notify func()) *imageLoader {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &imageLoader{fetcher: f, page: page, usePNG: usePNG, ctx: ctx, cancel: cancel, slots: make(chan struct{}, imageWorkers), notify: notify}
+	return &imageLoader{
+		fetcher: f,
+		decoded: decoded,
+		page:    page,
+		usePNG:  usePNG,
+		reload:  reload,
+		ctx:     ctx,
+		cancel:  cancel,
+		slots:   make(chan struct{}, imageWorkers),
+		notify:  notify,
+	}
 }
 
 // load は urls を先頭から順に、同時に imageWorkers 件まで取得し始める。待たずに戻る。
@@ -216,7 +327,7 @@ func (l *imageLoader) load(urls []string) {
 }
 
 func (l *imageLoader) fetch(u string) {
-	body, err := l.fetcher.FetchImage(l.ctx, u, l.page)
+	body, err := l.fetcher.fetchImage(l.ctx, u, l.page, l.reload)
 	if err != nil {
 		return // 表示できない画像は、説明の文字だけにする
 	}
@@ -224,6 +335,7 @@ func (l *imageLoader) fetch(u string) {
 	if err != nil || l.ctx.Err() != nil {
 		return
 	}
+	l.decoded.put(u, l.usePNG, img)
 	l.mu.Lock()
 	l.results = append(l.results, imageResult{u, img})
 	l.mu.Unlock()

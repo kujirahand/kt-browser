@@ -21,6 +21,7 @@ import (
 type Options struct {
 	Start    core.Target // 最初に開く移動先（URL が空なら起動画面を出す）
 	NoImages bool        // 画像を OFF にして始める
+	NoCache  bool        // キャッシュを使わない
 	Docs     fs.FS       // 起動画面から開く README
 	graphics graphics    // 端末に画像を表示する方法（Run が端末に問い合わせて決める）
 }
@@ -55,7 +56,7 @@ const maxInputRunes = 4096
 // MaxInputRunes は入力欄と同じ長さ上限で、起動引数の URL にも適用する。
 const MaxInputRunes = maxInputRunes
 
-var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "fill", "submit", "q"}
+var commandCandidates = []string{"back", "forward", "reload", "toggle", "open", "fill", "submit", "clear-cache", "q"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -63,13 +64,33 @@ type hitArea struct {
 	fn        func()
 }
 
+// pageSnap は戻る・進むで即座に表示を復元するためのページ状態（bfcache）。
+type pageSnap struct {
+	res         *Result
+	page        *core.Page
+	renderWidth int
+	contentOnly bool
+	noImages    bool
+	formValues  core.FormValues
+}
+
+const (
+	maxSnapEntries = 16
+	maxSnapBytes   = 32 << 20 // 32MB
+)
+
 // App は KTB の画面とブラウズ状態。
 type App struct {
-	screen   tcell.Screen
-	fetcher  *Fetcher
-	history  core.History
-	docs     fs.FS
-	noImages bool // 画像を OFF にしている（端末が対応していないときは gfx が nil）
+	screen     tcell.Screen
+	fetcher    *Fetcher
+	history    core.History
+	docs       fs.FS
+	noImages   bool // 画像を OFF にしている（端末が対応していないときは gfx が nil）
+	noCache    bool // キャッシュを使わない
+	imageCache *decodedImageCache
+	snaps      map[int]*pageSnap
+	snapOrder  []int
+	snapBytes  int64
 	pageImages
 
 	res         *Result
@@ -116,14 +137,31 @@ func Run(opts Options) error {
 
 	a := newApp(s, opts)
 	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
-	defer a.resetImages()                          // 終了後の端末に画像のデータを残さない（Fini より先に動く）
+	if !opts.NoCache {
+		a.fetcher.cache = newHTTPCache(cacheDirPath())
+	}
+	defer a.resetImages() // 終了後の端末に画像のデータを残さない（Fini より先に動く）
 	a.run(opts.Start)
 	a.fetcher.cookies.flush()
 	return nil
 }
 
 func newApp(s tcell.Screen, opts Options) *App {
-	a := &App{screen: s, fetcher: NewFetcher(), docs: opts.Docs, noImages: opts.NoImages, contentOnly: true}
+	f := NewFetcher()
+	var imgCache *decodedImageCache
+	if !opts.NoCache {
+		f.cache = newHTTPCache("")
+		imgCache = newDecodedImageCache()
+	}
+	a := &App{
+		screen:      s,
+		fetcher:     f,
+		docs:        opts.Docs,
+		noImages:    opts.NoImages,
+		noCache:     opts.NoCache,
+		imageCache:  imgCache,
+		contentOnly: true,
+	}
 	a.gfx = opts.graphics.setup(s)
 	return a
 }
@@ -324,14 +362,32 @@ func (a *App) fetchApproved(target string) (*Result, error) {
 	return a.fetcher.Fetch(target)
 }
 
+// fetchApprovedReload は、キャッシュを使わずにサーバーから最新の内容を取得する（再読込用）。
+func (a *App) fetchApprovedReload(target string) (*Result, error) {
+	if a.approved[canonicalURL(target)] {
+		return a.fetcher.FetchApprovedReload(target)
+	}
+	if page := withoutFragment(target); page != target && a.approved[canonicalURL(page)] {
+		res, err := a.fetcher.FetchApprovedReload(page)
+		if err == nil && res.FinalURL == page {
+			res.FinalURL = target
+		}
+		return res, err
+	}
+	return a.fetcher.FetchReload(target)
+}
+
 func (a *App) navigate(target string, fetch func(string) (*Result, error)) {
 	a.leaveInput()
 	if frag, ok := a.anchorOnly(target); ok {
 		a.jump(target, frag)
 		return
 	}
-	if a.loadWith(target, fetch) {
+	a.saveSnap()
+	a.history.SetPosition(a.position())
+	if a.loadWithOpts(target, fetch, false) {
 		a.history.Visit(a.res.FinalURL)
+		a.saveSnap()
 	}
 }
 
@@ -359,11 +415,15 @@ func (a *App) anchorOnly(target string) (string, bool) {
 
 // load は履歴にある target を取得して表示する。
 func (a *App) load(target string) bool {
-	return a.loadWith(target, a.fetchApproved)
+	return a.loadWithOpts(target, a.fetchApproved, false)
 }
 
 // loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したら状態欄にエラーを出して false を返す。
 func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool {
+	return a.loadWithOpts(target, fetch, false)
+}
+
+func (a *App) loadWithOpts(target string, fetch func(string) (*Result, error), reloadImages bool) bool {
 	res, builtin := a.builtinPage(target)
 	var err error
 	if !builtin {
@@ -375,6 +435,8 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 		a.setError(i18n.T("読み込み失敗: %s", redactURLPasswords(err.Error())))
 		return false
 	}
+	resCopy := *res
+	res = &resCopy
 	w, _ := a.screen.Size()
 	page, err := a.render(res, w, nil) // 別のページになるので、欄に入れた値は引き継がない
 	if err != nil {
@@ -385,7 +447,7 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 	res.FinalURL = inheritFragment(res.FinalURL, target)
 	a.res, a.page, a.renderWidth, a.scroll = res, page, w, 0
 	a.formValues = nil
-	a.requestImages()
+	a.requestImagesWith(reloadImages)
 	a.setStatus("")
 	if page.Simplified {
 		a.setStatus(i18n.T("入れ子が深いため簡易表示（リンク不可）"))
@@ -402,6 +464,145 @@ func (a *App) loadWith(target string, fetch func(string) (*Result, error)) bool 
 			a.showJumpStatus(true)
 		}
 	}
+	return true
+}
+
+// cloneFormValues はフォームの入力値（パスワード以外）を複製する。パスワード欄はメモリに長く残さないため除外する。
+func cloneFormValues(v core.FormValues, forms []core.Form) (out core.FormValues, droppedPassword bool) {
+	if len(v) == 0 {
+		return nil, false
+	}
+	out = make(core.FormValues, len(v))
+	for ref, val := range v {
+		if ref.Form >= 0 && ref.Form < len(forms) && ref.Field >= 0 && ref.Field < len(forms[ref.Form].Fields) {
+			if forms[ref.Form].Fields[ref.Field].Type == "password" {
+				droppedPassword = true
+				continue
+			}
+		}
+		out[ref] = val
+	}
+	if len(out) == 0 {
+		return nil, droppedPassword
+	}
+	return out, droppedPassword
+}
+
+// saveSnap は現在のページの描画結果を、戻る・進むで即座に復元できるよう記録する。
+func (a *App) saveSnap() {
+	if a.noCache || a.fetcher.cache == nil || a.res == nil || a.page == nil {
+		return
+	}
+	doc := a.history.Doc()
+	if doc == 0 {
+		return
+	}
+	size := int64(len(a.res.Body))
+	if size > maxSnapBytes {
+		return
+	}
+	resCopy := *a.res
+	values, droppedPW := cloneFormValues(a.formValues, a.page.Forms)
+	page := a.page
+	if droppedPW {
+		// パスワードの伏字が描画済みの行にも残らないよう、除外した状態で作り直す
+		rendered, err := renderResult(&resCopy, core.RenderOptions{
+			ContentOnly: a.contentOnly,
+			Images:      a.imagesEnabled(),
+			Width:       a.renderWidth,
+			Values:      values,
+		})
+		if err != nil {
+			return
+		}
+		page = rendered
+	}
+	snap := &pageSnap{
+		res:         &resCopy,
+		page:        page,
+		renderWidth: a.renderWidth,
+		contentOnly: a.contentOnly,
+		noImages:    a.noImages,
+		formValues:  values,
+	}
+	if a.snaps == nil {
+		a.snaps = make(map[int]*pageSnap)
+	}
+	a.deleteSnap(doc)
+	for len(a.snapOrder) > 0 && (len(a.snapOrder) >= maxSnapEntries || a.snapBytes+size > maxSnapBytes) {
+		a.deleteSnap(a.snapOrder[0])
+	}
+	a.snaps[doc] = snap
+	a.snapOrder = append(a.snapOrder, doc)
+	a.snapBytes += size
+}
+
+func (a *App) deleteSnap(doc int) {
+	if old, ok := a.snaps[doc]; ok {
+		a.snapBytes -= int64(len(old.res.Body))
+		delete(a.snaps, doc)
+		for i, id := range a.snapOrder {
+			if id == doc {
+				a.snapOrder = append(a.snapOrder[:i], a.snapOrder[i+1:]...)
+				break
+			}
+		}
+	}
+}
+
+func (a *App) clearSnaps() {
+	a.snaps = nil
+	a.snapOrder = nil
+	a.snapBytes = 0
+}
+
+// restoreSnap は履歴の doc に対応するページ状態が残っていれば、通信せずに画面を復元して true を返す。
+func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
+	if a.noCache || a.fetcher.cache == nil || doc == 0 {
+		return false
+	}
+	snap, ok := a.snaps[doc]
+	if !ok || withoutFragment(target) != withoutFragment(snap.res.FinalURL) {
+		return false
+	}
+	w, _ := a.screen.Size()
+	resCopy := *snap.res
+	resCopy.FinalURL = target
+	values, _ := cloneFormValues(snap.formValues, snap.page.Forms)
+
+	var page *core.Page
+	if snap.renderWidth == w && snap.contentOnly == pos.ContentOnly && snap.noImages == a.noImages {
+		page = snap.page
+	} else {
+		var err error
+		page, err = renderResult(&resCopy, core.RenderOptions{
+			ContentOnly: pos.ContentOnly,
+			Images:      a.imagesEnabled(),
+			Width:       w,
+			Values:      values,
+		})
+		if err != nil {
+			return false
+		}
+	}
+
+	a.resetImages()
+	a.contentOnly = pos.ContentOnly
+	a.res, a.page, a.renderWidth = &resCopy, page, w
+	a.formValues = values
+	a.requestImages()
+	a.setStatus("")
+	if page.Simplified {
+		a.setStatus(i18n.T("入れ子が深いため簡易表示（リンク不可）"))
+	}
+	if resCopy.StatusCode >= 400 {
+		msg := fmt.Sprintf("HTTP %d %s", resCopy.StatusCode, http.StatusText(resCopy.StatusCode))
+		if page.Simplified {
+			msg = i18n.T("%s・簡易表示（リンク不可）", msg)
+		}
+		a.setError(msg)
+	}
+	a.scrollTo(pos)
 	return true
 }
 
@@ -540,16 +741,22 @@ func (a *App) back() {
 	}
 	a.leaveInput()
 	doc := a.history.Doc()
+	a.saveSnap()
 	a.history.SetPosition(a.position())
 	u, _ := a.history.Back()
 	if a.moveInPage(doc, u) {
+		return
+	}
+	if a.restoreSnap(a.history.Doc(), u, a.history.Position()) {
 		return
 	}
 	if !a.load(u) {
 		a.history.Forward()
 		return
 	}
+	a.scrollTo(a.history.Position())
 	a.syncHistory()
+	a.saveSnap()
 }
 
 func (a *App) forward() {
@@ -560,18 +767,25 @@ func (a *App) forward() {
 	}
 	a.leaveInput()
 	doc := a.history.Doc()
+	a.saveSnap()
 	a.history.SetPosition(a.position())
 	u, _ := a.history.Forward()
 	if a.moveInPage(doc, u) {
+		return
+	}
+	if a.restoreSnap(a.history.Doc(), u, a.history.Position()) {
 		return
 	}
 	if !a.load(u) {
 		a.history.Back()
 		return
 	}
+	a.scrollTo(a.history.Position())
 	a.syncHistory()
+	a.saveSnap()
 }
 
+// reload は現在のページを再読込し、同じ URL の古いスナップショットを無効化する。
 func (a *App) reload() {
 	u, ok := a.history.Current()
 	if !ok {
@@ -580,9 +794,27 @@ func (a *App) reload() {
 		return
 	}
 	a.leaveInput()
-	if a.load(u) {
+	base := withoutFragment(u)
+	if a.loadWithOpts(u, a.fetchApprovedReload, true) {
+		for doc, s := range a.snaps {
+			if withoutFragment(s.res.FinalURL) == base {
+				a.deleteSnap(doc)
+			}
+		}
 		a.syncHistory()
+		a.saveSnap()
 	}
+}
+
+func (a *App) clearCache() {
+	a.digits = ""
+	a.clearSnaps()
+	a.imageCache.clear()
+	if err := a.fetcher.cache.clear(); err != nil {
+		a.setError(i18n.T("キャッシュの消去に失敗しました: %v", err))
+		return
+	}
+	a.setStatus(i18n.T("キャッシュを消去しました"))
 }
 
 // syncHistory は読み直した後に、履歴の現在位置を、リダイレクト等で変わった表示中ページの最終URLに合わせる。
@@ -663,6 +895,8 @@ func (a *App) execCommand(text string) {
 		a.fillField(cmd.Field, cmd.Value)
 	case core.CmdSubmit:
 		a.submitForm(cmd.Form)
+	case core.CmdClearCache:
+		a.clearCache()
 	}
 }
 

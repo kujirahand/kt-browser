@@ -88,3 +88,10 @@ func TestRunVersion(t *testing.T) {
 		t.Errorf("run(--version) = %d, %q; want 0, %q", code, out, want)
 	}
 }
+
+func TestRunHelpIncludesNoCache(t *testing.T) {
+	code, stderr := runWithStderr(t, []string{"--help"})
+	if code != 0 || !strings.Contains(stderr, "-no-cache") {
+		t.Errorf("run(--help) = %d, %q", code, stderr)
+	}
+}

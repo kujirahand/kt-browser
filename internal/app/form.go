@@ -214,11 +214,15 @@ func (a *App) submit(ref core.FieldRef) {
 // 押していると、注文などが二重に送信されるため。
 func (a *App) sendPost(target string, post *postForm) {
 	a.leaveInput()
+	a.saveSnap()
+	a.history.SetPosition(a.position())
 	ok := a.loadWith(target, func(target string) (*Result, error) {
 		return a.fetcher.FetchPost(target, post.body, post.origin)
 	})
 	if ok {
+		a.clearSnaps() // 送信によって前のページの表示も変わりうるため、古い画面を残さない
 		a.history.Visit(a.res.FinalURL)
+		a.saveSnap()
 	}
 	a.discardInput()
 }
