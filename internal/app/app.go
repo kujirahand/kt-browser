@@ -59,7 +59,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "bookmark", "bookmarks", "clear-cache"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "copy", "bookmark", "bookmarks", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -911,6 +911,8 @@ func (a *App) execCommand(text string) {
 		a.openApproved(bookmarksURL)
 	case core.CmdUnbookmark:
 		a.removeBookmark(cmd.Link)
+	case core.CmdCopy:
+		a.copyURL(cmd.Link)
 	case core.CmdFind:
 		a.findText(cmd.Value)
 	case core.CmdOpen:

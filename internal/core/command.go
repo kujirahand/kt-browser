@@ -38,13 +38,15 @@ const (
 	CmdBookmarks
 	// CmdUnbookmark はブックマークを削除する。
 	CmdUnbookmark
+	// CmdCopy はページかリンクの URL をコピーする。
+	CmdCopy
 )
 
 // Command は解析済みのコマンド。
 type Command struct {
 	Kind  CommandKind
 	URL   string // CmdOpen のときの引数（未正規化）
-	Link  int    // CmdFollow と CmdUnbookmark のときのリンク番号（1以上。CmdUnbookmark では、省くと 0）
+	Link  int    // CmdFollow・CmdUnbookmark・CmdCopy のときのリンク番号（1以上。CmdFollow 以外では、省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
 	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
@@ -122,6 +124,15 @@ func ParseCommand(s string) (Command, error) {
 			return Command{}, i18n.Errorf(":unbookmark にはリンク番号を指定してください（例: :unbookmark 1）")
 		}
 		return Command{Kind: CmdUnbookmark, Link: n}, nil
+	case "copy":
+		if len(args) == 0 {
+			return Command{Kind: CmdCopy}, nil
+		}
+		n, err := strconv.Atoi(args[0])
+		if len(args) > 1 || !isDigits(args[0]) || err != nil || n < 1 {
+			return Command{}, i18n.Errorf(":copy にはリンク番号を指定してください（例: :copy 1）")
+		}
+		return Command{Kind: CmdCopy, Link: n}, nil
 	case "submit":
 		if len(args) == 0 {
 			return Command{Kind: CmdSubmit, Form: 1}, nil

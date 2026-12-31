@@ -43,8 +43,13 @@ func (s *bookmarkStore) read(path string) (string, error) {
 
 // savableURL は、ファイルに保存して一覧に出してよい URL かどうかを返す。認証情報を含むものは保存しない。
 func savableURL(raw string) bool {
+	return len(raw) <= maxBookmarkURLBytes && shareableURL(raw)
+}
+
+// shareableURL は、KTB の外に渡してよい URL かどうかを返す。
+func shareableURL(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && len(raw) <= maxBookmarkURLBytes && core.IsNavigableScheme(u.Scheme) && core.ValidateURL(u) == nil &&
+	return err == nil && core.IsNavigableScheme(u.Scheme) && core.ValidateURL(u) == nil &&
 		u.User == nil && displayURL(raw) == raw && core.CheckURLCredentials(u, true) == nil
 }
 

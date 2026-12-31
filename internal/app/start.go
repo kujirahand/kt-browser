@@ -191,6 +191,7 @@ func helpPage() *Result {
 		{":bookmark memo", i18n.T("メモを付けてブックマークに追加")},
 		{":bookmarks", i18n.T("ブックマークの一覧")},
 		{":unbookmark, :unbookmark 1", i18n.T("表示中のページ（リンク 01）のブックマークを削除")},
+		{":copy, :copy 1", i18n.T("表示中のページ（リンク 01）の URL をコピー")},
 		{":clear-cache", i18n.T("保存したキャッシュをすべて消去")},
 		{":q, :quit", i18n.T("終了")},
 	})
