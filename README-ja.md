@@ -296,6 +296,7 @@ JavaScript が必要なページや PDF など、KTB で表示できないもの
 | `:url N` | リンク N の URL を、開かずに画面の下に表示 |
 | `:copy`、`:copy N` | 表示中のページ（リンク N）の URL を[コピー](#選択とコピー) |
 | `:browser`、`:browser N` | 表示中のページ（リンク N）を[ほかのブラウザ](#ほかのブラウザで開く)で開く。`:external` も同じ |
+| `:download`、`:dl` | 表示中のページ・リンク（`:dl 1`）・URL（`:dl https://...`）をファイルとして保存 |
 | `:clear-cache` | 保存したキャッシュをすべて消去 |
 | `:q`、`:quit` | 終了 |
 
@@ -419,6 +420,7 @@ OS や通信のエラーの詳細は翻訳されません。確認に「はい�
 language = "ja"
 FrontPage = "https://example.com"
 cursor_mode = false
+download_dir = "~/Downloads"
 
 [color]
 link = "blue"
@@ -434,6 +436,7 @@ link_label_bg = "blue"
 | `[ui]` の `language` | [表示言語](#表示言語)。`en`、`ja`、`zh`、`ko` のどれか |
 | `[ui]` の `FrontPage` | [起動直後のページ](#起動直後のページ)。URL か Markdown ファイル |
 | `[ui]` の `cursor_mode` | `true` にすると、ページを開いたときに[カーソルモード](#選択とコピー)で始める（既定は `false`） |
+| `[ui]` の `download_dir` | ダウンロードしたファイルの保存先フォルダー（既定は `~/Downloads`） |
 | `[color]` | [色の設定](#色の設定)。リンク文字とリンク番号の色 |
 | `[bookmark]` | [ブックマーク](#ブックマーク) |
 

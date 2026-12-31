@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -59,7 +60,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "bookmark", "bookmarks", "wrap", "clear-cache"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "download", "bookmark", "bookmarks", "wrap", "clear-cache"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -99,6 +100,7 @@ type App struct {
 	pageImages
 	bookmarks         bookmarkStore
 	defaultCursorMode bool // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
+	downloadDir       string
 	theme             appTheme
 	sel               *selection
 	drag              mouseDrag
@@ -114,16 +116,17 @@ type App struct {
 	contentOnly bool
 	scroll      int
 
-	mode           mode
-	input          []rune
-	cursor         int
-	inputTruncated bool
-	paste          pasteState
-	queued         []tcell.Event   // 読み込み中に届いた操作
-	pending        core.Target     // modeConfirm で確認中の移動先
-	pendingPost    *postForm       // modeConfirm で確認中の送信が POST なら、その内容
-	approved       map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
-	digits         string          // 入力途中のリンク番号か、"F1" のような欄の番号（空なら入力なし）
+	mode            mode
+	input           []rune
+	cursor          int
+	inputTruncated  bool
+	paste           pasteState
+	queued          []tcell.Event   // 読み込み中に届いた操作
+	pending         core.Target     // modeConfirm で確認中の移動先
+	pendingPost     *postForm       // modeConfirm で確認中の送信が POST なら、その内容
+	pendingDownload string          // modeConfirm で確認中のダウンロード先 URL
+	approved        map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
+	digits          string          // 入力途中のリンク番号か、"F1" のような欄の番号（空なら入力なし）
 
 	formValues core.FormValues // 表示中のページの欄に入れた値
 	editing    core.FieldRef   // modeField で編集中の欄
@@ -158,6 +161,7 @@ func Run(opts Options) error {
 	a.bookmarks.path = i18n.ConfigPath()
 	a.loadCursorMode()
 	a.loadColors()
+	a.loadDownloadDir()
 	a.clipboard = systemClipboard(s)
 	a.browser = systemBrowser
 	if !opts.NoCache {
@@ -302,15 +306,23 @@ func (a *App) confirm(target core.Target, post *postForm) {
 // handleConfirmKey は確認への答えを処理する。既定は「送信しない」なので、y 以外のキー（Alt+y などを含む）は
 // すべて取り消しとみなす。
 func (a *App) handleConfirmKey(ev *tcell.EventKey) {
-	target, post := a.pending.URL, a.pendingPost
+	target, post, dl := a.pending.URL, a.pendingPost, a.pendingDownload
 	visible, missing := a.inputFits(modeConfirm), a.inputMissingDimension(modeConfirm)
 	a.leaveInput()
 	if !visible {
 		// 画面が縮んだことを知らせるイベントより先にキーが届くと、確認が見えないまま答えることになる。
+		if dl != "" {
+			a.setError(i18n.T("画面の%sが足りず確認できないためダウンロードしません", missing))
+			return
+		}
 		a.setError(i18n.T("画面の%sが足りず確認できないため送信しません", missing))
 		return
 	}
 	if ev.Key() == tcell.KeyRune && ev.Modifiers()&^tcell.ModShift == 0 && strings.ContainsRune("yYｙＹ", ev.Rune()) {
+		if dl != "" {
+			a.downloadURL(dl)
+			return
+		}
 		if post != nil {
 			a.sendPost(target, post)
 			return
@@ -322,12 +334,23 @@ func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 		a.openApproved(target)
 		return
 	}
+	if dl != "" {
+		a.setStatus(i18n.T("ダウンロードを取り消しました"))
+		return
+	}
 	a.setStatus(i18n.T("送信を取り消しました"))
 }
 
 // confirmText は確認の文言を返す。入力には認証情報が含まれうるので、送信先だけを示す。
 // w 桁に収まらなければ、"(y/N)" が切れないよう短い文言にする。
 func (a *App) confirmText(w int) string {
+	if a.pendingDownload != "" {
+		text := i18n.T("このファイルをダウンロードしますか？ (y/N)")
+		if core.DisplayWidth(text) <= w {
+			return text
+		}
+		return a.confirmShort()
+	}
 	dest := i18n.T("検索サービス")
 	if !a.pending.Search {
 		dest = i18n.T("接続先")
@@ -355,6 +378,9 @@ func (a *App) confirmText(w int) string {
 
 // confirmShort は幅の狭い画面での確認の文言。これも出せない幅では、確認せずに送信をやめる。
 func (a *App) confirmShort() string {
+	if a.pendingDownload != "" {
+		return i18n.T("ダウンロードする？ (y/N)")
+	}
 	if a.pendingPost != nil && a.pendingPost.insecure {
 		return i18n.T("平文で送信する？ (y/N)")
 	}
@@ -364,6 +390,9 @@ func (a *App) confirmShort() string {
 // confirmWidth は確認に必要な桁数を返す。訳が短い言語でも、日本語で確認できない幅では送信しない。
 func (a *App) confirmWidth() int {
 	least := 16
+	if a.pendingDownload != "" {
+		least = 24
+	}
 	if a.pendingPost != nil && a.pendingPost.insecure {
 		least = 22
 	}
@@ -466,6 +495,10 @@ func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 		}
 	}
 	if err != nil {
+		if !opts.post && (errors.Is(err, ErrUnsupportedType) || errors.Is(err, ErrAttachment)) {
+			a.confirmDownload(target)
+			return false
+		}
 		a.setError(i18n.T("読み込み失敗: %s", redactURLPasswords(err.Error())))
 		return false
 	}
@@ -943,6 +976,8 @@ func (a *App) execCommand(text string) {
 		a.showLinkURL(cmd.Link)
 	case core.CmdExternal:
 		a.openExternal(cmd.Link)
+	case core.CmdDownload:
+		a.downloadCommand(cmd)
 	case core.CmdCopy:
 		a.copyURL(cmd.Link)
 	case core.CmdFind:
@@ -1080,7 +1115,7 @@ func (a *App) enterInput(m mode) {
 func (a *App) leaveInput() {
 	a.digits = ""
 	a.mode = modeView
-	a.pending, a.pendingPost = core.Target{}, nil
+	a.pending, a.pendingPost, a.pendingDownload = core.Target{}, nil, ""
 	a.input, a.cursor = nil, 0
 	a.inputs.reset()
 	a.clampScroll()

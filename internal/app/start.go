@@ -197,6 +197,7 @@ func helpPage() *Result {
 		{":url 1", i18n.T("リンク 01 の URL を、開かずに表示")},
 		{":copy, :copy 1", i18n.T("表示中のページ（リンク 01）の URL をコピー")},
 		{":browser, :browser 1", i18n.T("表示中のページ（リンク 01）を、OS の既定のブラウザで開く")},
+		{":download, :dl 1", i18n.T("表示中のページ・リンク 01・URL をファイルとして保存")},
 		{":clear-cache", i18n.T("保存したキャッシュをすべて消去")},
 		{":q, :quit", i18n.T("終了")},
 	})

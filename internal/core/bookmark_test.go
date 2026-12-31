@@ -238,3 +238,29 @@ func TestParseColors(t *testing.T) {
 		t.Errorf("list = %v, %v", list, err)
 	}
 }
+
+func TestParseDownloadDir(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want string
+		bad  bool
+	}{
+		{"", "", false},
+		{"[ui]\nlanguage = \"ja\"\n", "", false},
+		{"[ui]\ndownload_dir = \"~/Downloads\" # comment\n", "~/Downloads", false},
+		{"[ui]\nDownload_Dir = '/tmp/dl'\n", "/tmp/dl", false},
+		{"ui.download_dir = \"./dl\"\n", "./dl", false},
+		{"[other]\ndownload_dir = \"/tmp\"\n", "", false},
+		{"[ui]\ndownload_dir = 1\n", "", true},
+		{"[ui]\ndownload_dir = \"\"\"/tmp\"\"\"\n", "", true},
+		{"[ui\n", "", true},
+	} {
+		if got, err := ParseDownloadDir(c.src); got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: %q, %v", c.src, got, err)
+		}
+	}
+	// download_dir の誤りで、ブックマークまで使えなくしない
+	if list, err := ParseBookmarks("[ui]\ndownload_dir = 1\n[bookmark]\n0 = {\"url\" = \"https://b.test/\"}\n"); err != nil || len(list) != 1 {
+		t.Errorf("list = %v, %v", list, err)
+	}
+}
