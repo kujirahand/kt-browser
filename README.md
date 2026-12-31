@@ -8,8 +8,8 @@ lets you browse with the keyboard or the mouse. Input that does not look like a
 URL is sent to DuckDuckGo Lite as a search.
 
 You can read pages, follow links and submit [forms](#forms). It also shows
-[images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. The screen is available in
-[four languages](#display-language).
+[images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. You can [search within a page](#find-in-page) and
+keep [bookmarks](#bookmarks). The screen is available in [four languages](#display-language).
 
 ## Install
 
@@ -71,7 +71,8 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninsta
 
 This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,
 set the same value when uninstalling.
-Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#display-language) are not removed.
+Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#configuration-file), including
+[bookmarks](#bookmarks), are not removed.
 
 ## Build and run
 
@@ -173,6 +174,32 @@ the first match below the top of the screen. The bottom bar shows the count, suc
 - Opening another page ends the search. Only the first 10,000 matches are used.
 - Matches in the part of a `<pre>` line cut off at the right edge are counted, even though they are not visible.
 
+## Bookmarks
+
+`:bookmark` adds the current page to the bookmarks. You can add a memo, as in `:bookmark read later`.
+`:bookmarks` shows the list, where you open a page by its link number or by
+clicking it. The 10 newest ones are also shown on the start page.
+
+To remove a bookmark, type `:unbookmark` on that page, or give the link number in the list, as in `:unbookmark 3`.
+
+Bookmarks are saved in `[bookmark]` in the [configuration file](#configuration-file) `~/.config/kt-browser/config.toml`. Each one
+takes one line, so you can also edit them directly.
+
+```toml
+[bookmark]
+0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
+1 = {"title" = "example2", "url" = "https://example.com/2", "memo" = ""}
+```
+
+- The list is ordered from the highest number (newest) to the lowest. A new bookmark gets the number after the highest one in
+  use. Removing a bookmark does not change the other numbers.
+- Inside `{ }`, KTB also reads `:` as the separator, as in `"title": "example"`, but the correct TOML form is `=`.
+- Adding or removing a bookmark changes only the lines in `[bookmark]`; other settings and comments are kept. If the file cannot
+  be read as TOML, KTB shows an error and does not change it.
+- A URL that may contain credentials cannot be added, so that it is not left in the file. This includes a URL you opened by
+  answering `y` to a [confirmation](#confirming-possible-credentials).
+- The start page, the help and the READMEs cannot be added. You can have up to 2,000 bookmarks.
+
 ## Confirming possible credentials
 
 Before sending your input to the search service or a site, KTB checks whether it contains credentials such as
@@ -207,6 +234,9 @@ return to the page you were reading.
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
 | `:fill FNUMBER VALUE` (e.g. `:fill F1 python`) | Set the value of a form field |
 | `:submit`, `:submit N` | Submit the first (Nth) form of the page |
+| `:bookmark`, `:bookmark MEMO` | Add the current page to the [bookmarks](#bookmarks) |
+| `:bookmarks` | Show the list of bookmarks |
+| `:unbookmark`, `:unbookmark N` | Remove the bookmark of the current page (of link N) |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
 
@@ -308,7 +338,7 @@ In other terminals the page is shown as text only, and images are not fetched.
 - Images are shrunk to fit the screen width (up to 200 columns) and 20 rows.
   Images in a table are shown below the table.
 - Opening a page also connects to the sites that host its images. Use `Ctrl+G` or
-  `--no-images` to turn images off; `[画像OFF]` is then shown in the bottom bar.
+  `--no-images` to turn images off; `[Images OFF]` is then shown in the bottom bar.
 - Credentials in image URLs are not sent, and image URLs that look like they
   contain credentials are not fetched.
 - Inside tmux, images are shown only when tmux supports Sixel, and the terminal
@@ -319,20 +349,36 @@ In other terminals the page is shown as text only, and images are not fetched.
 Messages, buttons and the help text are shown in English (`en`), Japanese (`ja`), Chinese (`zh`) or Korean (`ko`). KTB uses
 the first of these that names a supported language, and English if none does:
 
-1. `language` in the configuration file
+1. `language` in the [configuration file](#configuration-file)
 2. The environment variables `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` and `LC_CTYPE`, in this order
 3. The display language of Windows (on Windows only)
 
-The configuration file is `~/.config/ktb/config.toml`, or `$XDG_CONFIG_HOME/ktb/config.toml` if `XDG_CONFIG_HOME` is set. To use
-another file, set its path in the environment variable `KTB_CONFIG_FILE`. The Python version of KTB reads the same file.
+Error details from the operating system or the network are not translated. In every language, `y` is the key that answers yes
+to a confirmation.
+
+## Configuration file
+
+The configuration file is `~/.config/kt-browser/config.toml`. KTB works without it, and creates it when you add the first
+bookmark.
 
 ```toml
 [ui]
 language = "en"
+
+[bookmark]
+0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
 ```
 
-Error details from the operating system or the network are not translated. In every language, `y` is the key that answers yes
-to a confirmation.
+| Setting | Content |
+| --- | --- |
+| `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
+| `[bookmark]` | [Bookmarks](#bookmarks) |
+
+- If the environment variable `XDG_CONFIG_HOME` is set, KTB uses `$XDG_CONFIG_HOME/kt-browser/config.toml`. To use another file,
+  set its path in `KTB_CONFIG_FILE`.
+- The former location, `~/.config/ktb/config.toml`, is no longer read. If you set the language there, move it to the new file.
+- The location is the same on Windows (`.config` in your user folder).
+- [Cookies](#cookies) and the [cache](#cache) are saved in other places.
 
 ## Roadmap
 

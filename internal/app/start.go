@@ -16,10 +16,12 @@ import (
 // 相対リンクを扱えるよう URL を付ける。".invalid" は実在しないと決められているので、本物のサイトと重ならない。
 // ページからここへリンクされても、決まった内容を表示するだけなので害はない。
 const (
-	startURL  = "https://ktb.invalid/"
-	helpName  = "help"
-	helpURL   = startURL + helpName
-	githubURL = "https://github.com/kujirahand/kt-browser/blob/main/"
+	startURL      = "https://ktb.invalid/"
+	helpName      = "help"
+	helpURL       = startURL + helpName
+	bookmarksName = "bookmarks"
+	bookmarksURL  = startURL + bookmarksName
+	githubURL     = "https://github.com/kujirahand/kt-browser/blob/main/"
 )
 
 var readmes = []string{"README.md", "README-ja.md"}
@@ -31,10 +33,13 @@ func (a *App) builtinPage(target string) (*Result, bool) {
 		return nil, false
 	}
 	if name == "" {
-		return startPage(), true
+		return a.startPage(), true
 	}
 	if name == helpName {
 		return helpPage(), true
+	}
+	if name == bookmarksName {
+		return a.bookmarksPage(), true
 	}
 	if a.docs == nil || !slices.Contains(readmes, name) {
 		return nil, false
@@ -67,12 +72,20 @@ func (a *App) onStartPage() bool {
 }
 
 // startPage は起動画面を HTML で作る。検索ボックスや折り返しなどを、普通のページと同じ処理で扱うため。
-func startPage() *Result {
+func (a *App) startPage() *Result {
 	var b strings.Builder
 	text := func(s string) string { return html.EscapeString(s) }
 	fmt.Fprintf(&b, "<main><h1>KTB (kt-browser)</h1>")
 	fmt.Fprintf(&b, `<form action="%s"><p>%s <input name="q"> <button>%s</button></p></form>`,
 		text(strings.TrimSuffix(core.SearchURLPrefix, "?q=")), text(i18n.T("DuckDuckGo で検索")), text(i18n.T("検索")))
+	// 読めないときの理由は一覧のページで示し、起動の妨げにしない
+	if list, err := a.bookmarks.list(); err != nil || len(list) > 0 {
+		fmt.Fprintf(&b, "<h2>%s</h2>", text(i18n.T("ブックマーク")))
+		writeBookmarks(&b, list[:min(len(list), startPageBookmarks)])
+		if err != nil || len(list) > startPageBookmarks {
+			fmt.Fprintf(&b, `<p><a href="%s">%s</a></p>`, bookmarksURL, text(i18n.T("すべてのブックマーク")))
+		}
+	}
 	fmt.Fprintf(&b, "<h2>%s</h2><ul>", text(i18n.T("使い方")))
 	for _, s := range []string{
 		i18n.T("検索ボックスは、クリックするか f 1 の順にキーを押すと使えます。Enter で検索します。"),
@@ -157,6 +170,10 @@ func helpPage() *Result {
 		{":F1", i18n.T("フォームの欄 F1 の操作")},
 		{":fill F1 python", i18n.T("フォームの欄 F1 に値を入れる")},
 		{":submit, :submit 2", i18n.T("最初の（2番目の）フォームを送信")},
+		{":bookmark", i18n.T("表示中のページをブックマークに追加")},
+		{":bookmark memo", i18n.T("メモを付けてブックマークに追加")},
+		{":bookmarks", i18n.T("ブックマークの一覧")},
+		{":unbookmark, :unbookmark 1", i18n.T("表示中のページ（リンク 01）のブックマークを削除")},
 		{":clear-cache", i18n.T("保存したキャッシュをすべて消去")},
 		{":q, :quit", i18n.T("終了")},
 	})

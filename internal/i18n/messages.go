@@ -578,10 +578,115 @@ var messages = map[string][3]string{
 		"无法保存 Cookie（退出前仍可使用）: %v",
 		"쿠키를 저장할 수 없습니다 (종료할 때까지는 사용할 수 있습니다): %v",
 	},
-	"Cookie の保存先のリンクをたどれません": {
-		"Cannot follow the link to the cookie file",
-		"无法跟随 Cookie 保存位置的链接",
-		"쿠키 저장 위치의 링크를 따라갈 수 없습니다",
+	"保存先のリンクをたどれません": {
+		"Cannot follow the link to the save file",
+		"无法解析保存位置的链接",
+		"저장 위치의 링크를 따라갈 수 없습니다",
+	},
+	"設定ファイルの形式が正しくありません": {
+		"The configuration file is not in the correct format",
+		"设置文件的格式不正确",
+		"설정 파일의 형식이 올바르지 않습니다",
+	},
+	"設定ファイルの [bookmark] を読み取れません": {
+		"Cannot read [bookmark] in the configuration file",
+		"无法读取设置文件中的 [bookmark]",
+		"설정 파일의 [bookmark]를 읽을 수 없습니다",
+	},
+	"すでにブックマークにあります": {
+		"Already bookmarked",
+		"已在书签中",
+		"이미 북마크에 있습니다",
+	},
+	"ブックマークにありません": {
+		"Not in the bookmarks",
+		"不在书签中",
+		"북마크에 없습니다",
+	},
+	"ブックマークが多すぎるため追加できません": {
+		"Too many bookmarks to add another",
+		"书签过多，无法添加",
+		"북마크가 너무 많아 추가할 수 없습니다",
+	},
+	"ページを開いていません": {
+		"No page is open",
+		"没有打开的页面",
+		"열린 페이지가 없습니다",
+	},
+	"このページはブックマークに追加できません": {
+		"This page cannot be bookmarked",
+		"无法将此页面加入书签",
+		"이 페이지는 북마크에 추가할 수 없습니다",
+	},
+	"認証情報を含む可能性がある URL や長すぎる URL は、ブックマークに追加できません": {
+		"Cannot bookmark a URL that is too long or may contain login information",
+		"无法将可能包含登录信息或过长的网址加入书签",
+		"로그인 정보가 포함되었을 수 있거나 너무 긴 URL은 북마크에 추가할 수 없습니다",
+	},
+	"ブックマークに追加しました": {
+		"Bookmark added",
+		"已添加书签",
+		"북마크에 추가했습니다",
+	},
+	"ブックマークから削除しました": {
+		"Bookmark removed",
+		"已删除书签",
+		"북마크에서 삭제했습니다",
+	},
+	"ブックマークを保存できません: %v": {
+		"Cannot save bookmarks: %v",
+		"无法保存书签：%v",
+		"북마크를 저장할 수 없습니다: %v",
+	},
+	"ブックマークを読み込めません: %v": {
+		"Cannot read bookmarks: %v",
+		"无法读取书签：%v",
+		"북마크를 읽을 수 없습니다: %v",
+	},
+	"ブックマーク": {
+		"Bookmarks",
+		"书签",
+		"북마크",
+	},
+	"ブックマークはありません。ページを開いて :bookmark と入力すると追加できます。": {
+		"No bookmarks. Open a page and type :bookmark to add it.",
+		"没有书签。打开页面后输入 :bookmark 即可添加。",
+		"북마크가 없습니다. 페이지를 열고 :bookmark 를 입력하면 추가됩니다.",
+	},
+	":unbookmark 1 と入力すると、リンク 01 のブックマークを削除します。": {
+		"Type :unbookmark 1 to remove the bookmark of link 01.",
+		"输入 :unbookmark 1 可删除链接 01 的书签。",
+		":unbookmark 1 을 입력하면 링크 01의 북마크를 삭제합니다.",
+	},
+	"すべてのブックマーク": {
+		"All bookmarks",
+		"所有书签",
+		"모든 북마크",
+	},
+	"表示中のページをブックマークに追加": {
+		"Bookmark the current page",
+		"将当前页面加入书签",
+		"현재 페이지를 북마크에 추가",
+	},
+	"メモを付けてブックマークに追加": {
+		"Bookmark the current page with a memo",
+		"添加书签并附上备注",
+		"메모와 함께 북마크에 추가",
+	},
+	"ブックマークの一覧": {
+		"List bookmarks",
+		"书签列表",
+		"북마크 목록",
+	},
+	"表示中のページ（リンク 01）のブックマークを削除": {
+		"Remove the bookmark of the current page (link 01)",
+		"删除当前页面（链接 01）的书签",
+		"현재 페이지(링크 01)의 북마크를 삭제",
+	},
+	":unbookmark にはリンク番号を指定してください（例: :unbookmark 1）": {
+		"Specify a link number for :unbookmark (example: :unbookmark 1)",
+		"请为 :unbookmark 指定链接编号（例如 :unbookmark 1）",
+		":unbookmark에는 링크 번호를 지정하세요 (예: :unbookmark 1)",
 	},
 	"Cookie の保存ファイルの形式が正しくありません": {
 		"The cookie file is not in the correct format",

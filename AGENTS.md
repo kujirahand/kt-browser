@@ -51,12 +51,14 @@ go test -race ./... -count=1
 | `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
 | `internal/core/form.go` | フォームの読み取り、欄の表示、送信内容の組み立て |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
+| `internal/core/bookmark.go` | 設定ファイル（TOML）の `[bookmark]` の読み取りと書き換え |
 | `internal/core/find.go` | ページ内検索。折り返した行をつなげて探す |
 | `internal/core/anchor.go` | ページ内リンク（`#...`）の移動先の行 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
+| `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（検索ボックス・使い方）と、埋め込んだ README の表示 |
@@ -194,6 +196,13 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 桁の計算には `core.RuneWidth` か `core.DisplayWidth` を使います。`len` や文字数で代用すると、
 全角文字や結合文字でリンクのクリック位置がずれます。
+
+### ブックマークと設定ファイル
+
+- 設定ファイル（`i18n.ConfigPath`）は利用者が編集するもの。TOML として組み立て直さず、`[bookmark]` の行だけを足し引きする。
+  読み取れない形なら書き換えない
+- 認証情報を含む可能性がある URL は保存しない（`savableURL`）。送信を承認した URL も、保存までは承認されていない
+- `newApp` のブックマークはメモリ上だけで、設定ファイルを使うのは `Run` だけ。テストから利用者の設定を読み書きしない
 
 ### ページ内検索
 

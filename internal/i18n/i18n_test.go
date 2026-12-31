@@ -172,7 +172,31 @@ func TestDetect(t *testing.T) {
 	}
 	t.Setenv("KTB_CONFIG_FILE", "")
 	t.Setenv("XDG_CONFIG_HOME", "/x")
-	if got, want := configPath(), filepath.Join("/x", "ktb", "config.toml"); got != want {
+	if got, want := ConfigPath(), filepath.Join("/x", "kt-browser", "config.toml"); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// 設定ファイルは1つだけ。ブックマークと同じファイルから言語を読み、以前の ~/.config/ktb は見ない
+func TestDetectConfigFile(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"KTB_CONFIG_FILE", "LC_ALL", "LC_MESSAGES", "LANG", "LC_CTYPE"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("LANGUAGE", "ko")
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	for _, c := range []struct{ folder, config, want string }{
+		{"ktb", "[ui]\nlanguage = \"ja\"\n", "ko"},
+		{"kt-browser", "[bookmark]\n0 = {\"title\" = \"[ui]\", \"url\" = \"https://h.test/#\", \"memo\" = \"\"}\n[ui]\nlanguage = \"zh\"\n", "zh"},
+	} {
+		if err := os.MkdirAll(filepath.Join(dir, c.folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, c.folder, "config.toml"), []byte(c.config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := Detect(); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.folder, got, c.want)
+		}
 	}
 }

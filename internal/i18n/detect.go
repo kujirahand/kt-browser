@@ -11,7 +11,7 @@ const maxConfigBytes = 1 << 20
 
 // Detect は表示する言語を、設定ファイル、環境変数、OS の設定、英語の順に決める（Python 版の ktb と同じ）。
 func Detect() string {
-	if lang := normalize(configLanguage(readConfig(configPath()))); lang != "" {
+	if lang := normalize(configLanguage(readConfig(ConfigPath()))); lang != "" {
 		return lang
 	}
 	// LANGUAGE は "ja:en" のような、優先順の一覧
@@ -38,19 +38,19 @@ func Detect() string {
 	return "en"
 }
 
-// configPath は設定ファイルの場所を返す。Python 版の ktb と同じファイルを使う。
-func configPath() string {
+// ConfigPath は設定ファイルの場所を返す。決められなければ空文字を返す。
+func ConfigPath() string {
 	if path := os.Getenv("KTB_CONFIG_FILE"); path != "" {
 		return path
 	}
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-		return filepath.Join(dir, "ktb", "config.toml")
+		return filepath.Join(dir, "kt-browser", "config.toml")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".config", "ktb", "config.toml")
+	return filepath.Join(home, ".config", "kt-browser", "config.toml")
 }
 
 // readConfig は設定ファイルの内容を返す。設定がなくても使えるので、読めなければ空とみなす。
