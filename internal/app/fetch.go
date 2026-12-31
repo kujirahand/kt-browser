@@ -38,6 +38,12 @@ const (
 	// DefaultMaxBodySize は受け付ける本文の最大バイト数（5MB）。
 	DefaultMaxBodySize = 5 << 20
 
+	// DefaultDownloadTimeout は1回のダウンロード全体のタイムアウト。
+	DefaultDownloadTimeout = 5 * time.Minute
+
+	// DefaultMaxDownloadSize はダウンロードで受け付ける最大バイト数（100MB）。
+	DefaultMaxDownloadSize = 100 << 20
+
 	// DefaultMaxRefresh は meta refresh を追従する最大回数。
 	DefaultMaxRefresh = 5
 )
@@ -49,8 +55,14 @@ var (
 	// ErrUnsupportedType は HTML/テキスト以外の Content-Type のときのエラー。
 	ErrUnsupportedType = i18n.Error("未対応の Content-Type です（HTML/テキストのみ対応）")
 
+	// ErrAttachment は Content-Disposition: attachment でダウンロードが指示されたときのエラー。
+	ErrAttachment = i18n.Error("ダウンロード対象のファイルです")
+
 	// ErrTooLarge は本文が最大サイズを超えたときのエラー。
 	ErrTooLarge = i18n.Error("ページが大きすぎます")
+
+	// ErrDownloadTooLarge はダウンロードするファイルが最大サイズを超えたときのエラー。
+	ErrDownloadTooLarge = i18n.Error("ファイルが大きすぎます")
 )
 
 // Result は取得したページ。
@@ -72,7 +84,9 @@ func (r *Result) IsHTML() bool {
 type Fetcher struct {
 	Client             *http.Client
 	Timeout            time.Duration // Fetch 全体の期限（0 以下なら DefaultTimeout）
+	DownloadTimeout    time.Duration // Download 全体の期限（0 以下なら DefaultDownloadTimeout）
 	MaxBodySize        int64
+	MaxDownloadSize    int64
 	MaxRefresh         int
 	parseRefreshTarget func(*Result) (string, bool)
 	cookies            *cookieJar // nil なら Cookie を使わない
@@ -281,8 +295,9 @@ func (f *Fetcher) fetch(ctx context.Context, rawurl, approved string, post *post
 }
 
 const (
-	pageAccept  = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1"
-	imageAccept = "image/png,image/jpeg,image/webp,image/gif;q=0.8"
+	pageAccept     = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1"
+	imageAccept    = "image/png,image/jpeg,image/webp,image/gif;q=0.8"
+	downloadAccept = "*/*"
 )
 
 // request は rawurl へ GET（post があれば POST）を送り、応答と送信関門の記録を返す。ページと画像のすべての通信はここを通す。
@@ -426,6 +441,12 @@ func (f *Fetcher) get(ctx context.Context, rawurl, approved string, post *postFo
 
 	if reval != nil && resp.StatusCode == http.StatusNotModified {
 		return nil, resp.Header, tracker.usedCookie, true, nil
+	}
+
+	if disp := resp.Header.Get("Content-Disposition"); disp != "" {
+		if kind, _, err := mime.ParseMediaType(disp); err == nil && strings.EqualFold(kind, "attachment") {
+			return nil, nil, false, false, ErrAttachment
+		}
 	}
 
 	ct := resp.Header.Get("Content-Type")

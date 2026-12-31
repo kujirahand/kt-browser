@@ -46,13 +46,15 @@ const (
 	CmdURL
 	// CmdExternal はページかリンクを、OS の既定のブラウザで開く。
 	CmdExternal
+	// CmdDownload はページ・リンク・URL をファイルとして保存する。
+	CmdDownload
 )
 
 // Command は解析済みのコマンド。
 type Command struct {
 	Kind  CommandKind
-	URL   string // CmdOpen のときの引数（未正規化）
-	Link  int    // CmdFollow・CmdURL・CmdUnbookmark・CmdCopy・CmdExternal のときのリンク番号（1以上。後の3つでは、省くと 0）
+	URL   string // CmdOpen・CmdDownload のときの引数（未正規化）
+	Link  int    // CmdFollow・CmdURL・CmdUnbookmark・CmdCopy・CmdExternal・CmdDownload のときのリンク番号（1以上。省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
 	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
@@ -150,6 +152,18 @@ func ParseCommand(s string) (Command, error) {
 			return Command{}, i18n.Errorf(":%s にはリンク番号を指定してください（例: :%s 1）", name, name)
 		}
 		return Command{Kind: CmdExternal, Link: n}, nil
+	case "download", "dl":
+		if len(args) == 0 {
+			return Command{Kind: CmdDownload}, nil
+		}
+		if len(args) == 1 && isDigits(args[0]) {
+			n, err := strconv.Atoi(args[0])
+			if err != nil || n < 1 {
+				return Command{}, i18n.Errorf(":%s にはリンク番号か URL を指定してください（例: :%s 1）", name, name)
+			}
+			return Command{Kind: CmdDownload, Link: n}, nil
+		}
+		return Command{Kind: CmdDownload, URL: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
 	case "url":
 		n, err := 0, error(nil)
 		if len(args) == 1 && isDigits(args[0]) {

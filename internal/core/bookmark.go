@@ -21,6 +21,7 @@ var (
 	ErrBookmarkTable    = i18n.Error("設定ファイルの [bookmark] を読み取れません")
 	ErrFrontPage        = i18n.Error("FrontPage の値は、引用符で囲んで1行に書いてください")
 	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
+	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
 	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
 )
 
@@ -45,12 +46,14 @@ type configFile struct {
 	next    int // 次に追加するブックマークの番号。使われている番号より大きい
 	last    int // [bookmark] の最後の項目が終わる行。項目がなければ header
 
-	frontPage     string      // [ui] の FrontPage
-	badFrontPage  bool        // FrontPage が、1行に書いた文字列でない
-	cursorMode    bool        // [ui] の cursor_mode
-	badCursorMode bool        // cursor_mode が true / false でない
-	colors        ColorConfig // [color] の色の指定
-	badColor      bool        // [color] の値が、1行に書いた文字列でない
+	frontPage      string      // [ui] の FrontPage
+	badFrontPage   bool        // FrontPage が、1行に書いた文字列でない
+	cursorMode     bool        // [ui] の cursor_mode
+	badCursorMode  bool        // cursor_mode が true / false でない
+	downloadDir    string      // [ui] の download_dir
+	badDownloadDir bool        // download_dir が、1行に書いた文字列でない
+	colors         ColorConfig // [color] の色の指定
+	badColor       bool        // [color] の値が、1行に書いた文字列でない
 }
 
 type bookmarkLine struct {
@@ -125,6 +128,10 @@ func parseConfig(src string) (*configFile, error) {
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "cursor_mode") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, ok := parseConfigBool(rest)
 			c.cursorMode, c.badCursorMode = value, !ok
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "download_dir") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
+			value, after, ok := parseConfigString(rest)
+			c.downloadDir, c.badDownloadDir = strings.TrimSpace(value), !ok || !blankOrComment(after)
 		}
 		if color && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "color" {
 			var dst *string
@@ -392,6 +399,18 @@ func ParseCursorMode(src string) (bool, error) {
 		return false, err
 	}
 	return c.cursorMode, nil
+}
+
+// ParseDownloadDir は設定ファイルの内容 src から、ダウンロード先（[ui] の download_dir）を返す。なければ空文字。
+func ParseDownloadDir(src string) (string, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badDownloadDir {
+		err = ErrDownloadDir
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.downloadDir, nil
 }
 
 // ParseColors は設定ファイルの内容 src から、[color] の色の指定を返す。

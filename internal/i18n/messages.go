@@ -807,6 +807,96 @@ var messages = map[string][3]string{
 		"请将颜色值用引号括起来写在一行内",
 		"색상 값은 따옴표로 묶어 한 줄에 쓰세요",
 	},
+	"download_dir の値は、引用符で囲んで1行に書いてください": {
+		"Write the value of download_dir in quotes on one line",
+		"请将 download_dir 的值用引号括起来写在一行内",
+		"download_dir 값은 따옴표로 묶어 한 줄에 쓰세요",
+	},
+	":%s にはリンク番号か URL を指定してください（例: :%s 1）": {
+		":%s takes a link number or URL (e.g. :%s 1)",
+		":%s 请指定链接编号或网址（例如 :%s 1）",
+		":%s에는 링크 번호나 URL을 지정하세요 (예: :%s 1)",
+	},
+	"ダウンロード対象のファイルです": {
+		"This response is a downloadable file",
+		"此响应是可下载的文件",
+		"다운로드 대상 파일입니다",
+	},
+	"ファイルが大きすぎます": {
+		"The file is too large",
+		"文件过大",
+		"파일이 너무 큽니다",
+	},
+	"保存先フォルダーが決まりません": {
+		"Cannot determine the download folder",
+		"无法确定保存文件夹",
+		"저장할 폴더를 결정할 수 없습니다",
+	},
+	"http:// か https:// で始まる URL かリンク番号を指定してください": {
+		"Specify a link number or a URL starting with http:// or https://",
+		"请指定链接编号，或以 http:// 或 https:// 开头的网址",
+		"링크 번호나 http:// 또는 https://로 시작하는 URL을 지정하세요",
+	},
+	"認証情報を含む可能性がある URL はダウンロードできません": {
+		"Cannot download a URL that may contain credentials",
+		"无法下载可能包含认证信息的网址",
+		"인증 정보가 포함될 수 있는 URL은 다운로드할 수 없습니다",
+	},
+	"KTB に組み込まれたページはダウンロードできません": {
+		"Cannot download a built-in page",
+		"无法下载 KTB 内置页面",
+		"KTB 내장 페이지는 다운로드할 수 없습니다",
+	},
+	"画面の%sが足りず確認できないためダウンロードしません": {
+		"Not enough %s to show the confirmation; not downloading",
+		"屏幕%s不足，无法确认，未下载",
+		"화면 %s이(가) 부족해 확인할 수 없어 다운로드하지 않습니다",
+	},
+	"ダウンロード中（Esc で中止）: %s": {
+		"Downloading (Esc to cancel): %s",
+		"正在下载（按 Esc 取消）: %s",
+		"다운로드 중 (Esc로 취소): %s",
+	},
+	"ダウンロードを中止しました": {
+		"Download canceled",
+		"已取消下载",
+		"다운로드를 취소했습니다",
+	},
+	"ダウンロード失敗: %s": {
+		"Download failed: %s",
+		"下载失败: %s",
+		"다운로드 실패: %s",
+	},
+	"保存しました: %s（%s）": {
+		"Saved: %s (%s)",
+		"已保存: %s（%s）",
+		"저장했습니다: %s (%s)",
+	},
+	"同じ名前のファイルが多すぎるため保存できません": {
+		"Cannot save: too many files with the same name",
+		"同名文件过多，无法保存",
+		"같은 이름의 파일이 너무 많아 저장할 수 없습니다",
+	},
+	"ダウンロードを取り消しました": {
+		"Download canceled",
+		"已取消下载",
+		"다운로드를 취소했습니다",
+	},
+	"このファイルをダウンロードしますか？ (y/N)": {
+		"Download this file? (y/N)",
+		"要下载此文件吗？ (y/N)",
+		"이 파일을 다운로드하시겠습니까? (y/N)",
+	},
+	"ダウンロードする？ (y/N)": {
+		"Download? (y/N)",
+		"下载吗？ (y/N)",
+		"다운로드? (y/N)",
+	},
+	"表示中のページ・リンク 01・URL をファイルとして保存": {
+		"Save the current page, link 01, or a URL to a file",
+		"将当前页面、链接 01 或网址保存为文件",
+		"현재 페이지, 링크 01 또는 URL을 파일로 저장",
+	},
 	"Enter で検索、Esc で取り消し": {
 		"Enter to search, Esc to cancel",
 		"按 Enter 搜索，按 Esc 取消",

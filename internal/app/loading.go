@@ -28,11 +28,21 @@ type fetchResult struct {
 // ほかの操作はためておき、読み込みが終わってから実行する。待つ間に別のページを開いたり送信したりすると、
 // 履歴の移動やフォームの送信の途中に割り込むことになるため。
 func (a *App) await(fetch fetchFunc) (res *Result, err error, ok bool) {
+	return awaitTask(a, fetch)
+}
+
+type taskResult[T any] struct {
+	val T
+	err error
+}
+
+// awaitTask は別 goroutine で fn を実行し、終わるまで UI イベントを処理しながら待つ。
+func awaitTask[T any](a *App, fn func(context.Context) (T, error)) (val T, err error, ok bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	done := new(fetchResult) // 終わったことを知らせるイベントの目印も兼ねる
+	done := new(taskResult[T]) // 終わったことを知らせるイベントの目印も兼ねる
 	go func() {
-		done.res, done.err = fetch(ctx)
+		done.val, done.err = fn(ctx)
 		// イベントの待ち行列があふれていたら、空くまで待つ。中止されたら、もう知らせる相手がいない
 		for ctx.Err() == nil && a.screen.PostEvent(tcell.NewEventInterrupt(done)) != nil {
 			time.Sleep(5 * time.Millisecond)
@@ -44,10 +54,10 @@ func (a *App) await(fetch fetchFunc) (res *Result, err error, ok bool) {
 		switch ev := a.screen.PollEvent().(type) {
 		case nil:
 			a.quit = true
-			return nil, nil, false
+			return val, nil, false
 		case *tcell.EventInterrupt:
 			if ev.Data() == any(done) {
-				return done.res, done.err, true
+				return done.val, done.err, true
 			}
 			a.collectImages()
 			a.draw()
@@ -55,7 +65,7 @@ func (a *App) await(fetch fetchFunc) (res *Result, err error, ok bool) {
 			status, isErr := a.status, a.statusErr
 			a.screen.Sync()
 			a.resize()
-			a.status, a.statusErr = status, isErr // 「読み込み中」を残す
+			a.status, a.statusErr = status, isErr // 「読み込み中」などを残す
 			a.draw()
 		case *tcell.EventKey:
 			// 貼り付けた文字の中の Esc では中止しない。ただし、途切れた後のものは利用者の操作とみなす（pasteKey と同じ）
@@ -64,7 +74,7 @@ func (a *App) await(fetch fetchFunc) (res *Result, err error, ok bool) {
 			if !inPaste && (ev.Key() == tcell.KeyEscape || ev.Key() == tcell.KeyCtrlQ) {
 				a.dropQueued() // 開くはずだったページへの操作なので、元のページでは実行しない
 				a.quit = a.quit || ev.Key() == tcell.KeyCtrlQ
-				return nil, nil, false
+				return val, nil, false
 			}
 			a.queue(ev)
 		case *tcell.EventPaste:

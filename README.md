@@ -302,6 +302,7 @@ return to the page you were reading.
 | `:url N` | Show the URL of link N at the bottom of the screen without opening it |
 | `:copy`, `:copy N` | [Copy](#select-and-copy) the URL of the current page (of link N) |
 | `:browser`, `:browser N` | Open the current page (link N) in [another browser](#open-in-another-browser). Same as `:external` |
+| `:download`, `:dl` | Save the current page, a link (`:dl 1`), or a URL (`:dl https://...`) to a file |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
 
@@ -431,6 +432,7 @@ bookmark.
 language = "en"
 FrontPage = "https://example.com"
 cursor_mode = false
+download_dir = "~/Downloads"
 
 [color]
 link = "blue"
@@ -446,6 +448,7 @@ link_label_bg = "blue"
 | `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
 | `FrontPage` in `[ui]` | [Front page](#front-page): a URL or a Markdown file |
 | `cursor_mode` in `[ui]` | Set to `true` to start pages in [cursor mode](#select-and-copy) (default `false`) |
+| `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings) for link text and link numbers |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
