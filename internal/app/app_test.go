@@ -510,6 +510,7 @@ func TestResizeCancelsLinkNumber(t *testing.T) {
 	}))
 	defer srv.Close()
 	a, screen := newTestApp(t, 80, 24)
+	a.wrapPre = false // 狭くすると <pre> の右端のリンクが見えなくなる表示で試す
 	a.open(srv.URL + "/page")
 	if len(a.page.Links) < 2 || !strings.HasSuffix(a.page.Links[0].URL, "/hidden") {
 		t.Fatalf("initial links = %v", a.page.Links)

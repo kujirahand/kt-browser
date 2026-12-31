@@ -16,6 +16,8 @@ const (
 	CmdForward
 	CmdReload
 	CmdToggle
+	// CmdWrap は <pre> の長い行の折り返しを切り替える。
+	CmdWrap
 	// CmdOpen は URL を開くか、検索する。
 	CmdOpen
 	// CmdFollow はリンク番号を辿る。
@@ -84,6 +86,8 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdReload)
 	case "toggle":
 		return noArgs(CmdToggle)
+	case "wrap":
+		return noArgs(CmdWrap)
 	case "clear-cache":
 		return noArgs(CmdClearCache)
 	case "help":
