@@ -40,6 +40,7 @@ const (
 	modeField   // フォームの欄を編集中
 	modeFind    // ページ内検索の語句を入力中
 	modeEditor  // textarea を編集画面で編集中
+	modeTOC     // 目次を表示中
 )
 
 // 既定の配色（defaultTheme）のスタイル。描画では、これらではなく App.theme を使う。
@@ -110,7 +111,9 @@ type App struct {
 	vimEditor         bool       // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
 	downloadDir       string
 	theme             appTheme
-	completion        completion       // コマンドの補完
+	completion        completion // コマンドの補完
+	toc               tocState
+	heading           headingMark
 	themeName         string           // theme の元になったプリセット
 	colors            core.ColorConfig // 設定ファイルの [color]。テーマを切り替えても重ねる
 	sel               *selection
@@ -1003,6 +1006,8 @@ func (a *App) execCommand(text string) {
 		a.toggle()
 	case core.CmdImage:
 		a.setImages(cmd.Value == "on")
+	case core.CmdTOC:
+		a.openTOC()
 	case core.CmdThemeList:
 		a.openApproved(themesURL)
 	case core.CmdTheme:
@@ -1124,6 +1129,8 @@ func (a *App) inputFits(m mode) bool {
 		return h > 2 && w >= 8
 	case modeCommand:
 		return h > 3 && w >= 4
+	case modeTOC:
+		return h > 2 && w >= 4
 	case modeConfirm:
 		return h > 2 && w >= a.confirmWidth()
 	case modeEditor:
@@ -1134,7 +1141,7 @@ func (a *App) inputFits(m mode) bool {
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if ((m == modeURL || m == modeField || m == modeFind) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) || (m == modeEditor && w < minEditorWidth) {
+	if ((m == modeURL || m == modeField || m == modeFind) && w < 8) || ((m == modeCommand || m == modeTOC) && w < 4) || (m == modeConfirm && w < a.confirmWidth()) || (m == modeEditor && w < minEditorWidth) {
 		return i18n.T("幅")
 	}
 	return i18n.T("高さ")
@@ -1168,6 +1175,7 @@ func (a *App) leaveInput() {
 	a.input, a.cursor = nil, 0
 	a.editor = editor{}
 	a.completion = completion{}
+	a.toc = tocState{}
 	a.inputs.reset()
 	a.clampScroll()
 }
@@ -1249,6 +1257,8 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.setStatus(i18n.T("コマンドを取り消しました"))
 		case a.mode == modeURL:
 			a.setStatus(i18n.T("URL入力を取り消しました")) // 無効な URL のエラー表示を残さない
+		case a.mode == modeTOC:
+			a.setStatus(i18n.T("目次を閉じました"))
 		case a.mode == modeField:
 			a.setStatus(i18n.T("欄の編集を取り消しました"))
 		case a.mode == modeFind:
@@ -1267,6 +1277,8 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 
 	if a.mode == modeView {
 		a.handleViewKey(ev)
+	} else if a.mode == modeTOC {
+		a.handleTOCKey(ev)
 	} else {
 		a.handleInputKey(ev)
 	}
@@ -1323,6 +1335,10 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 			a.scrollBy(page)
 		case 'g':
 			a.scroll = 0
+		case ']':
+			a.moveHeading(1)
+		case '[':
+			a.moveHeading(-1)
 		case 'G':
 			a.scrollBy(1 << 30)
 		case 'b':
@@ -1462,6 +1478,11 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		a.handleEditorMouse(ev, pressed)
 		return
 	}
+	if a.mode == modeTOC {
+		a.drag = mouseDrag{}
+		a.handleTOCMouse(ev, pressed)
+		return
+	}
 	if btn != tcell.ButtonNone {
 		a.link = linkInfo{}
 	}
@@ -1581,7 +1602,11 @@ func (a *App) draw() {
 	if a.mode == modeConfirm && a.inputFits(modeConfirm) {
 		a.drawText(0, 1, w, a.confirmText(w), a.theme.prompt)
 	}
-	a.drawBody(top, bottom, w)
+	if a.mode == modeTOC {
+		a.drawTOC(top, bottom, w)
+	} else {
+		a.drawBody(top, bottom, w)
+	}
 	a.showSelectionCursor(top, bottom, w)
 	if a.mode == modeCommand && a.inputFits(modeCommand) {
 		a.drawCandidates(h-2-a.candidateRows(), w)

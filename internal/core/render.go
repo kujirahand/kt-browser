@@ -116,6 +116,8 @@ type Line struct {
 	// Heading は見出しの行のレベル（<h1> なら 1）。見出しでなければ 0。
 	// 本文が "# " で始まることもあるので、Text の行頭では見分けない。
 	Heading int
+	// HeadingStart は、見出しの最初の行であることを示す。続けて並んだ見出しや、<br> で分けた見出しを数えるため。
+	HeadingStart bool
 
 	// Wrapped は、前の行を折り返した続きの行であることを示す。
 	Wrapped   bool
@@ -201,6 +203,7 @@ type renderer struct {
 	prefix  string // 段落1行目の行頭文字列
 	indent  string // 折り返し行の行頭文字列
 	level   int    // 辿っている見出しのレベル（0 なら見出しの外）
+	newHead bool   // 辿っている見出しの行を、まだ出していない
 
 	skipSpace   bool // 直後の空白を捨てる（リンク番号の直後など）
 	linkCur     int
@@ -886,12 +889,12 @@ func (rd *renderer) heading(n *html.Node, level int) {
 	rd.flush()
 	rd.blankLine()
 	savedPrefix, savedIndent, savedLevel := rd.prefix, rd.indent, rd.level
-	rd.level = level
+	rd.level, rd.newHead = level, true
 	rd.prefix = strings.Repeat("#", level) + " "
 	rd.indent = strings.Repeat(" ", level+1)
 	rd.walkChildren(n)
 	rd.flush()
-	rd.prefix, rd.indent, rd.level = savedPrefix, savedIndent, savedLevel
+	rd.prefix, rd.indent, rd.level, rd.newHead = savedPrefix, savedIndent, savedLevel, false
 	rd.blankLine()
 }
 
@@ -1155,6 +1158,9 @@ func (rd *renderer) push(c cell) bool {
 func (rd *renderer) appendLines(lines ...Line) {
 	for i := range lines {
 		lines[i].Heading = rd.level
+	}
+	if rd.level > 0 && rd.newHead && len(lines) > 0 {
+		lines[0].HeadingStart, rd.newHead = true, false
 	}
 	rd.lines = append(rd.lines, lines...)
 }

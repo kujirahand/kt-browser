@@ -168,6 +168,10 @@ func (a *App) handleSelectKey(ev *tcell.EventKey) {
 			a.moveCursorTo(core.TextPos{Line: s.cursor.Line})
 		case '$':
 			a.moveCursorTo(core.TextPos{Line: s.cursor.Line, Col: core.LineEnd})
+		case ']':
+			a.moveHeading(1)
+		case '[':
+			a.moveHeading(-1)
 		case 'g':
 			a.moveCursorTo(core.TextPos{})
 		case 'G':

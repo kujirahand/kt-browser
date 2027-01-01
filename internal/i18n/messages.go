@@ -968,6 +968,46 @@ var messages = map[string][3]string{
 		"纸张般的棕褐色背景",
 		"종이 같은 세피아 톤 배경",
 	},
+	"見出しがありません": {
+		"No headings",
+		"没有标题",
+		"제목이 없습니다",
+	},
+	"次の見出しはありません": {
+		"No next heading",
+		"没有下一个标题",
+		"다음 제목이 없습니다",
+	},
+	"前の見出しはありません": {
+		"No previous heading",
+		"没有上一个标题",
+		"이전 제목이 없습니다",
+	},
+	"見出し %d/%d: %s": {
+		"Heading %d/%d: %s",
+		"标题 %d/%d：%s",
+		"제목 %d/%d: %s",
+	},
+	"目次（j / k 選択、Enter 移動、Esc 閉じる）": {
+		"Contents (j / k select, Enter go, Esc close)",
+		"目录（j / k 选择，Enter 跳转，Esc 关闭）",
+		"목차(j / k 선택, Enter 이동, Esc 닫기)",
+	},
+	"目次を閉じました": {
+		"Closed the table of contents",
+		"已关闭目录",
+		"목차를 닫았습니다",
+	},
+	"目次（見出しの一覧）": {
+		"Table of contents (list of headings)",
+		"目录（标题列表）",
+		"목차(제목 목록)",
+	},
+	"前 / 次の見出しへ移動": {
+		"Go to the previous / next heading",
+		"跳转到上一个 / 下一个标题",
+		"이전 / 다음 제목으로 이동",
+	},
 	"ブックマークの一覧": {
 		"List bookmarks",
 		"书签列表",
