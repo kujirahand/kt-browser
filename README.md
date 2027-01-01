@@ -506,12 +506,26 @@ its number (e.g. `f` `1`), click it, or type a command such as `:F1`.
 | `F3(●) name=value` | Radio button | Selects it |
 | `F4name: item` | Select | Switches to the next item |
 | `F5[Submit]` | Submit button | Submits the form |
+| `F6name: (no file selected)` | File | Chooses a [file to send](#sending-files) |
 
 - To set a select with `:fill`, give the value or the label of an item.
 - `:submit` submits the form as if its first submit button was pressed, or refuses if that button is disabled. Forms are counted from the top of the page in
   the current view mode, including those scrolled off the screen.
 - Values you enter are kept when you change the view mode or the screen width, and are lost when you open another page (going back or forward restores non-password values).
 - Reloading a page opened with POST fetches the same URL with GET instead of submitting again.
+
+### Sending files
+
+Operating a file field lets you type the path of a file at the bottom of the screen. Paths starting with `~/` work, and so do paths entered by
+dragging a file onto the terminal. You can also use `:fill F6 ~/photo.jpg`.
+
+- The name of the chosen file is shown. Nothing is sent yet. Operate the field again to change the file, or empty the path and press
+  `Enter` to clear it.
+- The file is read when you submit, and sent with the other fields as `multipart/form-data`. The site receives only the name and contents
+  of the file, not its folder.
+- If a file cannot be read, KTB shows the reason and does not submit the form.
+- Each field takes one file, and up to 100 MB in total can be sent at once.
+- Files are not sent from an https page to an unencrypted (http) destination.
 
 ### Editing a textarea
 
@@ -699,7 +713,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `[color]` | [Color settings](#color-settings): the theme and individual colors |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
 | `accept_language` in `[http]` | `Accept-Language` header sent to sites. `"ja,en;q=0.8"` asks for Japanese first, then English (not sent when unset) |
-| `timeout` in `[http]` | Time limit in seconds for fetching a page, including redirects and meta refresh: a whole number from `1` to `3600` (default `15`). It also applies to each image, but not to downloads (5 minutes) |
+| `timeout` in `[http]` | Time limit in seconds for fetching a page, including redirects and meta refresh: a whole number from `1` to `3600` (default `15`). It also applies to each image, but not to downloads and form submissions in `multipart/form-data` (at least 5 minutes) |
 | `proxy` in `[http]` | URL of a [proxy](#proxy) |
 | `cookie_file` in `[http]` | File where [cookies](#cookies) are saved (default `~/.local/share/ktb/cookies.txt`). Paths starting with `~/` and absolute paths also work; others are relative to the folder of the configuration file. Put Windows paths in single quotes, as in `'C:\Users\me\cookies.txt'` |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
@@ -877,7 +891,7 @@ the content before formatting. JSON and feeds from standard input (`-`) are show
   declaration (Shift_JIS, EUC-JP, etc. are supported).
 - No JavaScript. `<meta http-equiv="refresh">` is followed up to 5 times
   (ignored inside `<template>`).
-- Forms are sent as `application/x-www-form-urlencoded` in UTF-8. File selection, reset buttons, `type="button"` buttons
+- Forms are sent as `application/x-www-form-urlencoded` in UTF-8, or as `multipart/form-data` when the form asks for it. Reset buttons, `type="button"` buttons
   and changing a multiple select are not supported. Fields outside a `<form>` are used only when they name a form with
   the `form` attribute.
 - A form that could not be read completely (over 500 fields on a page, or over 1,000 options in a select) cannot be submitted.

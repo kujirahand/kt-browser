@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -28,6 +29,7 @@ const (
 type Form struct {
 	Action     *url.URL // 送信先（フラグメントなし）。使えない送信先なら nil
 	method     formMethod
+	multipart  bool // enctype が multipart/form-data
 	Fields     []Field
 	Incomplete bool // 欄や選択肢が多すぎるか HTML が崩れていて、一部を読み取れなかった。送信すると内容が欠ける
 }
@@ -44,11 +46,13 @@ type Field struct {
 	Multiple bool // select だけ
 	Options  []Option
 
-	// 送信ボタンの formaction と formmethod。指定がなければフォームのものを使う。
+	// 送信ボタンの formaction・formmethod・formenctype。指定がなければフォームのものを使う。
 	hasAction bool
 	action    *url.URL
 	hasMethod bool
 	method    formMethod
+	hasType   bool
+	multipart bool
 }
 
 type formMethod int
@@ -75,6 +79,9 @@ type FieldValue struct {
 	Text    string // テキストの欄
 	Checked bool   // checkbox と radio
 	Option  int    // select で選んだ選択肢の位置
+	// File は file の欄で選んだファイルの場所。ページが用意した値や、ほかの欄に入れた文字を、ファイルの場所として
+	// 使わないよう、Text とは分ける。
+	File string
 }
 
 // FormValues は利用者が変えた欄の値。変えていない欄は含めない。
@@ -204,7 +211,11 @@ func (f *Field) Text(number int, v FormValues, ref FieldRef) string {
 		}
 		return s
 	case "file":
-		return tag + f.DisplayName() + ": " + i18n.T("（ファイルの選択は未対応）")
+		name := displayField(filepath.Base(v[ref].File))
+		if v[ref].File == "" {
+			name = i18n.T("（ファイル未選択）")
+		}
+		return tag + f.DisplayName() + ": " + name
 	}
 	value := ""
 	if f.Type == "select" {
@@ -259,11 +270,21 @@ func displayField(s string) string {
 type FormRequest struct {
 	URL  string
 	Post bool
-	Body string // POST の本文（application/x-www-form-urlencoded）
+	Body string // POST の本文（application/x-www-form-urlencoded）。Multipart なら空
+	// Multipart は、Parts を multipart/form-data で送るなら true。ファイルは呼び出し側が読む。
+	Multipart bool
+	Parts     []FormPart
 	// Confirm は、利用者が入れた文字に認証情報らしいものがあり、送信前に確認が必要なら true。
 	Confirm bool
 	// Insecure は、パスワードを暗号化せずに送ることになるので、送信前に確認が必要なら true。
 	Insecure bool
+}
+
+// FormPart は送信する欄の1つ。
+type FormPart struct {
+	Name, Value string
+	IsFile      bool
+	File        string // IsFile のとき、選んだファイルの場所。選んでいなければ空
 }
 
 // BuildFormRequest は page から forms[ref.Form] を送信する内容を作る。
@@ -280,7 +301,7 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 			return FormRequest{}, i18n.Error("最初の送信ボタンが無効のため送信しません。送信ボタンを選んでください")
 		}
 	}
-	action, method := form.Action, form.method
+	action, method, multipart := form.Action, form.method, form.multipart
 	if ref.Field >= 0 {
 		if button := &form.Fields[ref.Field]; button.IsSubmit() {
 			if button.hasAction {
@@ -288,6 +309,9 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 			}
 			if button.hasMethod {
 				method = button.method
+			}
+			if button.hasType {
+				multipart = button.multipart
 			}
 		}
 	}
@@ -302,6 +326,14 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 	insecure := false
 	for i := range form.Fields {
 		f := &form.Fields[i]
+		if f.Type == "file" && !f.Disabled && f.Name != "" && values[FieldRef{ref.Form, i}].File != "" {
+			if !post || !multipart { // ブラウザーはファイル名だけを送るが、内容も送ったと誤解しやすい
+				return FormRequest{}, i18n.Error("ファイルの内容を送れない形式のフォームのため送信しません。ファイルの選択を解除してください")
+			}
+			if page == nil || (page.Scheme == "https" && u.Scheme != "https") {
+				return FormRequest{}, i18n.Error("ファイルが暗号化されない送信先（http）のため送信できません")
+			}
+		}
 		if f.Type != "password" || f.Disabled || f.Name == "" {
 			continue
 		}
@@ -315,10 +347,15 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 		insecure = u.Scheme != "https" && !isLoopback(u.Hostname())
 	}
 
-	data, typed := form.encode(values, ref)
+	parts, typed := form.encode(values, ref)
 	req := FormRequest{Post: post, Insecure: insecure, Confirm: slices.ContainsFunc(typed, SuspiciousText)}
 	if post {
-		req.URL, req.Body = u.String(), data
+		req.URL = u.String()
+		if multipart {
+			req.Multipart, req.Parts = true, parts
+		} else {
+			req.Body = urlEncode(parts)
+		}
 		return req, nil
 	}
 	// 送信先のパスはページが用意したもので、利用者に確認しても判断できないので、リンクと同じく拒否する
@@ -326,7 +363,7 @@ func BuildFormRequest(page *url.URL, forms []Form, values FormValues, ref FieldR
 	if err := CheckURLCredentials(&u, false); err != nil {
 		return FormRequest{}, err
 	}
-	u.RawQuery = data
+	u.RawQuery = urlEncode(parts)
 	if err := CheckURLCredentials(&u, false); err != nil {
 		req.Confirm = true
 	}
@@ -341,15 +378,9 @@ func isLoopback(host string) bool {
 }
 
 // encode は HTML の「成功するコントロール」の規則で送信する内容と、利用者が入れた文字（パスワードを除く）を返す。
-func (form *Form) encode(values FormValues, ref FieldRef) (data string, typed []string) {
-	var b strings.Builder
+func (form *Form) encode(values FormValues, ref FieldRef) (parts []FormPart, typed []string) {
 	add := func(name, value string) {
-		if b.Len() > 0 {
-			b.WriteByte('&')
-		}
-		b.WriteString(url.QueryEscape(crlf(name)))
-		b.WriteByte('=')
-		b.WriteString(url.QueryEscape(crlf(value)))
+		parts = append(parts, FormPart{Name: crlf(name), Value: crlf(value)})
 	}
 	for i := range form.Fields {
 		f := &form.Fields[i]
@@ -372,7 +403,13 @@ func (form *Form) encode(values FormValues, ref FieldRef) (data string, typed []
 			continue
 		}
 		switch f.Type {
-		case "reset", "button", "file":
+		case "reset", "button":
+		case "file":
+			file := values[at].File
+			if file != "" {
+				typed = append(typed, filepath.Base(file))
+			}
+			parts = append(parts, FormPart{Name: crlf(f.Name), IsFile: true, File: file})
 		case "submit":
 			if i == ref.Field {
 				add(f.Name, f.Value)
@@ -399,7 +436,24 @@ func (form *Form) encode(values FormValues, ref FieldRef) (data string, typed []
 			add(f.Name, text)
 		}
 	}
-	return b.String(), typed
+	return parts, typed
+}
+
+// urlEncode は application/x-www-form-urlencoded の形にする。ファイルの欄は、選んでいないときだけここに来るので省く。
+func urlEncode(parts []FormPart) string {
+	var b strings.Builder
+	for _, p := range parts {
+		if p.IsFile {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte('&')
+		}
+		b.WriteString(url.QueryEscape(p.Name))
+		b.WriteByte('=')
+		b.WriteString(url.QueryEscape(p.Value))
+	}
+	return b.String()
 }
 
 // SuspiciousText は、利用者が欄に入れた文字が認証情報らしいなら true を返す。アドレス欄の入力と同じ基準で判定する。
@@ -471,7 +525,8 @@ func (c *formCollector) addForms(n *html.Node, depth int) {
 		}
 		action, _ := attr(n, "action")
 		method, _ := attr(n, "method")
-		c.forms = append(c.forms, Form{Action: c.action(action), method: parseMethod(method)})
+		enctype, _ := attr(n, "enctype")
+		c.forms = append(c.forms, Form{Action: c.action(action), method: parseMethod(method), multipart: isMultipart(enctype)})
 	}
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		c.addForms(child, depth+1)
@@ -488,6 +543,10 @@ func parseMethod(s string) formMethod {
 	}
 	return methodGet
 }
+
+// isMultipart は enctype と formenctype を読む。text/plain は区切りがあいまいで読み取れないサーバーが多いので、
+// 省略したときと同じ application/x-www-form-urlencoded とみなす。
+func isMultipart(s string) bool { return strings.EqualFold(s, "multipart/form-data") }
 
 // addFields は n の中の欄を集める。form は n を囲むフォーム（なければ -1）、disabled は無効な fieldset の中なら true。
 func (c *formCollector) addFields(n *html.Node, depth, form int, disabled bool) {
@@ -676,6 +735,8 @@ func (c *formCollector) readField(n *html.Node, form *Form) Field {
 			f.Label = value
 		case "image":
 			f.Label, _ = attr(n, "alt")
+		case "file":
+			f.Value = "" // ページは、送信するファイルを決められない
 		case "checkbox", "radio":
 			_, f.Checked = attr(n, "checked")
 			if !hasValue {
@@ -689,6 +750,9 @@ func (c *formCollector) readField(n *html.Node, form *Form) Field {
 		}
 		if method, ok := attr(n, "formmethod"); ok {
 			f.hasMethod, f.method = true, parseMethod(method)
+		}
+		if enctype, ok := attr(n, "formenctype"); ok {
+			f.hasType, f.multipart = true, isMultipart(enctype)
 		}
 	}
 	return f

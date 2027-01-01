@@ -284,7 +284,7 @@ func TestFormPostDiscardsQueuedInput(t *testing.T) {
 
 func TestFormErrors(t *testing.T) {
 	a, _, sent := newFormApp(t, `<form><input name=a disabled><input name=b readonly value=x><select name=c multiple><option>1</select><input type=file><input type=reset><input type=checkbox name=d></form>`, nil)
-	for _, c := range []string{"F1", "F2", "F3", "F4", "F5", "F9", "fill F1 x", "fill F2 x", "fill F3 1", "fill F6 on", "submit 2"} {
+	for _, c := range []string{"F1", "F2", "F3", "F5", "F9", "fill F1 x", "fill F2 x", "fill F3 1", "fill F6 on", "submit 2"} {
 		a.setStatus("")
 		command(a, c)
 		if !a.statusErr || a.mode != modeView {

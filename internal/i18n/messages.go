@@ -134,6 +134,56 @@ var messages = map[string][3]string{
 		"将当前页面保存为文本（可指定文件名）",
 		"현재 페이지를 텍스트로 저장 (파일 이름 지정 가능)",
 	},
+	"（ファイル未選択）": {
+		"(no file selected)",
+		"（未选择文件）",
+		"(선택한 파일 없음)",
+	},
+	"ファイルの内容を送れない形式のフォームのため送信しません。ファイルの選択を解除してください": {
+		"Not submitted: this form cannot send the contents of a file. Clear the file field first",
+		"此表单的格式无法发送文件内容，因此未提交。请取消选择文件",
+		"파일 내용을 보낼 수 없는 형식의 양식이므로 제출하지 않습니다. 파일 선택을 해제하세요",
+	},
+	"ファイルが暗号化されない送信先（http）のため送信できません": {
+		"Cannot submit: the file would be sent unencrypted (http)",
+		"目标地址（http）不会加密文件，无法提交",
+		"파일이 암호화되지 않는 전송 대상(http)이므로 제출할 수 없습니다",
+	},
+	"通常のファイルではありません": {
+		"Not a regular file",
+		"不是普通文件",
+		"일반 파일이 아닙니다",
+	},
+	"送信するファイルの合計が 100 MB を超えています": {
+		"The files to send exceed 100 MB in total",
+		"要发送的文件总计超过 100 MB",
+		"보낼 파일의 합계가 100 MB 를 초과합니다",
+	},
+	"ファイルのパスを入力（空にすると選択を解除）、Enter で確定": {
+		"Type the path of a file (empty to clear), then press Enter",
+		"输入文件路径（留空则取消选择），按 Enter 确定",
+		"파일 경로를 입력 (비우면 선택 해제), Enter 로 확정",
+	},
+	"ファイルを読み取れません: %s": {
+		"Cannot read the file: %s",
+		"无法读取文件: %s",
+		"파일을 읽을 수 없습니다: %s",
+	},
+	"ファイルを読み取れないため送信を中止しました: %s": {
+		"Not submitted because a file cannot be read: %s",
+		"无法读取文件，已中止提交: %s",
+		"파일을 읽을 수 없어 제출을 중지했습니다: %s",
+	},
+	"%s のファイルの選択を解除しました": {
+		"Cleared the file for %s",
+		"已取消选择 %s 的文件",
+		"%s 의 파일 선택을 해제했습니다",
+	},
+	"%s のファイルを選びました（まだ送信していません）": {
+		"File selected for %s (not sent yet)",
+		"已为 %s 选择文件（尚未发送）",
+		"%s 의 파일을 선택했습니다 (아직 전송하지 않음)",
+	},
 	"[画像OFF]": {
 		"[Images OFF]",
 		"[图片关]",
@@ -403,11 +453,6 @@ var messages = map[string][3]string{
 		"按钮",
 		"버튼",
 	},
-	"（ファイルの選択は未対応）": {
-		"(files not supported)",
-		"（不支持选择文件）",
-		"(파일 선택 미지원)",
-	},
 
 	// フォーム
 	"欄の番号 F%d はありません": {
@@ -464,11 +509,6 @@ var messages = map[string][3]string{
 		"Multiple-selection fields cannot be changed (you can submit the current selection)",
 		"无法更改多选栏位（可以按当前选择提交）",
 		"다중 선택 입력란은 변경할 수 없습니다 (현재 선택 그대로 전송할 수 있습니다)",
-	},
-	"ファイルの選択には対応していません": {
-		"Selecting files is not supported",
-		"不支持选择文件",
-		"파일 선택은 지원하지 않습니다",
 	},
 	"Enter で確定、Esc で取り消し": {
 		"Enter to accept, Esc to cancel",
