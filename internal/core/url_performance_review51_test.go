@@ -4,9 +4,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func TestVersionEmailLinearReview51(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	measure := func(n int) time.Duration {
 		input := strings.Repeat("https://example.test/docs:v2 ", n) + strings.Repeat("a", n) + "@example.test"
 		start := time.Now()

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func formPage(t *testing.T, src string, values FormValues) *Page {
@@ -247,6 +249,7 @@ func TestHiddenFieldNumbers(t *testing.T) {
 }
 
 func TestFormPerformance(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	for name, src := range map[string]string{
 		"欄の外の大量のinput": "<form>" + strings.Repeat("<div>", 400) + strings.Repeat("<input>", 50000),
 		"大量のform":      strings.Repeat("<form><input name=a></form>", 150000),
@@ -265,6 +268,7 @@ func TestFormPerformance(t *testing.T) {
 
 // 長い URL のページに送信先を省略したフォームが並んでも、URL を何度も組み立てない。
 func TestFormDefaultActionPerformance(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	start := time.Now()
 	_, err := RenderPage(strings.NewReader(strings.Repeat("<form></form>", 50000)), mustURL(t, "https://h.test/?q="+strings.Repeat("a", 64<<10)), RenderOptions{Width: 80})
 	if err != nil {

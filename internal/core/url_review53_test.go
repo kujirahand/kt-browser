@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func TestReview53MultiEncodedCredentials(t *testing.T) {
@@ -59,6 +61,7 @@ func TestReview53FirstSegmentContextWord(t *testing.T) {
 }
 
 func TestReview53LargeHrefLowAllocation(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	base, _ := url.Parse("https://example.test/dir/")
 	hugeHref := "/user:" + strings.Repeat("a", 200000) + "@example.test"
 	htmlSrc := `<p><a href="` + hugeHref + `">Huge</a> <a href="/ok">OK</a></p>`

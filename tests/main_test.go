@@ -10,14 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime/debug"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/kujirahand/kt-browser/internal/app"
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 // binary はテスト対象の ktb のパス。main パッケージは import できないので、ビルドして起動する。
@@ -41,7 +40,7 @@ func buildAndRun(m *testing.M) int {
 	args := []string{"build", "-ldflags", "-X main.version=v1.2.3", "-o", binary}
 	// go test -race のときは同じ -race でビルドし、コンパイル済みの依存を使い回す。そろえないと依存をすべて
 	// コンパイルし直し、その負荷で、並行して動くほかのパッケージの処理時間のテストが上限を超えることがある
-	if raceEnabled() {
+	if testenv.RaceEnabled() {
 		args = append(args, "-race")
 	}
 	build := exec.Command("go", append(args, "..")...)
@@ -50,12 +49,6 @@ func buildAndRun(m *testing.M) int {
 		return 1
 	}
 	return m.Run()
-}
-
-// raceEnabled は、このテストが -race 付きでビルドされたかどうかを返す。
-func raceEnabled() bool {
-	info, ok := debug.ReadBuildInfo()
-	return ok && slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"})
 }
 
 // runKTB は ktb を起動し、終了コード・標準出力・標準エラー出力を返す。

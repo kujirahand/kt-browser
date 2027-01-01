@@ -14,6 +14,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func newVisitApp(t *testing.T) (*App, *[]*http.Request, string) {
@@ -208,6 +209,7 @@ func TestLoadVisits(t *testing.T) {
 
 // 上限まで保存していても、記録と一覧で画面を待たせない
 func TestVisitsMany(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	a, _, path := newVisitApp(t)
 	var list []core.Visit
 	for i := range core.MaxVisits {

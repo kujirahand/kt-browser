@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 // openVim は、value の入った textarea を Vim 風の編集画面で開く。
@@ -239,6 +241,7 @@ func TestVimToggle(t *testing.T) {
 
 // 大きな回数を付けても、長い文章で固まらない。
 func TestVimLargeCount(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	for _, text := range []string{strings.Repeat("a", 60000), strings.Repeat("\n", 60000), strings.Repeat("か\u3099 ", 20000), "a" + strings.Repeat("\u3099", 59999)} {
 		a, _, _ := openVim(t, "")
 		a.input = []rune(text)

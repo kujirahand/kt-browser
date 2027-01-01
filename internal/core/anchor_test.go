@@ -8,6 +8,8 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func renderAnchors(t *testing.T, src string, opts RenderOptions) *Page {
@@ -68,6 +70,7 @@ func TestAnchorEmptyPage(t *testing.T) {
 }
 
 func TestAnchorPerformance(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	var b strings.Builder
 	for i := range 100000 {
 		fmt.Fprintf(&b, `<a id="a%d"></a>`, i)

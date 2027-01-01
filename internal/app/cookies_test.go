@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func cookieURL(t *testing.T, s string) *url.URL {
@@ -521,6 +522,7 @@ func TestCookieEvictionIgnoresRejected(t *testing.T) {
 
 // 大きすぎる保存ファイルでも、保存待ちの反映に時間をかけない。
 func TestCookieHugeFilePerformance(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	path := filepath.Join(t.TempDir(), "cookies.txt")
 	j := newCookieJar(path)
 	j.retryAt = time.Now().Add(time.Hour)
@@ -676,6 +678,7 @@ func TestCookieFileStaleSecure(t *testing.T) {
 }
 
 func TestCookieManyHeaders(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	lines := make([]string, 50000)
 	for i := range lines {
 		lines[i] = fmt.Sprintf("n%05d=x; Path=/", i)
