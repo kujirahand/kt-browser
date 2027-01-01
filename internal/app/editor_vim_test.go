@@ -240,7 +240,7 @@ func TestVimLargeCount(t *testing.T) {
 		a.editor.search = []rune(strings.Repeat("a", maxVimCommand-1) + "b") // ほとんど一致する語句
 		start := time.Now()
 		for _, keys := range []string{"99999$", "99999w", "99999b", "99999e", "99999j", "99999k", "99999yy", "99999J", "u", "99999dd", "u", "n", "99999n"} {
-			vimType(a, keys)
+			typeText(a, keys) // vimType は1文字ごとに描き直すので、命令より描画の時間を測ってしまう
 		}
 		if d := time.Since(start); d > 5*time.Second || string(a.input) != text {
 			t.Errorf("%v, len = %d", d, len(a.input))
