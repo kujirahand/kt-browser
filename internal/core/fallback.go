@@ -286,7 +286,7 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	}
 	if isVoidElement(tag) {
 		if tag == atom.Hr && !f.skipping() {
-			f.openEffect(f.outside(), tag)
+			f.outside().rule()
 		}
 		return
 	}

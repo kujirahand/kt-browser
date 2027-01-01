@@ -357,6 +357,8 @@ KTB opens a page showing its main content only. Press `Ctrl+T` to switch to the 
 - The main content is a non-empty `<main>`, or an element with `role="main"`, or otherwise the whole page.
 - In every case, navigation, footers and sidebars are removed. Only the headings are kept from headers.
 
+A horizontal rule (`<hr>`) is shown as a line across the screen, except inside table cells.
+
 A link to a place within the page (`#...`) scrolls there without loading the page again, and going back returns to
 where you were. If the place is outside the main content, KTB switches to the full page.
 
