@@ -39,14 +39,17 @@ const (
 	modeFind    // ページ内検索の語句を入力中
 )
 
+// 背景色を付けるスタイルは、文字と背景の両方を256色の16番以降から選ぶ。基本の16色は端末の配色で変わり、
+// Ghostty の Atom では紺が明るい水色になって、白い文字が読めなくなるため（Issue #90）。
+// 背景が端末の色のままの styleLink と styleCandidate は、配色に合わせて変わる基本色を使う。
 var (
 	styleText        = tcell.StyleDefault
-	styleTopBar      = tcell.StyleDefault.Background(tcell.ColorNavy).Foreground(tcell.ColorWhite)
-	styleBar         = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorBlack)
-	styleBarDisabled = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorGray)
-	styleBarError    = tcell.StyleDefault.Background(tcell.ColorSilver).Foreground(tcell.ColorMaroon).Bold(true)
+	styleTopBar      = tcell.StyleDefault.Background(tcell.PaletteColor(17)).Foreground(tcell.PaletteColor(231))            // 紺に白
+	styleBar         = tcell.StyleDefault.Background(tcell.PaletteColor(252)).Foreground(tcell.PaletteColor(16))            // 薄い灰色に黒
+	styleBarDisabled = tcell.StyleDefault.Background(tcell.PaletteColor(252)).Foreground(tcell.PaletteColor(240))           // 濃い灰色の文字
+	styleBarError    = tcell.StyleDefault.Background(tcell.PaletteColor(252)).Foreground(tcell.PaletteColor(88)).Bold(true) // 濃い赤の文字
 	styleLink        = tcell.StyleDefault.Foreground(tcell.ColorBlue).Underline(true)
-	styleLinkLabel   = tcell.StyleDefault.Background(tcell.ColorBlue).Foreground(tcell.ColorWhite).Bold(true)
+	styleLinkLabel   = tcell.StyleDefault.Background(tcell.PaletteColor(26)).Foreground(tcell.PaletteColor(231)).Bold(true) // 青に白
 	stylePrompt      = tcell.StyleDefault.Bold(true)
 	styleField       = tcell.StyleDefault.Underline(true)
 	styleFieldLabel  = styleLinkLabel

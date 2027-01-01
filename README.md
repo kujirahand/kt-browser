@@ -436,8 +436,8 @@ download_dir = "~/Downloads"
 
 [color]
 link = "blue"
-link_label_fg = "white"
-link_label_bg = "blue"
+link_label_fg = "231"
+link_label_bg = "26"
 
 [http]
 user_agent = "Mozilla/5.0 (compatible; ktb)"
@@ -469,10 +469,10 @@ Because link numbers can be hard to read depending on your terminal's color sche
 | Setting | Content | Default |
 | --- | --- | --- |
 | `link` | Foreground color of link text | `"blue"` |
-| `link_label_fg` | Foreground color of link numbers (and form field labels) | `"white"` |
-| `link_label_bg` | Background color of link numbers (and form field labels) | `"blue"` |
+| `link_label_fg` | Foreground color of link numbers (and form field labels) | `"231"` (white) |
+| `link_label_bg` | Background color of link numbers (and form field labels) | `"26"` (blue) |
 
-Write each value as a string: a color name (`"blue"`, `"cyan"`, `"white"`, `"black"`, etc.), a hex color (`"#005f87"`, `"#0f8"`), a 256-color palette index (`"0"`–`"255"`), or `"default"` for the terminal's default color. Unrecognized values are ignored and fall back to the defaults.
+Write each value as a string: a color name (`"blue"`, `"cyan"`, `"white"`, `"black"`, etc.), a hex color (`"#005f87"`, `"#0f8"`), a 256-color palette index (`"0"`–`"255"`), or `"default"` for the terminal's default color. Unrecognized values are ignored and fall back to the defaults. The 16 basic colors (names such as `"blue"`, and `"0"`–`"15"`) depend on your terminal's color theme.
 
 ### Front page
 

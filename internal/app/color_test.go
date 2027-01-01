@@ -1,20 +1,55 @@
 package app
 
 import (
+	"math"
 	"path/filepath"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
 )
 
-// 既定のリンク番号はリンクと同じ青背景・白文字・太字にする。
+// 既定のリンク番号は青背景・白文字・太字にする。
 func TestDefaultLinkLabelColor(t *testing.T) {
-	want := tcell.StyleDefault.Background(tcell.ColorBlue).Foreground(tcell.ColorWhite).Bold(true)
+	want := tcell.StyleDefault.Background(tcell.PaletteColor(26)).Foreground(tcell.PaletteColor(231)).Bold(true)
 	if styleLinkLabel != want {
 		t.Errorf("styleLinkLabel = %v, want %v", styleLinkLabel, want)
 	}
 	if styleFieldLabel != want {
 		t.Errorf("styleFieldLabel = %v, want %v", styleFieldLabel, want)
+	}
+}
+
+// 背景色を付けるスタイルは、端末の配色で変わる基本の16色を使わず、文字を読める明るさの差を保つ（Issue #90）。
+func TestBarColorsDoNotDependOnTheme(t *testing.T) {
+	luminance := func(c tcell.Color) float64 {
+		linear := func(v int32) float64 {
+			f := float64(v) / 255
+			if f <= 0.04045 {
+				return f / 12.92
+			}
+			return math.Pow((f+0.055)/1.055, 2.4)
+		}
+		r, g, b := c.RGB()
+		return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
+	}
+	for name, style := range map[string]tcell.Style{
+		"styleTopBar":      styleTopBar,
+		"styleBar":         styleBar,
+		"styleBarDisabled": styleBarDisabled,
+		"styleBarError":    styleBarError,
+		"styleLinkLabel":   styleLinkLabel,
+		"styleFieldLabel":  styleFieldLabel,
+	} {
+		fg, bg, _ := style.Decompose()
+		for _, c := range []tcell.Color{fg, bg} {
+			if c < tcell.PaletteColor(16) || c > tcell.PaletteColor(255) {
+				t.Errorf("%s の色 %v は、端末の配色で変わる", name, c)
+			}
+		}
+		l1, l2 := luminance(fg), luminance(bg)
+		if ratio := (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05); ratio < 4.5 {
+			t.Errorf("%s のコントラスト比 = %.2f, 4.5 以上にする", name, ratio)
+		}
 	}
 }
 
