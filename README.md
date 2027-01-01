@@ -649,8 +649,12 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 
 ### Color settings
 
-Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The change lasts until you
-quit. Type `:theme-list` to see the themes and which one is in use. To choose the theme used at startup, set `theme` in `[color]`.
+Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The theme you
+choose is saved as `theme` in `[color]` in the configuration file and used the next time you start KTB. Type `:theme-list` to see the
+themes and which one is in use.
+
+Saving changes only the value of `theme`; comments and other settings are left as they are. If the configuration file cannot be read
+or written, KTB shows the reason, and the theme lasts until you quit. You can also write `theme` yourself, as shown below.
 
 | Name | Colors |
 | --- | --- |

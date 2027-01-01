@@ -86,7 +86,7 @@ func (s *bookmarkStore) list() ([]core.Bookmark, error) {
 }
 
 // update は設定ファイルの内容を edit で書き換えて保存する。edit がエラーを返したら保存しない。
-func (s *bookmarkStore) update(edit func(string) (string, error)) error {
+func (s *bookmarkStore) update(edit func(string) (string, error), tooLarge error) error {
 	if s.path == "" {
 		src, err := edit(s.memory)
 		if err == nil {
@@ -117,18 +117,18 @@ func (s *bookmarkStore) update(edit func(string) (string, error)) error {
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm() // 利用者のファイルなので、権限を変えない
 	}
-	return replaceFile(path, mode, maxConfigBytes, core.ErrTooManyBookmarks, func(w io.Writer) error {
+	return replaceFile(path, mode, maxConfigBytes, tooLarge, func(w io.Writer) error {
 		_, err := io.WriteString(w, src)
 		return err
 	})
 }
 
 func (s *bookmarkStore) add(b core.Bookmark) error {
-	return s.update(func(src string) (string, error) { return core.AddBookmark(src, b) })
+	return s.update(func(src string) (string, error) { return core.AddBookmark(src, b) }, core.ErrTooManyBookmarks)
 }
 
 func (s *bookmarkStore) remove(target string) error {
-	return s.update(func(src string) (string, error) { return core.RemoveBookmark(src, target) })
+	return s.update(func(src string) (string, error) { return core.RemoveBookmark(src, target) }, core.ErrConfigSyntax)
 }
 
 // ---- 操作 ----
