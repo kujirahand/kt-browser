@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/core"
 )
 
 // newSelectApp は、コピーした文字を copied に記録するアプリを作る。
@@ -573,5 +575,35 @@ func TestDefaultCursorMode(t *testing.T) {
 	a.loadCursorMode()
 	if a.defaultCursorMode {
 		t.Error("不正な cursor_mode を true にした")
+	}
+}
+
+// ^ は 0 と同じく行頭へ動かす。選択中も使え、選択は続く（Issue #118）。
+func TestCursorLineStart(t *testing.T) {
+	a, _, _ := newSelectApp(t, "<p>first<pre>  indented</pre>")
+	line := -1
+	for i, l := range a.page.Lines {
+		if strings.HasPrefix(l.Text, "  indented") {
+			line = i
+		}
+	}
+	if line < 0 {
+		t.Fatalf("字下げした行がない: %q", pageTexts(a.page))
+	}
+	for _, key := range []rune{'^', '0'} {
+		for _, active := range []bool{false, true} {
+			a.sel = nil
+			pressRune(a, 'a')
+			a.moveCursorTo(core.TextPos{Line: line, Col: 5})
+			if active {
+				pressRune(a, 'v')
+			}
+			pressRune(a, key)
+			if s := a.selecting(); s == nil || s.cursor != (core.TextPos{Line: line}) || s.active != active {
+				t.Errorf("%c（選択中 %v）: sel = %+v", key, active, s)
+			} else if active && s.anchor != (core.TextPos{Line: line, Col: 5}) {
+				t.Errorf("%c: 選択の始点 = %v", key, s.anchor)
+			}
+		}
 	}
 }
