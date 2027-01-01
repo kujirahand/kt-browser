@@ -106,6 +106,7 @@ type App struct {
 	snapBytes  int64
 	pageImages
 	bookmarks         bookmarkStore
+	search            searchEngines
 	visits            visitStore // 閲覧履歴。戻る・進むには history を使う
 	defaultCursorMode bool       // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
 	vimEditor         bool       // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
@@ -174,6 +175,7 @@ func Run(opts Options) error {
 
 	a := newApp(s, opts)
 	a.bookmarks.path = i18n.ConfigPath()
+	a.search = readSearchEngines(a.bookmarks.path)
 	a.loadVisits()
 	a.loadCookies() // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.loadCursorMode()
@@ -285,7 +287,7 @@ func (a *App) currentURL() *url.URL {
 // openInput は利用者の入力 text を開く。認証情報を含むかもしれなければ、送信する前に確認する。
 // 空の入力なら何もせず入力モードを抜ける。
 func (a *App) openInput(text string) error {
-	target, err := core.ResolveInput(text, a.inputBase())
+	target, err := a.search.resolve(text, a.inputBase())
 	if err != nil {
 		return err
 	}
@@ -389,7 +391,7 @@ func (a *App) confirmText(w int) string {
 		return a.confirmShort()
 	}
 	dest := i18n.T("検索サービス")
-	if !a.pending.Search {
+	if !a.pending.Search || !strings.HasPrefix(a.pending.URL, core.SearchURLPrefix) { // 設定した検索先は、名前を示す
 		dest = i18n.T("接続先")
 		if u, err := url.Parse(a.pending.URL); err == nil && u.Host != "" {
 			dest = i18n.T(" %s ", u.Host) // 日本語の文の中では、前後を空ける

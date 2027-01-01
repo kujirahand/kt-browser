@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/kujirahand/kt-browser/internal/app"
-	"github.com/kujirahand/kt-browser/internal/core"
 	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
@@ -114,7 +113,7 @@ func run(args []string) int {
 				return 2
 			}
 			var err error
-			opts.Start, err = core.ResolveInput(fs.Arg(0), nil)
+			opts.Start, err = app.ResolveArgument(fs.Arg(0))
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
 				return 2

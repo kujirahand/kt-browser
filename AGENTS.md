@@ -44,6 +44,7 @@ go test -race ./... -count=1
 | `internal/i18n/` | 画面の文言の翻訳（`messages.go`）と、表示する言語の判定（`detect.go`） |
 | `internal/core/` | UI にも通信にも依存しない処理 |
 | `internal/core/url.go` | 入力から URL・検索 URL への変換、URL の検証、認証情報の検出 |
+| `internal/core/search.go` | 設定した検索先（`[search]`）の選択と、語句を入れた URL の作成 |
 | `internal/core/input.go` | 利用者の入力を「通す・確認する・拒否する」に分ける `ResolveInput` |
 | `internal/core/render.go` | HTML から `Page`（行とリンク）への変換、折り返し、各種上限 |
 | `internal/core/content.go` | 「本文のみ」で表示する範囲の選択 |
@@ -107,7 +108,7 @@ go test -race ./... -count=1
 
 ページを開く流れ:
 
-1. `core.ResolveInput`（内部で `NormalizeInput` を使う）が入力を URL か DuckDuckGo Lite の検索 URL に変換する。
+1. `core.ResolveInput`（内部で `NormalizeInput` を使う）が入力を URL か検索 URL（既定は DuckDuckGo Lite）に変換する。
    認証情報か曖昧なら `App.visit` が確認し、`y` のときだけ先へ進む
 2. `Fetcher.Fetch` が取得し、UTF-8 に変換した `Result` を返す
 3. `renderResult` が `Page` を作る。HTML は `core.RenderPage`、プレーンテキストは `app.textPage` を使う。JSON とフィードは
@@ -155,7 +156,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 守ること:
 
-- 利用者の入力は `NormalizeInput` ではなく `ResolveInput` に渡す。`NormalizeInput` は `::` などの曖昧な形を黙って通す
+- 利用者の入力は `NormalizeInput` ではなく `ResolveInput`（検索になりうる入力は、検索先の設定を使う `App.search.resolve`）に渡す。`NormalizeInput` は `::` などの曖昧な形を黙って通す
 - 確認の既定は「送信しない」。確認の文言に入力の内容を出さない。確認を表示できない画面では送信しない
 - 承認は、利用者の操作（入力・再読込・戻る・進む）による、その URL への最初の要求だけに効かせる
   （`Fetcher.FetchApproved`）。リンクから開くときや、リダイレクト・meta refresh の先には、同じ URL でも引き継がない

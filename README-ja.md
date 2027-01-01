@@ -4,7 +4,7 @@
 
 KTB は Go で書かれた、端末で動く小さなテキストブラウザです。
 ページを取得して HTML を折り返したテキストとして表示し、リンクには番号を付けます。
-キーボードとマウスで操作できます。URL に見えない入力は DuckDuckGo Lite で検索します。
+キーボードとマウスで操作できます。URL に見えない入力は DuckDuckGo Lite で検索します（[検索先は変えられます](#検索エンジン)）。
 
 ページの閲覧、リンクの移動、[フォーム](#フォーム)の送信ができます。対応する端末では[画像](#画像)も表示します。
 [Cookie](#cookie) を保存するので、ログインしたまま閲覧できます。[ページ内検索](#ページ内検索)と
@@ -612,6 +612,10 @@ editor = "nano"
 page_overlap = 1
 download_dir = "~/Downloads"
 
+[search]
+default = "https://lite.duckduckgo.com/lite/?q=%s"
+w = "https://ja.wikipedia.org/w/index.php?search=%s"
+
 [color]
 link = "blue"
 link_label_fg = "231"
@@ -637,6 +641,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `[ui]` の `editor` | [textarea の編集](#textarea-の編集)を始めるときの操作。`nano`（既定）か `vim` |
 | `[ui]` の `page_overlap` | 本文を[1画面送る](#キー操作)ときに、前の画面から残す行数。`0` から `100` までの整数（既定は `1`）。`0` なら残さない |
 | `[ui]` の `download_dir` | ダウンロードしたファイルの保存先フォルダー（既定は `~/Downloads`） |
+| `[search]` | [検索エンジン](#検索エンジン)。既定の検索先と、`w 語句` のように切り替える検索先 |
 | `[color]` | [色の設定](#色の設定)。配色の種類と、場所ごとの色 |
 | `[http]` の `user_agent` | HTTP リクエストで送る User-Agent（未指定時は KTB の既定値） |
 | `[http]` の `accept_language` | 閲覧先へ送る `Accept-Language`。`"ja,en;q=0.8"` なら、日本語、英語の順に優先するよう求める（未指定時は送らない） |
@@ -650,6 +655,24 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 - 以前の `~/.config/ktb/config.toml` は読みません。言語を設定していた場合は、新しいファイルに移してください。
 - Windows でも場所は同じです（ユーザーのフォルダーの中の `.config`）。
 - [Cookie](#cookie)、[閲覧履歴](#閲覧履歴)、[キャッシュ](#キャッシュ)は、別の場所に保存します。
+
+### 検索エンジン
+
+URL に見えない入力の検索先は、`[search]` で変えられます。値は検索結果の URL で、語句の入る場所を `%s` と書きます。
+
+```toml
+[search]
+default = "https://www.bing.com/search?q=%s"
+w = "https://ja.wikipedia.org/w/index.php?search=%s"
+gh = "https://github.com/search?q=%s"
+```
+
+- `default` は既定の検索先です。なければ DuckDuckGo Lite を使います。
+- ほかの名前は、入力の先頭に書いて検索先を切り替えるためのものです。上の例では、`w 鯨` で Wikipedia を検索します。大文字と小文字は区別します。
+- `w` だけの入力や、URL に見える入力の扱いは変わりません。アドレス欄、`:open`、起動画面の検索ボックス、起動時の引数で使えます。
+- `%s` は、URL のパスか `?` より後に書きます。語句は自動で変換するので、記号や日本語もそのまま入力できます。
+- [認証情報の確認](#認証情報の送信確認)は、どの検索先でも同じように働きます。
+- 読み取れない値があるときは、意図しない検索先に送らないよう、検索せずにエラーを表示します。URL は開けます。
 
 ### プロキシ
 
@@ -721,7 +744,7 @@ Markdown ファイルには、次の変数を埋め込めます。1行に変数�
 
 | 変数 | 表示するもの |
 | --- | --- |
-| `{{$searchbox}}` | DuckDuckGo の検索ボックス。URL も入力できる |
+| `{{$searchbox}}` | 検索ボックス。URL も入力できる |
 | `{{$bookmarks}}` | 新しい[ブックマーク](#ブックマーク)10件。見出しは付かない |
 | `{{$keys}}` | 主なキーの一覧 |
 | `{{$readme}}` | README へのリンク |
