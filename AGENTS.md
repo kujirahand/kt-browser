@@ -66,6 +66,7 @@ go test -race ./... -count=1
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
 | `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
 | `internal/app/visits.go` | 閲覧履歴の記録・保存・一覧。戻る・進むの履歴（`core/history.go`）とは別のもの |
+| `internal/app/watch.go` | ページの自動更新（`:watch`）。タイマーはイベントループを起こすだけで、更新は `checkWatch` が行う |
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
 | `internal/app/commands.go` | コマンドの表（一覧・補完・`:help` で共有）と、`:` の入力中の一覧と `Tab` での補完 |
 | `internal/app/theme.go` | 配色のプリセットと、設定ファイルの色の重ね方（色の値の読み取りと `:theme` は `color.go`） |
