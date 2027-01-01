@@ -895,10 +895,10 @@ var messages = map[string][3]string{
 	},
 
 	// 起動
-	"使い方: %s [オプション] [URL または検索語句]": {
-		"Usage: %s [options] [URL or search terms]",
-		"用法: %s [选项] [网址或搜索词]",
-		"사용법: %s [옵션] [URL 또는 검색어]",
+	"使い方: %s [オプション] [URL または検索語句 | -]": {
+		"Usage: %s [options] [URL or search terms | -]",
+		"用法: %s [选项] [网址或搜索词 | -]",
+		"사용법: %s [옵션] [URL 또는 검색어 | -]",
 	},
 	"オプション:": {
 		"Options:",
@@ -924,6 +924,26 @@ var messages = map[string][3]string{
 		"Do not use the cache",
 		"不使用缓存",
 		"캐시를 사용하지 않습니다",
+	},
+	"標準入力（-）の形式（auto / html / markdown / text）": {
+		"Input format for stdin '-' (auto / html / markdown / text)",
+		"标准输入（-）的格式（auto / html / markdown / text）",
+		"표준 입력(-)의 형식 (auto / html / markdown / text)",
+	},
+	"-format は標準入力（-）と組み合わせて指定してください": {
+		"-format can only be used with stdin '-'",
+		"-format 只能与标准输入（-）一起使用",
+		"-format 옵션은 표준 입력(-)과 함께 지정하세요",
+	},
+	"未対応の形式です（auto / html / markdown / text を指定してください）": {
+		"Unsupported format (use auto, html, markdown, or text)",
+		"不支持的格式（请指定 auto / html / markdown / text）",
+		"지원하지 않는 형식입니다 (auto / html / markdown / text 중 지정하세요)",
+	},
+	"標準入力": {
+		"stdin",
+		"标准输入",
+		"표준 입력",
 	},
 	"オプションが不正です": {
 		"Invalid option",

@@ -100,12 +100,23 @@ just run https://example.com    # go run . https://example.com
 Usage (the command is named `kt-browser` when installed with the installer):
 
 ```text
-ktb [options] [URL or search words]
+ktb [options] [URL or search words | -]
 
+  -format format            input format for stdin '-' (auto / html / markdown / text)
   -no-cache, --no-cache     do not use the cache
   -no-images, --no-images   start with images off (they are not fetched)
   -version, --version       show the version
   -h, --help                show help
+```
+
+Pass `-` to view a document read from standard input in the terminal UI. After it opens, you can scroll, search within the page,
+and follow links as usual. When `-format` is omitted (or `auto`), KTB detects HTML or plain text automatically. Use
+`-format markdown` (or `md`) to render Markdown.
+
+```sh
+cat doc.html | kt-browser -
+cat README.md | kt-browser -format md -
+cat notes.txt | kt-browser -format text -
 ```
 
 If no URL is given, KTB shows a start page with a search box and more. To show another page, set the [front
@@ -622,7 +633,8 @@ Headings and tables are formatted, and you can follow links and [search within t
 an editor, press `Ctrl+R` to read it again. The supported syntax and the size limit are the same as for the [front page](#front-page).
 Image syntax and relative links to other Markdown files are not supported.
 
-You cannot open a file on your computer from the command line or the address bar, as in `kt-browser memo.md`. Markdown files on the
+You cannot open a file on your computer from the command line or the address bar, as in `kt-browser memo.md`, but you can pipe it
+to standard input (`cat memo.md | kt-browser -format md -`). Markdown files on the
 web are not formatted: those served as `text/plain` (such as Raw on GitHub) are shown as they are.
 
 ## Roadmap
