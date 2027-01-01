@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 // TestIssue5AllowedAndBlockedSearches は Issue #5 で挙げられた通常の検索語が通ることと、
@@ -119,6 +121,7 @@ func TestIssue5RelativeLinksAndPaths(t *testing.T) {
 
 // TestIssue5LinearTime は "::" や ": " を大量に含む入力でも線形時間で終わることを確かめる。
 func TestIssue5LinearTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	const n = 40000
 	for _, input := range []string{
 		strings.Repeat("a::", n) + " @example.com",
@@ -223,6 +226,7 @@ func TestIssue5SplitAndSlashedSecrets(t *testing.T) {
 
 // TestIssue5SplitLinearTime は部品やコロンが多い URL でも線形時間で判定が終わることを確かめる。
 func TestIssue5SplitLinearTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	const n = 40000
 	for _, u := range []*url.URL{
 		{Path: "/a:b", RawQuery: strings.Repeat("a&", n) + "b"},

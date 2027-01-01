@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func TestResolveInput(t *testing.T) {
@@ -93,6 +95,7 @@ func TestResolveInputSearch(t *testing.T) {
 }
 
 func TestResolveInputLinearTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	base, _ := url.Parse("https://site.test/")
 	const n = 40000
 	for _, input := range []string{

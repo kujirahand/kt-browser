@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func TestSource(t *testing.T) {
@@ -191,6 +193,7 @@ func TestSourceUnavailable(t *testing.T) {
 
 // 上限の大きさのソースでも、キーを押すたびに全体を折り返し直さない。
 func TestSourceLarge(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	a, _ := newTestApp(t, 80, 24)
 	for name, line := range map[string]string{"1行だけ": "<b>a</b>", "短い行": "<b>\n"} {
 		a.res = htmlResult("https://h.test/", strings.Repeat(line, DefaultMaxBodySize/len(line)))

@@ -44,6 +44,7 @@ go test -race ./... -count=1
 | `internal/i18n/` | 画面の文言の翻訳（`messages.go`）と、表示する言語の判定（`detect.go`） |
 | `internal/core/` | UI にも通信にも依存しない処理 |
 | `internal/core/url.go` | 入力から URL・検索 URL への変換、URL の検証、認証情報の検出 |
+| `internal/core/search.go` | 設定した検索先（`[search]`）の選択と、語句を入れた URL の作成 |
 | `internal/core/input.go` | 利用者の入力を「通す・確認する・拒否する」に分ける `ResolveInput` |
 | `internal/core/render.go` | HTML から `Page`（行とリンク）への変換、折り返し、各種上限 |
 | `internal/core/content.go` | 「本文のみ」で表示する範囲の選択 |
@@ -65,6 +66,7 @@ go test -race ./... -count=1
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
 | `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
 | `internal/app/visits.go` | 閲覧履歴の記録・保存・一覧。戻る・進むの履歴（`core/history.go`）とは別のもの |
+| `internal/app/watch.go` | ページの自動更新（`:watch`）。タイマーはイベントループを起こすだけで、更新は `checkWatch` が行う |
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
 | `internal/app/commands.go` | コマンドの表（一覧・補完・`:help` で共有）と、`:` の入力中の一覧と `Tab` での補完 |
 | `internal/app/theme.go` | 配色のプリセットと、設定ファイルの色の重ね方（色の値の読み取りと `:theme` は `color.go`） |
@@ -99,6 +101,7 @@ go test -race ./... -count=1
 | `install.ps1` `scripts/uninstall.ps1` | Windows 用（PowerShell 5.1 と 7 の両方で動かす） |
 | `scripts/build-release.sh` | 全 OS の配布ファイルと `checksums.txt` を `dist/` に作る |
 | `scripts/release.sh` | リリース前の確認とタグの push |
+| `internal/testenv/` | テストの実行環境の判定（`-race` かどうか）。テストからだけ使う |
 | `tests/main_test.go` | ビルドしたバイナリを起動して、引数・終了コード・出力を確かめるテスト |
 | `tests/test-installer.*` | `dist/` を使ったインストーラーのテスト |
 
@@ -107,7 +110,7 @@ go test -race ./... -count=1
 
 ページを開く流れ:
 
-1. `core.ResolveInput`（内部で `NormalizeInput` を使う）が入力を URL か DuckDuckGo Lite の検索 URL に変換する。
+1. `core.ResolveInput`（内部で `NormalizeInput` を使う）が入力を URL か検索 URL（既定は DuckDuckGo Lite）に変換する。
    認証情報か曖昧なら `App.visit` が確認し、`y` のときだけ先へ進む
 2. `Fetcher.Fetch` が取得し、UTF-8 に変換した `Result` を返す
 3. `renderResult` が `Page` を作る。HTML は `core.RenderPage`、プレーンテキストは `app.textPage` を使う。JSON とフィードは
@@ -155,7 +158,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 守ること:
 
-- 利用者の入力は `NormalizeInput` ではなく `ResolveInput` に渡す。`NormalizeInput` は `::` などの曖昧な形を黙って通す
+- 利用者の入力は `NormalizeInput` ではなく `ResolveInput`（検索になりうる入力は、検索先の設定を使う `App.search.resolve`）に渡す。`NormalizeInput` は `::` などの曖昧な形を黙って通す
 - 確認の既定は「送信しない」。確認の文言に入力の内容を出さない。確認を表示できない画面では送信しない
 - 承認は、利用者の操作（入力・再読込・戻る・進む）による、その URL への最初の要求だけに効かせる
   （`Fetcher.FetchApproved`）。リンクから開くときや、リダイレクト・meta refresh の先には、同じ URL でも引き継がない
@@ -308,6 +311,8 @@ scripts/build-release.sh v0.0.0-dev && sh tests/test-installer.sh
 - `*_reviewNN_test.go` は、レビュー NN 回目の指摘に対する回帰テスト。通すために削除したり
   条件を緩めたりしない
 - 処理時間の上限を確かめるテストがある。失敗したら、上限を延ばす前に計算量の悪化を疑う
+- 処理時間の上限を確かめるテストは、最初に `testenv.SkipTimingUnderRace(t)` を呼ぶ。`-race` は何倍も遅く、CI の速さ次第で
+  失敗するため。上限は通常の `go test` で確かめる
 
 ## 書き方
 

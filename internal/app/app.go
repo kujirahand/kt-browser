@@ -109,10 +109,12 @@ type App struct {
 	snapBytes  int64
 	pageImages
 	bookmarks         bookmarkStore
-	visits            visitStore // 閲覧履歴。戻る・進むには history を使う
-	defaultCursorMode bool       // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
-	vimEditor         bool       // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
-	pageOverlap       int        // 設定ファイルの [ui] page_overlap。ページ送りで前の画面から残す行数
+	search            searchEngines
+	watch             *watchState // ページの自動更新。していなければ nil
+	visits            visitStore  // 閲覧履歴。戻る・進むには history を使う
+	defaultCursorMode bool        // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
+	vimEditor         bool        // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
+	pageOverlap       int         // 設定ファイルの [ui] page_overlap。ページ送りで前の画面から残す行数
 	downloadDir       string
 	theme             appTheme
 	completion        completion // コマンドの補完
@@ -177,6 +179,7 @@ func Run(opts Options) error {
 
 	a := newApp(s, opts)
 	a.bookmarks.path = i18n.ConfigPath()
+	a.search = readSearchEngines(a.bookmarks.path)
 	a.loadVisits()
 	a.loadCookies() // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.loadCursorMode()
@@ -226,6 +229,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 
 func (a *App) run(start core.Target) {
 	defer a.saveReading()
+	defer a.stopWatch()
 	if a.stdin != nil {
 		a.openApproved(stdinURL)
 	} else if start.URL != "" {
@@ -257,6 +261,7 @@ func (a *App) run(start core.Target) {
 		}
 		// 画像が届いた知らせはイベントの待ち行列があふれると失われるので、どのイベントの後でも確かめる
 		a.collectImages()
+		a.checkWatch()
 	}
 }
 
@@ -288,7 +293,7 @@ func (a *App) currentURL() *url.URL {
 // openInput は利用者の入力 text を開く。認証情報を含むかもしれなければ、送信する前に確認する。
 // 空の入力なら何もせず入力モードを抜ける。
 func (a *App) openInput(text string) error {
-	target, err := core.ResolveInput(text, a.inputBase())
+	target, err := a.search.resolve(text, a.inputBase())
 	if err != nil {
 		return err
 	}
@@ -392,7 +397,7 @@ func (a *App) confirmText(w int) string {
 		return a.confirmShort()
 	}
 	dest := i18n.T("検索サービス")
-	if !a.pending.Search {
+	if !a.pending.Search || !strings.HasPrefix(a.pending.URL, core.SearchURLPrefix) { // 設定した検索先は、名前を示す
 		dest = i18n.T("接続先")
 		if u, err := url.Parse(a.pending.URL); err == nil && u.Host != "" {
 			dest = i18n.T(" %s ", u.Host) // 日本語の文の中では、前後を空ける
@@ -518,6 +523,7 @@ func (a *App) load(target string) bool {
 
 type loadOptions struct {
 	post         bool // フォームの POST
+	auto         bool // 利用者の操作によらない自動更新
 	reloadImages bool // 画像もキャッシュを使わずに取得する
 }
 
@@ -536,7 +542,7 @@ func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 		}
 	}
 	if err != nil {
-		if !opts.post && (errors.Is(err, ErrUnsupportedType) || errors.Is(err, ErrAttachment)) {
+		if !opts.post && !opts.auto && (errors.Is(err, ErrUnsupportedType) || errors.Is(err, ErrAttachment)) {
 			a.confirmDownload(target)
 			return false
 		}
@@ -928,16 +934,23 @@ func (a *App) reload() {
 		return
 	}
 	a.leaveInput()
+	a.reloadPage(u, a.fetchApproved(u, true), loadOptions{reloadImages: true})
+}
+
+// reloadPage は履歴の現在位置の u を fetch で読み直す。
+func (a *App) reloadPage(u string, fetch fetchFunc, opts loadOptions) bool {
 	base := withoutFragment(u)
-	if a.loadWith(u, a.fetchApproved(u, true), loadOptions{reloadImages: true}) {
-		for doc, s := range a.snaps {
-			if withoutFragment(s.res.FinalURL) == base {
-				a.deleteSnap(doc)
-			}
-		}
-		a.syncHistory()
-		a.saveSnap()
+	if !a.loadWith(u, fetch, opts) {
+		return false
 	}
+	for doc, s := range a.snaps {
+		if withoutFragment(s.res.FinalURL) == base {
+			a.deleteSnap(doc)
+		}
+	}
+	a.syncHistory()
+	a.saveSnap()
+	return true
 }
 
 func (a *App) clearCache() {
@@ -1030,6 +1043,8 @@ func (a *App) execCommand(text string) {
 		a.forward()
 	case core.CmdReload:
 		a.reload()
+	case core.CmdWatch:
+		a.watchCommand(cmd)
 	case core.CmdToggle:
 		a.toggle()
 	case core.CmdImage:
@@ -1339,6 +1354,8 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.setStatus(i18n.T("検索を終えました"))
 		case a.imageShow:
 			a.setImageNumbers(false)
+		case a.mode == modeView && a.watch != nil:
+			a.cancelWatch()
 		}
 		a.leaveInput()
 		return
@@ -2152,6 +2169,11 @@ func (a *App) drawModeLabel(x, y, w int) int {
 		x0 = x
 		x = a.drawText(x, y, w, i18n.T("[画像OFF]"), a.theme.bar)
 		a.addHit(y, x0, x, a.toggleImages)
+	}
+	if a.watch != nil {
+		x0 = x
+		x = a.drawText(x, y, w, a.watchLabel(), a.theme.bar)
+		a.addHit(y, x0, x, a.cancelWatch)
 	}
 	return x
 }

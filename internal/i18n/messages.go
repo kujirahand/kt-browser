@@ -44,6 +44,71 @@ var messages = map[string][3]string{
 		"[仅正文]",
 		"[본문만]",
 	},
+	"自動更新はしていません": {
+		"Auto refresh is off",
+		"未开启自动刷新",
+		"자동 새로 고침을 하고 있지 않습니다",
+	},
+	"自動更新はしていません。:watch 30 のように間隔を秒数で指定してください": {
+		"Auto refresh is off. Give the interval in seconds, as in :watch 30",
+		"未开启自动刷新。请用秒数指定间隔，例如 :watch 30",
+		"자동 새로 고침을 하고 있지 않습니다. :watch 30 처럼 간격을 초 단위로 지정하세요",
+	},
+	"%d 秒ごとに自動更新しています（Esc か :watch off で停止）": {
+		"Refreshing every %d seconds (Esc or :watch off to stop)",
+		"正在每 %d 秒自动刷新（按 Esc 或输入 :watch off 停止）",
+		"%d초마다 자동으로 새로 고치고 있습니다 (Esc 또는 :watch off 로 중지)",
+	},
+	"%d 秒ごとに自動更新します（Esc か :watch off で停止）": {
+		"Will refresh every %d seconds (Esc or :watch off to stop)",
+		"将每 %d 秒自动刷新（按 Esc 或输入 :watch off 停止）",
+		"%d초마다 자동으로 새로 고칩니다 (Esc 또는 :watch off 로 중지)",
+	},
+	"KTB に組み込まれたページは自動更新できません": {
+		"Pages built into KTB cannot be refreshed automatically",
+		"KTB 内置页面无法自动刷新",
+		"KTB 에 내장된 페이지는 자동으로 새로 고칠 수 없습니다",
+	},
+	"送信を確認した URL は自動更新できません": {
+		"A URL you had to confirm cannot be refreshed automatically",
+		"需要确认发送的网址无法自动刷新",
+		"전송을 확인한 URL은 자동으로 새로 고칠 수 없습니다",
+	},
+	"自動更新をやめました": {
+		"Auto refresh stopped",
+		"已停止自动刷新",
+		"자동 새로 고침을 중지했습니다",
+	},
+	"別のページに移されたため、自動更新をやめました": {
+		"Auto refresh stopped because the site redirected to another page",
+		"因被重定向到其他页面，已停止自动刷新",
+		"다른 페이지로 이동되어 자동 새로 고침을 중지했습니다",
+	},
+	"自動更新しました（%s）": {
+		"Refreshed (%s)",
+		"已自动刷新（%s）",
+		"자동으로 새로 고쳤습니다 (%s)",
+	},
+	"[自動更新 待機中]": {
+		"[Refresh paused]",
+		"[自动刷新 等待中]",
+		"[자동 새로 고침 대기 중]",
+	},
+	"[自動更新 %d秒]": {
+		"[Refresh %ds]",
+		"[自动刷新 %d秒]",
+		"[자동 새로 고침 %d초]",
+	},
+	"表示中のページを30秒ごとに自動更新（off で停止）": {
+		"Refresh the current page every 30 seconds (off to stop)",
+		"每 30 秒自动刷新当前页面（off 停止）",
+		"현재 페이지를 30초마다 자동으로 새로 고침 (off 로 중지)",
+	},
+	":watch には %d から %d までの秒数か off を指定してください（例: :watch 30）": {
+		"Give :watch a number of seconds from %d to %d, or off (e.g. :watch 30)",
+		"请为 :watch 指定 %d 到 %d 的秒数或 off（例: :watch 30）",
+		":watch 에는 %d 부터 %d 까지의 초 또는 off 를 지정하세요 (예: :watch 30)",
+	},
 	"[画像OFF]": {
 		"[Images OFF]",
 		"[图片关]",
@@ -1296,6 +1361,11 @@ var messages = map[string][3]string{
 		"Write true or false for cursor_mode",
 		"请为 cursor_mode 填写 true 或 false",
 		"cursor_mode 값은 true 또는 false로 쓰세요",
+	},
+	"設定ファイルの [search] を読み取れません。検索先は \"https://example.com/?q=%s\" のように書いてください": {
+		"Cannot read [search] in the configuration file. Write a search URL like \"https://example.com/?q=%s\"",
+		"无法读取配置文件中的 [search]。请按 \"https://example.com/?q=%s\" 的形式填写搜索网址",
+		"설정 파일의 [search] 를 읽을 수 없습니다. 검색 주소는 \"https://example.com/?q=%s\" 처럼 적으세요",
 	},
 	"設定ファイルの [color] を読み取れません": {
 		"Cannot read [color] in the configuration file",
