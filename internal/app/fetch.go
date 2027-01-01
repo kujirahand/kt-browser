@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
+	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/htmlindex"
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
@@ -52,8 +53,8 @@ var (
 	// ErrUnsupportedScheme は http/https 以外のURLを開こうとしたときのエラー。
 	ErrUnsupportedScheme = i18n.Error("未対応のスキームです（http/https のみ対応）")
 
-	// ErrUnsupportedType は HTML/テキスト以外の Content-Type のときのエラー。
-	ErrUnsupportedType = i18n.Error("未対応の Content-Type です（HTML/テキストのみ対応）")
+	// ErrUnsupportedType は HTML・テキスト・JSON・XML 以外の Content-Type のときのエラー。
+	ErrUnsupportedType = i18n.Error("未対応の Content-Type です（HTML/テキスト/JSON/フィードのみ対応）")
 
 	// ErrAttachment は Content-Disposition: attachment でダウンロードが指示されたときのエラー。
 	ErrAttachment = i18n.Error("ダウンロード対象のファイルです")
@@ -76,7 +77,7 @@ type Result struct {
 	noStore bool // Cache-Control: no-store の応答。「戻る」のためにも残さない
 }
 
-// IsHTML は本文が HTML なら true、プレーンテキストなら false を返す。
+// IsHTML は本文が HTML なら true、プレーンテキスト・JSON・XML なら false を返す。
 func (r *Result) IsHTML() bool {
 	return isHTMLType(r.ContentType)
 }
@@ -680,6 +681,7 @@ func (t *requestTrackingTransport) RoundTrip(req *http.Request) (*http.Response,
 // HTML は Content-Type の charset（なければ BOM や HTML 内の meta から推定）でデコードする。
 // テキストは HTML として扱わず、Content-Type の charset があればそのラベルで、なければ BOM に従い、
 // BOM もなければ UTF-8 としてデコードする（本文中の meta タグ風の文字列には影響されない）。
+// XML は、どちらもなければ XML 宣言の encoding に従う。
 func decodeBody(r io.Reader, ct string) (io.Reader, error) {
 	if isHTMLType(ct) {
 		decoded, err := charset.NewReader(r, ct)
@@ -696,7 +698,16 @@ func decodeBody(r io.Reader, ct string) (io.Reader, error) {
 			}
 		}
 	}
-	return transform.NewReader(r, unicode.BOMOverride(unicode.UTF8.NewDecoder())), nil
+	var fallback encoding.Encoding = unicode.UTF8
+	if isXMLType(ct) {
+		br := bufio.NewReader(r)
+		head, _ := br.Peek(512)
+		if enc, err := htmlindex.Get(xmlCharset(head)); err == nil {
+			fallback = enc
+		}
+		r = br
+	}
+	return transform.NewReader(r, unicode.BOMOverride(fallback.NewDecoder())), nil
 }
 
 func isHTMLType(ct string) bool {
@@ -717,7 +728,7 @@ func isSupportedType(ct string) bool {
 	case "text/html", "application/xhtml+xml", "text/plain":
 		return true
 	}
-	return false
+	return isJSONType(ct) || isXMLType(ct)
 }
 
 func isImageType(ct string) bool {
