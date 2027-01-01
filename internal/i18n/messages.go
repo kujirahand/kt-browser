@@ -783,16 +783,6 @@ var messages = map[string][3]string{
 		"所有书签",
 		"모든 북마크",
 	},
-	"表示中のページをブックマークに追加": {
-		"Bookmark the current page",
-		"将当前页面加入书签",
-		"현재 페이지를 북마크에 추가",
-	},
-	"メモを付けてブックマークに追加": {
-		"Bookmark the current page with a memo",
-		"添加书签并附上备注",
-		"메모와 함께 북마크에 추가",
-	},
 	"閲覧履歴のファイルの形式が正しくありません": {
 		"The history file is not in the expected format",
 		"浏览历史文件的格式不正确",
@@ -892,6 +882,31 @@ var messages = map[string][3]string{
 		"Give :theme one theme name (e.g. :theme sepia)",
 		"请为 :theme 指定一个配色名称（例如 :theme sepia）",
 		":theme 에는 배색 이름을 하나 지정하세요(예: :theme sepia)",
+	},
+	"一致する候補はありません": {
+		"No matches",
+		"没有匹配的候选项",
+		"일치하는 후보가 없습니다",
+	},
+	"コマンドの補完 / 前の候補": {
+		"Complete a command / previous candidate",
+		"补全命令 / 上一个候选项",
+		"명령 자동 완성 / 이전 후보",
+	},
+	"画像の表示を ON / OFF にする": {
+		"Turn images on / off",
+		"打开 / 关闭图片显示",
+		"이미지 표시를 켜기 / 끄기",
+	},
+	"表示中のページを（メモを付けて）ブックマークに追加": {
+		"Bookmark the current page (with a note)",
+		"将当前页面加入书签（可附备注）",
+		"현재 페이지를 (메모와 함께) 북마크에 추가",
+	},
+	":image には on か off を指定してください（例: :image off）": {
+		"Give :image on or off (e.g. :image off)",
+		"请为 :image 指定 on 或 off（例如 :image off）",
+		":image 에는 on 또는 off 를 지정하세요(예: :image off)",
 	},
 	"ブックマークの一覧": {
 		"List bookmarks",

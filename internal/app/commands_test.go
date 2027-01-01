@@ -1,0 +1,172 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/gdamore/tcell/v2"
+
+	"github.com/kujirahand/kt-browser/internal/core"
+)
+
+func pressTab(a *App, back bool) {
+	key := tcell.KeyTab
+	if back {
+		key = tcell.KeyBacktab
+	}
+	a.handleKey(tcell.NewEventKey(key, 0, tcell.ModNone))
+}
+
+// typeCommand は Enter を押さずにコマンドを入力する。
+func typeCommand(a *App, text string) {
+	a.leaveInput()
+	a.enterCommandMode()
+	for _, r := range text {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+	}
+}
+
+func TestCompleteCommand(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want []string // Tab を押すごとの入力
+	}{
+		{"his", []string{"history", "history"}},
+		{":his", []string{":history"}},
+		{"op", []string{"open "}},
+		{"o", []string{"open "}},
+		{"fil", []string{"fill F"}},
+		{"ur", []string{"url "}},
+		{"qu", []string{"quit"}},
+		{"clear", []string{"clear-", "clear-history", "clear-cache", "clear-history"}},
+		{"bo", []string{"bookmark", "bookmarks", "bookmark", "bookmarks"}},
+		{"the", []string{"theme ", "theme default", "theme light"}},
+		{"theme se", []string{"theme sepia", "theme sepia"}},
+		{"image o", []string{"image on", "image off", "image on"}},
+		{"12", []string{"12"}},
+		{"F1", []string{"F1"}},
+		{"open exa", []string{"open exa"}},
+		{"history his", []string{"history his"}},
+	} {
+		a, _ := newTestApp(t, 80, 24)
+		typeCommand(a, tc.in)
+		for i, want := range tc.want {
+			pressTab(a, false)
+			if string(a.input) != want || a.cursor != len(a.input) || a.mode != modeCommand || a.statusErr {
+				t.Errorf("%q の %d 回目 = %q（status %q）, want %q", tc.in, i+1, string(a.input), a.status, want)
+				break
+			}
+		}
+	}
+	for _, in := range []string{"xyz", "theme x", "xyz 1"} {
+		a, _ := newTestApp(t, 80, 24)
+		typeCommand(a, in)
+		pressTab(a, false)
+		if string(a.input) != in || !a.statusErr {
+			t.Errorf("%q = %q, status = %q", in, string(a.input), a.status)
+		}
+	}
+}
+
+// 表にあるコマンドは、どれも解析でき、補完した入力からも同じコマンドになる。
+func TestCommandTableIsValid(t *testing.T) {
+	for _, c := range commandTable() {
+		for _, usage := range strings.Split(c.usage, ", ") {
+			if _, err := core.ParseCommand(strings.Replace(usage, "URL", "example.com", 1)); err != nil {
+				t.Errorf("%s: %v", usage, err)
+			}
+		}
+		for _, name := range c.names {
+			if _, err := core.ParseCommand(name); (err != nil) != (c.prefix != "") {
+				t.Errorf("%s: prefix = %q, err = %v", name, c.prefix, err)
+			}
+		}
+		for _, v := range c.values {
+			if _, err := core.ParseCommand(c.names[0] + " " + v); err != nil {
+				t.Errorf("%s %s: %v", c.names[0], v, err)
+			}
+		}
+	}
+}
+
+func TestCommandList(t *testing.T) {
+	a, s := newTestApp(t, 80, 24)
+	list := func() string {
+		a.draw()
+		_, _, bottom := a.layout()
+		var rows []string
+		for y := bottom; y < 22; y++ {
+			rows = append(rows, strings.TrimRight(rowText(s, y, 80), " "))
+		}
+		return strings.Join(rows, "\n")
+	}
+	typeCommand(a, "")
+	if got := list(); strings.Count(got, "\n") != maxCandidateRows || !strings.Contains(got, ":help") || !strings.Contains(got, "1-8/23") {
+		t.Errorf("一覧 =\n%s", got)
+	}
+	pressTab(a, true) // 逆順なので、最後のコマンドが見えるところまで送る
+	if got := list(); string(a.input) != "q" || !strings.Contains(got, ":q, :quit") || !strings.Contains(got, "16-23/23") {
+		t.Errorf("input = %q, 一覧 =\n%s", string(a.input), got)
+	}
+	if _, _, style, _ := s.GetContent(1, 21); style != a.theme.selection {
+		t.Errorf("選んだ候補のスタイル = %v", style)
+	}
+	typeCommand(a, "h")
+	if got := list(); strings.Count(got, "\n") != 2 || !strings.Contains(got, ":history") || !strings.Contains(got, "閲覧履歴の一覧") {
+		t.Errorf("絞り込んだ一覧 =\n%s", got)
+	}
+	typeCommand(a, "fill F1 secret")
+	if got := list(); strings.Count(got, "\n") != 1 || !strings.Contains(got, ":fill F1 python") {
+		t.Errorf("引数の入力中の一覧 =\n%s", got)
+	}
+	a.handleMouse(tcell.NewEventMouse(3, 21, tcell.Button1, 0)) // 書いた引数を捨てない
+	if string(a.input) != "fill F1 secret" {
+		t.Errorf("input = %q", string(a.input))
+	}
+	typeCommand(a, "zzz")
+	if got := list(); !strings.Contains(got, "一致する候補はありません") {
+		t.Errorf("一覧 =\n%s", got)
+	}
+	for h := 4; h <= 30; h++ { // どの高さでも、上部バーと入力欄に重ならない
+		for _, w := range []int{4, 20, 80} {
+			s.SetSize(w, h)
+			typeCommand(a, "")
+			a.draw()
+			if _, top, bottom := a.layout(); bottom < top || h > 8 && bottom-top < 2 {
+				t.Errorf("%dx%d: 本文 = %d〜%d", w, h, top, bottom)
+			}
+			if !strings.HasPrefix(rowText(s, h-2, w), ":") {
+				t.Errorf("%dx%d: 入力欄 = %q", w, h, rowText(s, h-2, w))
+			}
+		}
+	}
+}
+
+// Tab は補完だけに使い、画像は切り替えない。
+func TestImageCommand(t *testing.T) {
+	a, _ := newTestApp(t, 80, 24)
+	command(a, "image off")
+	if !a.statusErr {
+		t.Errorf("画像に対応していない端末: status = %q", a.status)
+	}
+	a.gfx = &graphics{}
+	for _, tc := range []struct {
+		cmd string
+		off bool
+	}{{"image off", true}, {"image off", true}, {"image on", false}, {"image on", false}} {
+		command(a, tc.cmd)
+		if a.noImages != tc.off || a.statusErr {
+			t.Errorf("%s: noImages = %v, status = %q", tc.cmd, a.noImages, a.status)
+		}
+	}
+	for _, m := range []mode{modeView, modeURL, modeCommand} {
+		a.leaveInput()
+		if m != modeView {
+			a.enterInput(m)
+		}
+		pressTab(a, false)
+		if a.noImages || a.mode != m {
+			t.Errorf("Tab: noImages = %v, mode = %v", a.noImages, a.mode)
+		}
+	}
+}

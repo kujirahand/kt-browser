@@ -55,21 +55,35 @@ func (a *App) imagesEnabled() bool {
 }
 
 func (a *App) toggleImages() {
+	a.setImages(a.noImages)
+}
+
+func (a *App) setImages(on bool) {
 	a.digits = ""
 	if a.gfx == nil {
 		a.setError(i18n.T("この端末は画像の表示に対応していません"))
 		return
 	}
+	if on != a.noImages { // すでにその状態
+		a.setImagesStatus()
+		return
+	}
 	keep := a.keepPosition() // 画像の配置を捨てる前に、読んでいる位置を覚える
-	a.noImages = !a.noImages
+	a.noImages = !on
 	if a.noImages {
 		a.resetImages()
+	}
+	a.setImagesStatus()
+	a.rerender()
+	keep()
+}
+
+func (a *App) setImagesStatus() {
+	if a.noImages {
 		a.setStatus(i18n.T("画像をOFFにしました"))
 	} else {
 		a.setStatus(i18n.T("画像をONにしました"))
 	}
-	a.rerender()
-	keep()
 }
 
 // keepPosition は画面の先頭にある本文の位置を覚え、描き直した後にそこへ戻す関数を返す。

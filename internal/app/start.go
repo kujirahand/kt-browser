@@ -176,44 +176,23 @@ func helpPage() *Result {
 		{"Ctrl+R", i18n.T("再読込")},
 		{"Ctrl+T", i18n.T("本文のみ / ページ全体の切り替え")},
 		{"w", i18n.T("整形済みテキストの長い行の折り返しの切り替え")},
-		{"Ctrl+G, Ctrl+I", i18n.T("画像の ON / OFF の切り替え")},
+		{"Ctrl+G", i18n.T("画像の ON / OFF の切り替え")},
 		{":", i18n.T("コマンドの入力")},
 		{"Esc", i18n.T("入力の取り消し・検索の終了")},
 		{"q, Ctrl+Q", i18n.T("終了")},
 	})
 	heading(i18n.T("コマンド"))
-	writeHelpTable(&b, i18n.T("コマンド"), [][2]string{
-		{":help", i18n.T("キーとコマンドの一覧")},
-		{":back", i18n.T("戻る")},
-		{":forward", i18n.T("進む")},
-		{":reload", i18n.T("再読込")},
-		{":toggle", i18n.T("本文のみ / ページ全体の切り替え")},
-		{":wrap", i18n.T("整形済みテキストの長い行の折り返しの切り替え")},
-		{":theme, :theme sepia", i18n.T("次の（指定した）配色に切り替え")},
-		{":open URL, :o URL", i18n.T("URL を開く（または検索する）")},
-		{":find python", i18n.T("ページ内検索")},
-		{":12", i18n.T("リンク 12 を開く")},
-		{":F1", i18n.T("フォームの欄 F1 の操作")},
-		{":fill F1 python", i18n.T("フォームの欄 F1 に値を入れる")},
-		{":submit, :submit 2", i18n.T("最初の（2番目の）フォームを送信")},
-		{":bookmark", i18n.T("表示中のページをブックマークに追加")},
-		{":bookmark memo", i18n.T("メモを付けてブックマークに追加")},
-		{":bookmarks", i18n.T("ブックマークの一覧")},
-		{":unbookmark, :unbookmark 1", i18n.T("表示中のページ（リンク 01）のブックマークを削除")},
-		{":history, :history python", i18n.T("閲覧履歴の一覧（題名と URL から絞り込む）")},
-		{":clear-history", i18n.T("保存した閲覧履歴をすべて消去")},
-		{":url 1", i18n.T("リンク 01 の URL を、開かずに表示")},
-		{":copy, :copy 1", i18n.T("表示中のページ（リンク 01）の URL をコピー")},
-		{":browser, :browser 1", i18n.T("表示中のページ（リンク 01）を、OS の既定のブラウザで開く")},
-		{":download, :dl 1", i18n.T("表示中のページ・リンク 01・URL をファイルとして保存")},
-		{":clear-cache", i18n.T("保存したキャッシュをすべて消去")},
-		{":q, :quit", i18n.T("終了")},
-	})
+	var commands [][2]string
+	for _, c := range commandTable() {
+		commands = append(commands, [2]string{c.usage, c.help})
+	}
+	writeHelpTable(&b, i18n.T("コマンド"), commands)
 	heading(i18n.T("入力中のキー"))
 	writeHelpTable(&b, i18n.T("キー"), [][2]string{
 		{"Enter / Esc", i18n.T("確定 / 取り消し")},
 		{"← / →", i18n.T("カーソルの移動")},
 		{"↑ / ↓", i18n.T("以前の入力 / 次の入力")},
+		{"Tab / Shift+Tab", i18n.T("コマンドの補完 / 前の候補")},
 		{"Home / End, Ctrl+A / Ctrl+E", i18n.T("行の先頭 / 末尾")},
 		{"Backspace / Delete", i18n.T("1文字削除")},
 		{"Ctrl+U", i18n.T("行を消去")},

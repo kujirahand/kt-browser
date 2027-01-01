@@ -66,9 +66,6 @@ const maxInputRunes = 4096
 // MaxInputRunes は入力欄と同じ長さ上限で、起動引数の URL にも適用する。
 const MaxInputRunes = maxInputRunes
 
-// clear-cache などは幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "download", "bookmark", "bookmarks", "history", "wrap", "theme", "clear-cache", "clear-history"}
-
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
 	y, x0, x1 int
@@ -111,6 +108,7 @@ type App struct {
 	vimEditor         bool       // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
 	downloadDir       string
 	theme             appTheme
+	completion        completion       // コマンドの補完
 	themeName         string           // theme の元になったプリセット
 	colors            core.ColorConfig // 設定ファイルの [color]。テーマを切り替えても重ねる
 	sel               *selection
@@ -995,6 +993,8 @@ func (a *App) execCommand(text string) {
 		a.reload()
 	case core.CmdToggle:
 		a.toggle()
+	case core.CmdImage:
+		a.setImages(cmd.Value == "on")
 	case core.CmdTheme:
 		a.switchTheme(cmd.Value)
 	case core.CmdWrap:
@@ -1049,7 +1049,7 @@ func (a *App) layout() (w, top, bottom int) {
 	}
 	bottom = h - 1
 	if a.mode == modeCommand {
-		bottom = h - 3
+		bottom = h - 2 - a.candidateRows()
 	}
 	if a.mode == modeField || a.mode == modeFind {
 		bottom = h - 2
@@ -1157,6 +1157,7 @@ func (a *App) leaveInput() {
 	a.pending, a.pendingPost, a.pendingDownload = core.Target{}, nil, ""
 	a.input, a.cursor = nil, 0
 	a.editor = editor{}
+	a.completion = completion{}
 	a.inputs.reset()
 	a.clampScroll()
 }
@@ -1228,7 +1229,7 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 	case tcell.KeyCtrlT:
 		a.toggle()
 		return
-	case tcell.KeyCtrlG, tcell.KeyTab: // 端末では Ctrl+I は Tab と区別できない
+	case tcell.KeyCtrlG:
 		a.digits = ""
 		a.toggleImages()
 		return
@@ -1390,6 +1391,17 @@ func digitOf(ev *tcell.EventKey) (rune, bool) {
 }
 
 func (a *App) handleInputKey(ev *tcell.EventKey) {
+	if a.mode == modeCommand {
+		switch ev.Key() {
+		case tcell.KeyTab:
+			a.complete(1)
+			return
+		case tcell.KeyBacktab:
+			a.complete(-1)
+			return
+		}
+	}
+	a.completion = completion{}
 	switch ev.Key() {
 	case tcell.KeyEnter:
 		a.submitInput()
@@ -1562,7 +1574,7 @@ func (a *App) draw() {
 	a.drawBody(top, bottom, w)
 	a.showSelectionCursor(top, bottom, w)
 	if a.mode == modeCommand && a.inputFits(modeCommand) {
-		a.drawCandidates(h-3, w)
+		a.drawCandidates(h-2-a.candidateRows(), w)
 		a.drawInput(h-2, w, ":")
 	}
 	if a.mode == modeField && a.inputFits(modeField) {
@@ -1898,27 +1910,6 @@ func (a *App) drawInput(y, w int, prompt string) {
 		cursorX = rw.x
 	}
 	a.screen.ShowCursor(min(cursorX, w-1), y)
-}
-
-func (a *App) drawCandidates(y, w int) {
-	x := 0
-	for i, c := range commandCandidates {
-		if i > 0 {
-			x = a.drawText(x, y, w, " ", a.theme.text)
-		}
-		x0 := x
-		x = a.drawText(x, y, w, "["+c+"]", a.theme.candidate)
-		// 引数の要るコマンドは、続きを入力できるようにする
-		if prefix, ok := map[string]string{"open": "open ", "find": "find ", "url": "url ", "fill": "fill F"}[c]; ok {
-			a.addHit(y, x0, x, func() {
-				a.input = []rune(prefix)
-				a.cursor = len(a.input)
-				a.inputTruncated = false
-			})
-		} else {
-			a.addHit(y, x0, x, func() { a.execCommand(c) })
-		}
-	}
 }
 
 // 下部バーの幅による描き分け。narrowBarWidth 未満の幅では、状態メッセージの領域を残すため

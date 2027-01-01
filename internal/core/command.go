@@ -54,6 +54,8 @@ const (
 	CmdClearHistory
 	// CmdTheme は画面の配色を切り替える。
 	CmdTheme
+	// CmdImage は画像の表示を ON か OFF にする。
+	CmdImage
 )
 
 // Command は解析済みのコマンド。
@@ -62,7 +64,7 @@ type Command struct {
 	URL   string // CmdOpen・CmdDownload のときの引数（未正規化）
 	Link  int    // CmdFollow・CmdURL・CmdUnbookmark・CmdCopy・CmdExternal・CmdDownload のときのリンク番号（1以上。省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
-	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句、CmdTheme のときの名前（どちらも省くと空）
+	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句、CmdTheme のときの名前（どちらも省くと空）、CmdImage のときの "on" か "off"
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
 }
 
@@ -111,6 +113,11 @@ func ParseCommand(s string) (Command, error) {
 			return Command{}, i18n.Errorf(":theme には配色の名前を1つ指定してください（例: :theme sepia）")
 		}
 		return Command{Kind: CmdTheme, Value: strings.Join(args, "")}, nil
+	case "image":
+		if len(args) != 1 || args[0] != "on" && args[0] != "off" {
+			return Command{}, i18n.Errorf(":image には on か off を指定してください（例: :image off）")
+		}
+		return Command{Kind: CmdImage, Value: args[0]}, nil
 	case "clear-history":
 		return noArgs(CmdClearHistory)
 	case "open", "o":
