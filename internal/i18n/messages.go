@@ -893,6 +893,11 @@ var messages = map[string][3]string{
 		"请从 %s 中选择主题",
 		"테마는 %s 중에서 고르세요",
 	},
+	"テーマ: %s（保存できないため、終了するまで有効です）: %v": {
+		"Theme: %s (not saved; it lasts until you quit): %v",
+		"主题：%s（无法保存，仅在退出前有效）: %v",
+		"테마: %s (저장할 수 없어 종료할 때까지만 유지됩니다): %v",
+	},
 	"テーマ: %s": {
 		"Theme: %s",
 		"主题：%s",
@@ -963,10 +968,10 @@ var messages = map[string][3]string{
 		"输入 :theme sepia 这样的命令可切换到该配色。只输入 :theme 则切换到下一个配色。",
 		":theme sepia 처럼 입력하면 그 배색으로 전환합니다. :theme 만 입력하면 다음 배색으로 전환합니다.",
 	},
-	"起動時の配色は、設定ファイルの [color] に theme = \"sepia\" のように書きます。": {
-		"To set the theme used at startup, write theme = \"sepia\" under [color] in the configuration file.",
-		"启动时的配色可在配置文件的 [color] 中以 theme = \"sepia\" 的形式指定。",
-		"시작할 때의 배색은 설정 파일의 [color] 에 theme = \"sepia\" 처럼 적습니다.",
+	"選んだ配色は、設定ファイルの [color] の theme に保存し、次の起動でも使います。": {
+		"The theme you choose is saved as theme under [color] in the configuration file and used the next time you start KTB.",
+		"所选配色会保存到配置文件 [color] 的 theme 中，下次启动时继续使用。",
+		"선택한 배색은 설정 파일의 [color] 에 있는 theme 에 저장되어 다음에 시작할 때도 사용됩니다.",
 	},
 	"本文の文字と背景を端末の色のままにする": {
 		"Keeps the terminal's own text and background colors",
@@ -1226,6 +1231,11 @@ var messages = map[string][3]string{
 		"Write true or false for cursor_mode",
 		"请为 cursor_mode 填写 true 或 false",
 		"cursor_mode 값은 true 또는 false로 쓰세요",
+	},
+	"設定ファイルの [color] を読み取れません": {
+		"Cannot read [color] in the configuration file",
+		"无法读取配置文件中的 [color]",
+		"설정 파일의 [color] 를 읽을 수 없습니다",
 	},
 	"色の指定は、引用符で囲んで1行に書いてください": {
 		"Write color values in quotes on one line",
