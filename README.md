@@ -439,6 +439,9 @@ link = "blue"
 link_label_fg = "white"
 link_label_bg = "blue"
 
+[http]
+user_agent = "Mozilla/5.0 (compatible; ktb)"
+
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
 ```
@@ -450,6 +453,7 @@ link_label_bg = "blue"
 | `cursor_mode` in `[ui]` | Set to `true` to start pages in [cursor mode](#select-and-copy) (default `false`) |
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings) for link text and link numbers |
+| `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
 - If the environment variable `XDG_CONFIG_HOME` is set, KTB uses `$XDG_CONFIG_HOME/kt-browser/config.toml`. To use another file,

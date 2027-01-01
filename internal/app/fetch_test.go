@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -1055,5 +1056,64 @@ func TestLateBaseAfterMillionNodes(t *testing.T) {
 	got, ok, err := NewFetcher().refreshTarget(context.Background(), res)
 	if err != nil || !ok || got != "https://example.com/assets/next" {
 		t.Fatalf("refreshTarget = %q, %v, %v", got, ok, err)
+	}
+}
+
+func TestCustomUserAgent(t *testing.T) {
+	var got []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Header.Get("User-Agent"))
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/img.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write([]byte("\x89PNG\r\n\x1a\n"))
+		case "/a.zip":
+			w.Header().Set("Content-Type", "application/zip")
+			w.Write([]byte("zip"))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte("<p>ok</p>"))
+		}
+	}))
+	defer srv.Close()
+
+	a, _ := newTestApp(t, 40, 10)
+	cfg := filepath.Join(t.TempDir(), "config.toml")
+	writeFile(t, cfg, "[http]\nuser_agent = \"CustomKTB/9.9\"\n")
+	a.bookmarks.path = cfg
+	a.loadUserAgent()
+	if a.fetcher.UserAgent != "CustomKTB/9.9" {
+		t.Fatalf("UserAgent = %q, want %q", a.fetcher.UserAgent, "CustomKTB/9.9")
+	}
+
+	if _, err := a.fetcher.Fetch(srv.URL + "/"); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	pageURL, _ := url.Parse(srv.URL + "/")
+	if _, err := a.fetcher.FetchImage(context.Background(), srv.URL+"/img.png", pageURL); err != nil {
+		t.Fatalf("FetchImage: %v", err)
+	}
+	if _, err := a.fetcher.Download(context.Background(), srv.URL+"/a.zip", t.TempDir()); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 3 {
+		t.Fatalf("requests = %v", got)
+	}
+	for i, ua := range got {
+		if ua != "CustomKTB/9.9" {
+			t.Errorf("request %d User-Agent = %q, want %q", i, ua, "CustomKTB/9.9")
+		}
+	}
+
+	// 不正な値（制御文字など）では既存の設定を上書きしない
+	writeFile(t, cfg, "[http]\nuser_agent = \"bad\\r\\nX: 1\"\n")
+	a.loadUserAgent()
+	if a.fetcher.UserAgent != "CustomKTB/9.9" {
+		t.Errorf("不正な user_agent で上書きされた: %q", a.fetcher.UserAgent)
 	}
 }

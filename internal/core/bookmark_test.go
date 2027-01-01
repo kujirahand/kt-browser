@@ -264,3 +264,30 @@ func TestParseDownloadDir(t *testing.T) {
 		t.Errorf("list = %v, %v", list, err)
 	}
 }
+
+func TestParseUserAgent(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want string
+		bad  bool
+	}{
+		{"", "", false},
+		{"[ui]\nlanguage = \"ja\"\n", "", false},
+		{"[http]\nuser_agent = \"MyBrowser/1.0\" # comment\n", "MyBrowser/1.0", false},
+		{"[http]\nUser_Agent = 'Custom/2.0'\n", "Custom/2.0", false},
+		{"http.user_agent = \"Dot/1.0\"\n", "Dot/1.0", false},
+		{"[other]\nuser_agent = \"Other/1.0\"\n", "", false},
+		{"[http]\nuser_agent = \"bad\\r\\nInjected: 1\"\n", "", true},
+		{"[http]\nuser_agent = 1\n", "", true},
+		{"[http]\nuser_agent = \"\"\"Multi\"\"\"\n", "", true},
+		{"[http\n", "", true},
+	} {
+		if got, err := ParseUserAgent(c.src); got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: %q, %v", c.src, got, err)
+		}
+	}
+	// user_agent の誤りで、ブックマークまで使えなくしない
+	if list, err := ParseBookmarks("[http]\nuser_agent = 1\n[bookmark]\n0 = {\"url\" = \"https://b.test/\"}\n"); err != nil || len(list) != 1 {
+		t.Errorf("list = %v, %v", list, err)
+	}
+}

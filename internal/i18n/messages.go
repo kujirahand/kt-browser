@@ -812,6 +812,11 @@ var messages = map[string][3]string{
 		"请将 download_dir 的值用引号括起来写在一行内",
 		"download_dir 값은 따옴표로 묶어 한 줄에 쓰세요",
 	},
+	"user_agent の値は、引用符で囲んで1行に書いてください": {
+		"Write the value of user_agent in quotes on one line",
+		"请将 user_agent 的值用引号括起来写在一行内",
+		"user_agent 값은 따옴표로 묶어 한 줄에 쓰세요",
+	},
 	":%s にはリンク番号か URL を指定してください（例: :%s 1）": {
 		":%s takes a link number or URL (e.g. :%s 1)",
 		":%s 请指定链接编号或网址（例如 :%s 1）",

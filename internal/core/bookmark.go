@@ -22,6 +22,7 @@ var (
 	ErrFrontPage        = i18n.Error("FrontPage の値は、引用符で囲んで1行に書いてください")
 	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
 	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
+	ErrUserAgent        = i18n.Error("user_agent の値は、引用符で囲んで1行に書いてください")
 	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
 )
 
@@ -52,6 +53,8 @@ type configFile struct {
 	badCursorMode  bool        // cursor_mode が true / false でない
 	downloadDir    string      // [ui] の download_dir
 	badDownloadDir bool        // download_dir が、1行に書いた文字列でない
+	userAgent      string      // [http] の user_agent
+	badUserAgent   bool        // user_agent が、1行に書いた文字列でないか制御文字を含む
 	colors         ColorConfig // [color] の色の指定
 	badColor       bool        // [color] の値が、1行に書いた文字列でない
 }
@@ -64,9 +67,9 @@ type bookmarkLine struct {
 // parseConfig は src を読む。書き換えると壊すおそれのある形なら、エラーを返す。
 func parseConfig(src string) (*configFile, error) {
 	c := &configFile{header: -1, last: -1}
-	table, root := false, true // [bookmark] の中か、最初の見出しより前か
-	ui, color := false, false  // [ui]・[color] の中か
-	quote, depth := "", 0      // 行をまたいで開いている文字列の引用符と、括弧の数
+	table, root := false, true                // [bookmark] の中か、最初の見出しより前か
+	ui, color, httpSec := false, false, false // [ui]・[color]・[http] の中か
+	quote, depth := "", 0                     // 行をまたいで開いている文字列の引用符と、括弧の数
 	for line := range strings.Lines(src) {
 		n := len(c.lines)
 		c.lines = append(c.lines, line)
@@ -102,6 +105,7 @@ func parseConfig(src string) (*configFile, error) {
 			table = keys[0] == "bookmark"
 			ui = keys[0] == "ui" && len(keys) == 1 && !array
 			color = keys[0] == "color" && len(keys) == 1 && !array
+			httpSec = keys[0] == "http" && len(keys) == 1 && !array
 			if table {
 				if array || len(keys) > 1 || c.header >= 0 {
 					return nil, ErrBookmarkTable
@@ -132,6 +136,15 @@ func parseConfig(src string) (*configFile, error) {
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "download_dir") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, after, ok := parseConfigString(rest)
 			c.downloadDir, c.badDownloadDir = strings.TrimSpace(value), !ok || !blankOrComment(after)
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "user_agent") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, after, ok := parseConfigString(rest)
+			trimmed := strings.TrimSpace(value)
+			if !ok || !blankOrComment(after) || hasHeaderControl(trimmed) {
+				c.userAgent, c.badUserAgent = "", true
+			} else {
+				c.userAgent, c.badUserAgent = trimmed, false
+			}
 		}
 		if color && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "color" {
 			var dst *string
@@ -411,6 +424,28 @@ func ParseDownloadDir(src string) (string, error) {
 		return "", err
 	}
 	return c.downloadDir, nil
+}
+
+// ParseUserAgent は設定ファイルの内容 src から、[http] の user_agent を返す。なければ空文字。
+func ParseUserAgent(src string) (string, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badUserAgent {
+		err = ErrUserAgent
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.userAgent, nil
+}
+
+// hasHeaderControl は HTTP ヘッダー値に含められない制御文字があれば true を返す。
+func hasHeaderControl(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseColors は設定ファイルの内容 src から、[color] の色の指定を返す。

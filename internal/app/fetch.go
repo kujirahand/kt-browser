@@ -83,6 +83,7 @@ func (r *Result) IsHTML() bool {
 // Fetcher はページを取得する。ゼロ値ではなく NewFetcher で作る。
 type Fetcher struct {
 	Client             *http.Client
+	UserAgent          string        // 空なら既定の UserAgent を使う
 	Timeout            time.Duration // Fetch 全体の期限（0 以下なら DefaultTimeout）
 	DownloadTimeout    time.Duration // Download 全体の期限（0 以下なら DefaultDownloadTimeout）
 	MaxBodySize        int64
@@ -323,7 +324,11 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 	if err != nil {
 		return nil, nil, i18n.Error("URLが不正です")
 	}
-	req.Header.Set("User-Agent", UserAgent)
+	ua := f.UserAgent
+	if ua == "" {
+		ua = UserAgent
+	}
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", accept)
 	if reval != nil && post == nil {
 		if reval.ETag != "" {
@@ -903,4 +908,15 @@ func metaRefreshContent(n *html.Node) (string, bool) {
 		return content, true
 	}
 	return "", false
+}
+
+// loadUserAgent は設定ファイルの [http] user_agent を読み込んで Fetcher に設定する。読めなければ既定のままにする。
+func (a *App) loadUserAgent() {
+	src, err := a.bookmarks.read(a.bookmarks.path)
+	if err != nil {
+		return
+	}
+	if ua, err := core.ParseUserAgent(src); err == nil {
+		a.fetcher.UserAgent = ua
+	}
 }
