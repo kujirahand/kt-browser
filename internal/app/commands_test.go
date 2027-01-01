@@ -170,3 +170,65 @@ func TestImageCommand(t *testing.T) {
 		}
 	}
 }
+
+// 引数を補っている間に候補の行をクリックしても、引数を捨てて実行しない（PR #116 の指摘）。
+func TestClickKeepsCompletedArgument(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		tabs     int
+	}{{"theme ", "theme default", 1}, {"theme", "theme default", 2}, {"theme se", "theme sepia", 1}, {"image o", "image off", 2}} {
+		a, _ := newTestApp(t, 80, 24)
+		typeCommand(a, tc.in)
+		for range tc.tabs {
+			pressTab(a, false)
+		}
+		a.draw()
+		a.handleMouse(tcell.NewEventMouse(3, 21, tcell.Button1, 0))
+		if a.mode != modeCommand || string(a.input) != tc.want || a.themeName != "default" {
+			t.Errorf("%q: mode = %v, input = %q, テーマ = %q", tc.in, a.mode, string(a.input), a.themeName)
+		}
+	}
+
+	// コマンドの名前を選んでいる間は、"fill F" のように空白を含んでいても、クリックしたものを選べる
+	a, s := newTestApp(t, 80, 24)
+	typeCommand(a, "fi")
+	pressTab(a, false)
+	pressTab(a, false)
+	if string(a.input) != "fill F" {
+		t.Fatalf("input = %q", string(a.input))
+	}
+	a.draw()
+	if !strings.HasPrefix(rowText(s, 20, 80), " :find") {
+		t.Fatalf("候補 = %q", rowText(s, 20, 80))
+	}
+	a.handleMouse(tcell.NewEventMouse(3, 20, tcell.Button1, 0))
+	if string(a.input) != "find " {
+		t.Errorf("input = %q", string(a.input))
+	}
+}
+
+// 補完でも、入力の文字数の上限を超えない（PR #116 の指摘）。
+func TestCompleteKeepsInputLimit(t *testing.T) {
+	for _, tc := range []struct {
+		word, want string
+		pad        int
+	}{
+		{"his", "his", maxInputRunes - 3},
+		{"his", "history", maxInputRunes - 7},
+		{"his", "his", maxInputRunes - 6},
+		{"theme se", "theme se", maxInputRunes - 8},
+		{"clear-", "clear-", maxInputRunes - 6}, // 順に選ぶとき
+	} {
+		a, _ := newTestApp(t, 80, 24)
+		a.enterCommandMode()
+		pad := strings.Repeat(" ", tc.pad)
+		a.insertInput([]rune(pad + tc.word))
+		pressTab(a, false)
+		if got := string(a.input); got != pad+tc.want || a.cursor != len(a.input) || a.inputTruncated {
+			t.Errorf("%q（空白 %d）: %d 文字, 末尾 %q", tc.word, tc.pad, len(a.input), strings.TrimLeft(got, " "))
+		}
+		if a.statusErr != (tc.word == tc.want) {
+			t.Errorf("%q（空白 %d）: status = %q", tc.word, tc.pad, a.status)
+		}
+	}
+}

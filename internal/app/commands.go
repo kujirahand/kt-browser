@@ -189,8 +189,14 @@ func (a *App) complete(step int) {
 	a.setCommand(texts[i])
 }
 
+// setCommand は入力を text に置き換える。上限を超えるなら、途中で切らずに元の入力を残す。
 func (a *App) setCommand(text string) {
-	a.input = []rune(text)
+	input := []rune(text)
+	if len(input) > maxInputRunes {
+		a.setError(i18n.T("入力は %d 文字までです", maxInputRunes))
+		return
+	}
+	a.input = input
 	a.cursor = len(a.input)
 	a.inputTruncated = false
 }
@@ -296,9 +302,13 @@ func (a *App) drawCandidates(y, w int) {
 
 // choose は、クリックしたコマンドを実行する。引数が必要なら、続きを入力できるようにする。
 func (a *App) choose(c candidate) {
-	_, _, rest := splitCommand(string(a.input))
+	text := string(a.input)
+	if a.choosing() {
+		text = a.completion.base // 名前を選んでいる間の "open " などの空白を、引数の入力とみなさない
+	}
+	_, _, rest := splitCommand(text)
 	switch {
-	case c.names == nil || rest != "" && !a.choosing() && !a.inputTruncated:
+	case c.names == nil || rest != "" && !a.inputTruncated:
 		// 引数を書いている途中。書いた引数を捨てて実行しない
 	case c.prefix != "":
 		a.setCommand(c.filled())
