@@ -50,12 +50,13 @@ func run(args []string) int {
 	// -no-images / --no-images、-h / --help の両方に対応できる。
 	noImages := fs.Bool("no-images", false, i18n.T("画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）"))
 	noCache := fs.Bool("no-cache", false, i18n.T("キャッシュを使わない"))
+	format := fs.String("format", "", i18n.T("標準入力（-）の形式（auto / html / markdown / text）"))
 	showVersion := fs.Bool("version", false, i18n.T("バージョンを表示する"))
 	fs.Usage = func() {
 		out := fs.Output()
 		// インストーラーは kt-browser、手元のビルドは ktb という名前なので、起動された名前を示す
 		name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
-		fmt.Fprintln(out, i18n.T("使い方: %s [オプション] [URL または検索語句]", name))
+		fmt.Fprintln(out, i18n.T("使い方: %s [オプション] [URL または検索語句 | -]", name))
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, i18n.T("オプション:"))
 		fs.PrintDefaults()
@@ -82,17 +83,36 @@ func run(args []string) int {
 		return 2
 	}
 
+	if *format != "" && (fs.NArg() != 1 || fs.Arg(0) != "-") {
+		fmt.Fprintln(os.Stderr, "ktb:", i18n.T("-format は標準入力（-）と組み合わせて指定してください"))
+		return 2
+	}
+
 	opts := app.Options{NoImages: *noImages, NoCache: *noCache, Docs: docs}
 	if fs.NArg() == 1 {
-		if utf8.RuneCountInString(fs.Arg(0)) > app.MaxInputRunes {
-			fmt.Fprintln(os.Stderr, "ktb:", i18n.T("URL は %d 文字までです", app.MaxInputRunes))
-			return 2
-		}
-		var err error
-		opts.Start, err = core.ResolveInput(fs.Arg(0), nil)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
-			return 2
+		if fs.Arg(0) == "-" {
+			inFormat, err := app.ParseInputFormat(*format)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
+				return 2
+			}
+			res, err := app.ReadStdin(os.Stdin, inFormat)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
+				return 1
+			}
+			opts.Stdin = res
+		} else {
+			if utf8.RuneCountInString(fs.Arg(0)) > app.MaxInputRunes {
+				fmt.Fprintln(os.Stderr, "ktb:", i18n.T("URL は %d 文字までです", app.MaxInputRunes))
+				return 2
+			}
+			var err error
+			opts.Start, err = core.ResolveInput(fs.Arg(0), nil)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
+				return 2
+			}
 		}
 	}
 	if err := app.Run(opts); err != nil {

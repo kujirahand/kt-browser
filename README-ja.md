@@ -97,12 +97,23 @@ just run https://example.com    # go run . https://example.com
 使い方（インストーラーで入れた場合のコマンド名は `kt-browser`）:
 
 ```text
-ktb [オプション] [URL または検索語句]
+ktb [オプション] [URL または検索語句 | -]
 
+  -format 形式              標準入力（-）の形式（auto / html / markdown / text）
   -no-cache, --no-cache     キャッシュを使わない
   -no-images, --no-images   画像を OFF にして起動する（取得もしない）
   -version, --version       バージョンを表示する
   -h, --help                ヘルプを表示する
+```
+
+引数に `-` を指定すると、標準入力から受け取った文書を端末 UI で閲覧できます。表示後もスクロールやページ内検索、リンクの移動を使えます。
+`-format` を省略したとき（または `auto`）は HTML かプレーンテキストかを自動で判定します。Markdown として整形したいときは `-format markdown`（または `md`）を指定します。
+入力と変換後の文書には 5 MiB の上限があり、Markdown から生成した HTML も対象です。
+
+```sh
+cat doc.html | kt-browser -
+cat README.md | kt-browser -format md -
+cat notes.txt | kt-browser -format text -
 ```
 
 URL を省略すると、検索ボックスなどのある起動画面を表示します。別のページにするには、[起動直後のページ](#起動直後のページ)を
@@ -644,7 +655,7 @@ FrontPage = "~/notes/memo.md"
 見出しや表を整形して表示し、リンクの移動と[ページ内検索](#ページ内検索)も使えます。エディターで編集しながら `Ctrl+R` で読み直せます。
 使える記法と大きさの上限は、[起動直後のページ](#起動直後のページ)と同じです。画像の記法と、ほかの Markdown ファイルへの相対リンクには対応していません。
 
-`kt-browser memo.md` のように、コマンドの引数やアドレス欄で手元のファイルを開くことはできません。Web 上の Markdown ファイルは整形せず、
+`kt-browser memo.md` のように、コマンドの引数やアドレス欄で手元のファイルを開くことはできませんが、標準入力からパイプで渡すことはできます（`cat memo.md | kt-browser -format md -`）。Web 上の Markdown ファイルは整形せず、
 `text/plain` で配信されているもの（GitHub の Raw など）を、そのままの文字で表示します。
 
 ## 段階計画

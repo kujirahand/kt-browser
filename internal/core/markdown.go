@@ -68,15 +68,17 @@ func MarkdownTemplateToHTML(src string, link func(string) string, vars map[strin
 				m.out.WriteString("<" + tag + ">\n")
 				m.list = tag
 			}
-			m.item, m.text = true, item[2]
+			m.item = true
 			if tag == "ol" { // KTB は ol の番号を表示しないので、文字として残す
-				m.text = item[1] + " " + item[2]
+				m.text.WriteString(item[1])
+				m.text.WriteByte(' ')
 			}
+			m.text.WriteString(item[2])
 		default:
-			if m.text == "" && !strings.HasPrefix(line, " ") {
+			if m.text.Len() == 0 && !strings.HasPrefix(line, " ") {
 				m.closeList() // 空行の後の、字下げのない段落
 			}
-			m.text = joinLines(m.text, trimmed)
+			m.joinLine(trimmed)
 		}
 	}
 	m.closeList()
@@ -95,20 +97,21 @@ var (
 type markdown struct {
 	out  strings.Builder
 	link func(string) string
-	text string // 組み立て中の段落か、箇条書きの項目
-	item bool   // text は箇条書きの項目
-	list string // 開いている箇条書きの要素名
+	text strings.Builder // 長い段落でも、行を足すたびに全体をコピーしない
+	item bool            // text は箇条書きの項目
+	list string          // 開いている箇条書きの要素名
 }
 
 func (m *markdown) flush() {
-	if m.text != "" {
+	if m.text.Len() != 0 {
 		tag := "p"
 		if m.item {
 			tag = "li"
 		}
-		fmt.Fprintf(&m.out, "<%s>%s</%s>\n", tag, m.inline(m.text), tag)
+		fmt.Fprintf(&m.out, "<%s>%s</%s>\n", tag, m.inline(m.text.String()), tag)
 	}
-	m.text, m.item = "", false
+	m.text.Reset()
+	m.item = false
 }
 
 func (m *markdown) closeList() {
@@ -148,17 +151,16 @@ func (m *markdown) inline(s string) string {
 	return b.String()
 }
 
-// joinLines は段落の途中の改行をつなぐ。全角文字の間に空白を入れると、日本語の文の途中が空いて見える。
-func joinLines(a, b string) string {
-	if a == "" {
-		return b
+// joinLine は段落の途中の改行をつなぐ。全角文字の間に空白を入れると、日本語の文の途中が空いて見える。
+func (m *markdown) joinLine(line string) {
+	if m.text.Len() != 0 {
+		last, _ := utf8.DecodeLastRuneInString(m.text.String())
+		first, _ := utf8.DecodeRuneInString(line)
+		if RuneWidth(last) != 2 || RuneWidth(first) != 2 {
+			m.text.WriteByte(' ')
+		}
 	}
-	last, _ := utf8.DecodeLastRuneInString(a)
-	first, _ := utf8.DecodeRuneInString(b)
-	if RuneWidth(last) == 2 && RuneWidth(first) == 2 {
-		return a + b
-	}
-	return a + " " + b
+	m.text.WriteString(line)
 }
 
 // headingID は GitHub と同じ規則で見出しの id を作る。例: "Main content and tables" は "main-content-and-tables"。

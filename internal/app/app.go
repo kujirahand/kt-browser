@@ -23,6 +23,7 @@ import (
 // Options は起動時の設定。
 type Options struct {
 	Start    core.Target // 最初に開く移動先（URL が空なら起動画面を出す）
+	Stdin    *Result     // 標準入力（ktb -）から読み取ったページ。nil でなければ最初に表示する
 	NoImages bool        // 画像を OFF にして始める
 	NoCache  bool        // キャッシュを使わない
 	Docs     fs.FS       // 起動画面（docs/FrontPage*.md）と、そこから開く README
@@ -97,9 +98,10 @@ type App struct {
 	fetcher    *Fetcher
 	history    core.History
 	docs       fs.FS
-	wrapPre    bool // <pre> の長い行を折り返す
-	noImages   bool // 画像を OFF にしている（端末が対応していないときは gfx が nil）
-	noCache    bool // キャッシュを使わない
+	stdin      *Result // 標準入力から読み取ったページ（ktb - で起動したときだけ保持する）
+	wrapPre    bool    // <pre> の長い行を折り返す
+	noImages   bool    // 画像を OFF にしている（端末が対応していないときは gfx が nil）
+	noCache    bool    // キャッシュを使わない
 	imageCache *decodedImageCache
 	snaps      map[int]*pageSnap
 	snapOrder  []int
@@ -199,6 +201,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		screen:      s,
 		fetcher:     f,
 		docs:        opts.Docs,
+		stdin:       opts.Stdin,
 		noImages:    opts.NoImages,
 		noCache:     opts.NoCache,
 		imageCache:  imgCache,
@@ -216,7 +219,9 @@ func newApp(s tcell.Screen, opts Options) *App {
 
 func (a *App) run(start core.Target) {
 	defer a.saveReading()
-	if start.URL != "" {
+	if a.stdin != nil {
+		a.openApproved(stdinURL)
+	} else if start.URL != "" {
 		a.visit(start)
 	} else {
 		a.openFrontPage()
@@ -1590,6 +1595,11 @@ func (a *App) topBarText() string {
 			name = i18n.T("ヘルプ")
 		case bookmarksName:
 			name = i18n.T("ブックマーク")
+		case stdinName:
+			if a.page != nil && a.page.Title != "" {
+				return redactAuthorities(a.page.Title) + " | " + i18n.T("標準入力")
+			}
+			name = i18n.T("標準入力")
 		}
 		if a.onVisits() {
 			name = i18n.T("閲覧履歴")
