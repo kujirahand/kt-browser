@@ -25,6 +25,8 @@ const (
 	themesURL     = startURL + themesName
 	historyName   = "history" // 絞り込むときは "?q=語句" が付く
 	historyURL    = startURL + historyName
+	stdinName     = "stdin"
+	stdinURL      = startURL + stdinName
 	githubURL     = "https://github.com/kujirahand/kt-browser/blob/main/"
 )
 
@@ -47,6 +49,9 @@ func (a *App) builtinPage(target string) (*Result, bool) {
 	}
 	if name == bookmarksName {
 		return a.bookmarksPage(), true
+	}
+	if name == stdinName && a.stdin != nil {
+		return a.stdin, true
 	}
 	if query, ok := visitsQuery(target); ok {
 		return a.visitsPage(withoutFragment(target), query), true

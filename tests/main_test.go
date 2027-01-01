@@ -59,6 +59,12 @@ func raceEnabled() bool {
 // runKTB は ktb を起動し、終了コード・標準出力・標準エラー出力を返す。
 func runKTB(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
+	return runKTBWithStdin(t, nil, args...)
+}
+
+// runKTBWithStdin は標準入力 stdin を渡して ktb を起動し、終了コード・標準出力・標準エラー出力を返す。
+func runKTBWithStdin(t *testing.T, stdin []byte, args ...string) (int, string, string) {
+	t.Helper()
 	// go test は、ここで参照したファイルが変わると結果を使い回さない。main.go は import していないので、
 	// 参照しておかないと、変更してもキャッシュされた古い結果が出る
 	if _, err := os.Stat("../main.go"); err != nil {
@@ -67,6 +73,9 @@ func runKTB(t *testing.T, args ...string) (int, string, string) {
 	cmd := exec.Command(binary, args...)
 	// 利用者の設定ファイルや環境の言語に左右されないよう、原文の日本語にそろえる
 	cmd.Env = append(os.Environ(), "KTB_CONFIG_FILE="+os.DevNull, "LANGUAGE=ja")
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -123,7 +132,28 @@ func TestRunVersion(t *testing.T) {
 
 func TestRunHelpIncludesNoCache(t *testing.T) {
 	code, _, stderr := runKTB(t, "--help")
-	if code != 0 || !strings.Contains(stderr, "-no-cache") {
+	if code != 0 || !strings.Contains(stderr, "-no-cache") || !strings.Contains(stderr, "-format") {
 		t.Errorf("run(--help) = %d, %q", code, stderr)
+	}
+}
+
+func TestRunStdinArgs(t *testing.T) {
+	// -format に未対応の値
+	code, _, stderr := runKTBWithStdin(t, []byte("hi"), "-format", "unknown", "-")
+	if code != 2 || !strings.Contains(stderr, "未対応の形式") {
+		t.Errorf("invalid format: code=%d stderr=%q", code, stderr)
+	}
+	// -format を "-" なしで指定
+	for _, args := range [][]string{{"-format", "md"}, {"-format", "html", "https://example.com"}} {
+		code, _, stderr = runKTB(t, args...)
+		if code != 2 || !strings.Contains(stderr, "-format") {
+			t.Errorf("format without '-': args=%v code=%d stderr=%q", args, code, stderr)
+		}
+	}
+	// サイズ上限を超える標準入力は、端末を開く前に終了コード 1 で拒否する
+	tooBig := bytes.Repeat([]byte("a"), int(app.DefaultMaxBodySize)+1)
+	code, _, stderr = runKTBWithStdin(t, tooBig, "-")
+	if code != 1 || !strings.Contains(stderr, app.ErrTooLarge.Error()) {
+		t.Errorf("too large stdin: code=%d stderr=%q", code, stderr)
 	}
 }
