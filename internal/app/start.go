@@ -21,6 +21,8 @@ const (
 	helpURL       = startURL + helpName
 	bookmarksName = "bookmarks"
 	bookmarksURL  = startURL + bookmarksName
+	historyName   = "history" // 絞り込むときは "?q=語句" が付く
+	historyURL    = startURL + historyName
 	githubURL     = "https://github.com/kujirahand/kt-browser/blob/main/"
 )
 
@@ -40,6 +42,9 @@ func (a *App) builtinPage(target string) (*Result, bool) {
 	}
 	if name == bookmarksName {
 		return a.bookmarksPage(), true
+	}
+	if query, ok := visitsQuery(target); ok {
+		return a.visitsPage(withoutFragment(target), query), true
 	}
 	if a.docs == nil || !slices.Contains(readmes, name) {
 		return nil, false
@@ -194,6 +199,8 @@ func helpPage() *Result {
 		{":bookmark memo", i18n.T("メモを付けてブックマークに追加")},
 		{":bookmarks", i18n.T("ブックマークの一覧")},
 		{":unbookmark, :unbookmark 1", i18n.T("表示中のページ（リンク 01）のブックマークを削除")},
+		{":history, :history python", i18n.T("閲覧履歴の一覧（題名と URL から絞り込む）")},
+		{":clear-history", i18n.T("保存した閲覧履歴をすべて消去")},
 		{":url 1", i18n.T("リンク 01 の URL を、開かずに表示")},
 		{":copy, :copy 1", i18n.T("表示中のページ（リンク 01）の URL をコピー")},
 		{":browser, :browser 1", i18n.T("表示中のページ（リンク 01）を、OS の既定のブラウザで開く")},

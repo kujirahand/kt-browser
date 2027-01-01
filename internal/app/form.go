@@ -131,7 +131,7 @@ func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
 	a.editing, a.editLabel = ref, fmt.Sprintf("F%d %s", number, f.DisplayName())
 	a.input, a.cursor = value, len(value)
 	a.setStatus(i18n.T("Enter で確定、Esc で取り消し"))
-	if a.onStartPage() {
+	if a.onStartPage() || a.onVisits() {
 		a.setStatus(i18n.T("Enter で検索、Esc で取り消し"))
 	}
 }
@@ -145,8 +145,8 @@ func (a *App) commitField(text string) {
 	a.formValues.Set(a.page.Forms, ref, core.FieldValue{Text: text})
 	a.setStatus("")
 	a.rerender()
-	// 起動画面の欄は検索ボックスだけなので、送信ボタンを押さなくても検索する
-	if a.onStartPage() && strings.TrimSpace(text) != "" {
+	// 起動画面と閲覧履歴の欄は検索ボックスだけなので、送信ボタンを押さなくても検索する。閲覧履歴は、空にすると絞り込みをやめる
+	if a.onStartPage() && strings.TrimSpace(text) != "" || a.onVisits() {
 		a.submit(core.FieldRef{Form: ref.Form, Field: -1})
 	}
 }
@@ -198,6 +198,11 @@ func (a *App) submit(ref core.FieldRef) {
 		if err := a.openInput(a.page.Forms[box.Form].Fields[box.Field].CurrentText(a.formValues, box)); err != nil {
 			a.setError(err.Error())
 		}
+		return
+	}
+	if a.onVisits() { // 送信しないので、確認もしない
+		box := core.FieldRef{Form: ref.Form}
+		a.openVisits(a.page.Forms[box.Form].Fields[box.Field].CurrentText(a.formValues, box))
 		return
 	}
 	page := a.currentURL()

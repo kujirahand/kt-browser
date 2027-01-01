@@ -56,10 +56,12 @@ go test -race ./... -count=1
 | `internal/core/selection.go` | 選択範囲の文字の取り出し |
 | `internal/core/anchor.go` | ページ内リンク（`#...`）の移動先の行 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
+| `internal/core/visits.go` | 閲覧履歴（`:history`）の読み書きの形式・検索と、記録してよい URL の判定 |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
 | `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
+| `internal/app/visits.go` | 閲覧履歴の記録・保存・一覧。戻る・進むの履歴（`core/history.go`）とは別のもの |
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
 | `internal/app/selection.go` | キーとマウスでの選択 |
@@ -215,6 +217,14 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
   読み取れない形なら書き換えない
 - 認証情報を含む可能性がある URL は保存しない（`savableURL`）。送信を承認した URL も、保存までは承認されていない
 - `newApp` のブックマークはメモリ上だけで、設定ファイルを使うのは `Run` だけ。テストから利用者の設定を読み書きしない
+
+### 閲覧履歴
+
+- 自動で残るので、ブックマークより広く除く（`recordableURL`、`core.RecordableURL`）。送信を承認した URL は転送先も、POST の結果も記録しない
+- 一覧や検索欄の操作では通信しない。検索の語句も、どこにも送らない
+- 読めない行があるファイルは、別の種類のファイルかもしれないので書き換えない
+- `save_history` を読み取れないときは、ファイルに残さない
+- `newApp` の閲覧履歴はメモリ上だけで、保存ファイルを使うのは `Run` だけ。テストから利用者の履歴を読み書きしない
 
 ### ページ内検索
 

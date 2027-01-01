@@ -21,6 +21,7 @@ var (
 	ErrBookmarkTable    = i18n.Error("設定ファイルの [bookmark] を読み取れません")
 	ErrFrontPage        = i18n.Error("FrontPage の値は、引用符で囲んで1行に書いてください")
 	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
+	ErrSaveHistory      = i18n.Error("save_history の値は true か false を書いてください")
 	ErrEditor           = i18n.Error("editor の値は \"nano\" か \"vim\" を書いてください")
 	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
 	ErrUserAgent        = i18n.Error("user_agent の値は、引用符で囲んで1行に書いてください")
@@ -53,6 +54,8 @@ type configFile struct {
 	badFrontPage   bool        // FrontPage が、1行に書いた文字列でない
 	cursorMode     bool        // [ui] の cursor_mode
 	badCursorMode  bool        // cursor_mode が true / false でない
+	noHistory      bool        // [ui] の save_history が false
+	badSaveHistory bool        // save_history が true / false でない
 	editor         string      // [ui] の editor
 	badEditor      bool        // editor が "nano" でも "vim" でもない
 	downloadDir    string      // [ui] の download_dir
@@ -138,6 +141,10 @@ func parseConfig(src string) (*configFile, error) {
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "cursor_mode") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, ok := parseConfigBool(rest)
 			c.cursorMode, c.badCursorMode = value, !ok
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "save_history") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
+			value, ok := parseConfigBool(rest)
+			c.noHistory, c.badSaveHistory = !value, !ok
 		}
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "editor") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, after, ok := parseConfigString(rest)
@@ -427,6 +434,22 @@ func ParseCursorMode(src string) (bool, error) {
 		return false, err
 	}
 	return c.cursorMode, nil
+}
+
+// ParseSaveHistory は設定ファイルの内容 src から、閲覧履歴をファイルに残すか（[ui] の save_history）を返す。なければ true。
+// 残さない指定を読めないまま保存しないよう、ファイル全体を読めないときも、save_history を書いた形跡があればエラーにする。
+func ParseSaveHistory(src string) (bool, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		if strings.Contains(strings.ToLower(src), "save_history") {
+			return false, err
+		}
+		return true, nil
+	}
+	if c.badSaveHistory {
+		return false, ErrSaveHistory
+	}
+	return !c.noHistory, nil
 }
 
 // ParseEditor は設定ファイルの内容 src から、textarea の編集の操作（[ui] の editor）を返す。"nano" か "vim" で、なければ "nano"。

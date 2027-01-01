@@ -793,6 +793,81 @@ var messages = map[string][3]string{
 		"添加书签并附上备注",
 		"메모와 함께 북마크에 추가",
 	},
+	"閲覧履歴のファイルの形式が正しくありません": {
+		"The history file is not in the expected format",
+		"浏览历史文件的格式不正确",
+		"방문 기록 파일의 형식이 올바르지 않습니다",
+	},
+	"save_history の値は true か false を書いてください": {
+		"Write true or false for save_history",
+		"请为 save_history 填写 true 或 false",
+		"save_history 값은 true 또는 false로 쓰세요",
+	},
+	"閲覧履歴を保存できません: %v": {
+		"Cannot save the history: %v",
+		"无法保存浏览历史：%v",
+		"방문 기록을 저장할 수 없습니다: %v",
+	},
+	"閲覧履歴を消去できません: %v": {
+		"Cannot clear the history: %v",
+		"无法清除浏览历史：%v",
+		"방문 기록을 지울 수 없습니다: %v",
+	},
+	"閲覧履歴を消去しました": {
+		"Cleared the history",
+		"已清除浏览历史",
+		"방문 기록을 지웠습니다",
+	},
+	"閲覧履歴": {
+		"History",
+		"浏览历史",
+		"방문 기록",
+	},
+	"設定を読み込めないため、閲覧履歴をファイルに保存していません: %v": {
+		"The history is not being saved to a file because the settings cannot be read: %v",
+		"无法读取设置，因此未将浏览历史保存到文件：%v",
+		"설정을 읽을 수 없어 방문 기록을 파일에 저장하지 않습니다: %v",
+	},
+	"この閲覧履歴は、終了すると消えます。": {
+		"This history is gone when you quit.",
+		"退出后此浏览历史将消失。",
+		"이 방문 기록은 종료하면 사라집니다.",
+	},
+	"閲覧履歴を読み込めません: %v": {
+		"Cannot read the history: %v",
+		"无法读取浏览历史：%v",
+		"방문 기록을 읽을 수 없습니다: %v",
+	},
+	"一致する閲覧履歴はありません。": {
+		"No matching history.",
+		"没有匹配的浏览历史。",
+		"일치하는 방문 기록이 없습니다.",
+	},
+	"閲覧履歴はありません。": {
+		"No history.",
+		"没有浏览历史。",
+		"방문 기록이 없습니다.",
+	},
+	"新しい %d 件だけを表示しています（全 %d 件）。:history 語句 で絞り込めます。": {
+		"Showing only the newest %d of %d. Type :history TEXT to narrow them down.",
+		"仅显示最新的 %d 条（共 %d 条）。输入 :history 关键词 可筛选。",
+		"최신 %d건만 표시합니다(전체 %d건). :history 검색어 로 좁힐 수 있습니다.",
+	},
+	":clear-history と入力すると、閲覧履歴をすべて消去します。": {
+		"Type :clear-history to clear all history.",
+		"输入 :clear-history 可清除所有浏览历史。",
+		":clear-history 를 입력하면 방문 기록을 모두 지웁니다.",
+	},
+	"閲覧履歴の一覧（題名と URL から絞り込む）": {
+		"List the history (matching a title or URL)",
+		"浏览历史列表（按标题和网址筛选）",
+		"방문 기록 목록(제목과 URL로 좁히기)",
+	},
+	"保存した閲覧履歴をすべて消去": {
+		"Clear all saved history",
+		"清除所有已保存的浏览历史",
+		"저장된 방문 기록을 모두 지우기",
+	},
 	"ブックマークの一覧": {
 		"List bookmarks",
 		"书签列表",
