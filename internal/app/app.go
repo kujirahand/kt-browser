@@ -1032,6 +1032,10 @@ func (a *App) execCommand(text string) {
 		a.forward()
 	case core.CmdReload:
 		a.reload()
+	case core.CmdSaveMarkdown:
+		a.savePage(cmd.Value, ".md", a.pageMarkdown)
+	case core.CmdSaveText:
+		a.savePage(cmd.Value, ".txt", a.pageText)
 	case core.CmdWatch:
 		a.watchCommand(cmd)
 	case core.CmdToggle:

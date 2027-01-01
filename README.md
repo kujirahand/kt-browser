@@ -405,6 +405,7 @@ return to the page you were reading.
 | `:theme`, `:theme NAME` | Switch to the next (named) [color theme](#color-settings) |
 | `:theme-list` | List the color themes |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
+| `:save-md`, `:save-text` | [Save the current page](#saving-pages) as Markdown or text. You can give a file, as in `:save-md memo.md` |
 | `:watch SECONDS` (e.g. `:watch 30`), `:watch off` | [Refresh](#auto-refresh) the current page at a fixed interval, or stop |
 | `:toc` | Show the [table of contents](#headings-and-table-of-contents) |
 | `:find TEXT` | [Find in page](#find-in-page) |
@@ -424,6 +425,21 @@ return to the page you were reading.
 | `:source` | Show the [source](#page-source) of the current page (HTML, JSON or XML) |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
+
+## Saving pages
+
+`:save-md` saves the current page as Markdown, and `:save-text` saves it as formatted text. The location of the saved file is shown at the
+bottom of the screen.
+
+- What is saved is what you are viewing (main content or whole page); switch with `Ctrl+T`. Nothing is fetched again.
+- Without a destination, the file goes to `download_dir` in the [configuration file](#configuration-file) (default `~/Downloads`), named after the
+  page title. You can give a file, as in `:save-md ~/memo/news.md`, or a folder, as in `:save-md .`. Relative paths start from the folder
+  where you started KTB.
+- An existing file is never overwritten; a number is added instead, as in `news (1).md`.
+- Markdown keeps headings, lists, links, images, quotes, emphasis, code and tables. Pages other than HTML, such as JSON, go into a code
+  block.
+- Text has the same form as [`--dump`](#build-and-run), with a list of links at the end.
+- Values you typed into forms are not saved (Markdown leaves out the fields too).
 
 ## Auto refresh
 

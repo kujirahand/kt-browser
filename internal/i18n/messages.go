@@ -109,6 +109,31 @@ var messages = map[string][3]string{
 		"请为 :watch 指定 %d 到 %d 的秒数或 off（例: :watch 30）",
 		":watch 에는 %d 부터 %d 까지의 초 또는 off 를 지정하세요 (예: :watch 30)",
 	},
+	"入れ子が深いため Markdown に変換できません。:save-text で保存してください": {
+		"This page is nested too deeply to convert to Markdown. Use :save-text instead",
+		"页面嵌套过深，无法转换为 Markdown。请使用 :save-text 保存",
+		"중첩이 너무 깊어 Markdown 으로 변환할 수 없습니다. :save-text 로 저장하세요",
+	},
+	"ページが大きすぎるため Markdown に変換できません。:save-text で保存してください": {
+		"This page is too large to convert to Markdown. Use :save-text instead",
+		"页面过大，无法转换为 Markdown。请使用 :save-text 保存",
+		"페이지가 너무 커서 Markdown 으로 변환할 수 없습니다. :save-text 로 저장하세요",
+	},
+	"保存できません: %s": {
+		"Cannot save: %s",
+		"无法保存: %s",
+		"저장할 수 없습니다: %s",
+	},
+	"表示中のページを Markdown で保存（ファイル名を指定できる）": {
+		"Save the current page as Markdown (a file name can be given)",
+		"将当前页面保存为 Markdown（可指定文件名）",
+		"현재 페이지를 Markdown 으로 저장 (파일 이름 지정 가능)",
+	},
+	"表示中のページをテキストで保存（ファイル名を指定できる）": {
+		"Save the current page as text (a file name can be given)",
+		"将当前页面保存为文本（可指定文件名）",
+		"현재 페이지를 텍스트로 저장 (파일 이름 지정 가능)",
+	},
 	"[画像OFF]": {
 		"[Images OFF]",
 		"[图片关]",
