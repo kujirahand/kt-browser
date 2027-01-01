@@ -183,7 +183,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `w` | Toggle wrapping of long lines in `<pre>` |
 | `Esc` | Cancel input and return to the page. Ends find in page. Cancels loading |
 | `k` / `j`, `↑` / `↓` | Scroll one line |
-| `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
+| `h` / `l`, `PageUp` / `PageDown` | Scroll one screen, keeping one line of the previous screen (change it with [`page_overlap`](#configuration-file)) |
 | `Space` | Scroll down one screen |
 | `g` / `G`, `Home` / `End` | Top / bottom of the page |
 | `[` / `]` | Go to the previous / next [heading](#headings-and-table-of-contents) |
@@ -633,6 +633,7 @@ FrontPage = "https://example.com"
 cursor_mode = false
 save_history = true
 editor = "nano"
+page_overlap = 1
 download_dir = "~/Downloads"
 
 [color]
@@ -658,6 +659,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `cursor_mode` in `[ui]` | Set to `true` to start pages in [cursor mode](#select-and-copy) (default `false`) |
 | `save_history` in `[ui]` | Set to `false` to keep the [browsing history](#browsing-history) out of files (default `true`) |
 | `editor` in `[ui]` | Keys used when you start [editing a textarea](#editing-a-textarea): `nano` (default) or `vim` |
+| `page_overlap` in `[ui]` | Lines of the previous screen kept when you [scroll one screen](#keys): a whole number from `0` to `100` (default `1`). `0` keeps none |
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings): the theme and individual colors |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |

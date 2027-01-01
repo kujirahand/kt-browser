@@ -27,6 +27,7 @@ var (
 	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
 	ErrSaveHistory      = i18n.Error("save_history の値は true か false を書いてください")
 	ErrEditor           = i18n.Error("editor の値は \"nano\" か \"vim\" を書いてください")
+	ErrPageOverlap      = i18n.Error("page_overlap の値は、0 から 100 までの整数で書いてください")
 	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
 	ErrUserAgent        = i18n.Error("user_agent の値は、引用符で囲んで1行に書いてください")
 	ErrAcceptLanguage   = i18n.Error("accept_language の値は、\"ja,en;q=0.8\" のように引用符で囲んで1行に書いてください")
@@ -115,6 +116,8 @@ type configFile struct {
 	badSaveHistory bool        // save_history が true / false でない
 	editor         string      // [ui] の editor
 	badEditor      bool        // editor が "nano" でも "vim" でもない
+	pageOverlap    int         // [ui] の page_overlap
+	badPageOverlap bool        // page_overlap が 0〜maxPageOverlap の整数でない
 	downloadDir    string      // [ui] の download_dir
 	badDownloadDir bool        // download_dir が、1行に書いた文字列でない
 	userAgent      string      // [http] の user_agent
@@ -148,7 +151,7 @@ type bookmarkLine struct {
 
 // parseConfig は src を読む。書き換えると壊すおそれのある形なら、エラーを返す。
 func parseConfig(src string) (*configFile, error) {
-	c := &configFile{header: -1, last: -1, colorHeader: -1, colorRoot: -1, theme: themeValue{line: -1}}
+	c := &configFile{header: -1, last: -1, pageOverlap: DefaultPageOverlap, colorHeader: -1, colorRoot: -1, theme: themeValue{line: -1}}
 	table, root := false, true                // [bookmark] の中か、最初の見出しより前か
 	ui, color, httpSec := false, false, false // [ui]・[color]・[http] の中か
 	quote, depth := "", 0                     // 行をまたいで開いている文字列の引用符と、括弧の数
@@ -228,6 +231,11 @@ func parseConfig(src string) (*configFile, error) {
 			value, after, ok := parseConfigString(rest)
 			c.editor = strings.ToLower(strings.TrimSpace(value))
 			c.badEditor = !ok || !blankOrComment(after) || c.editor != "nano" && c.editor != "vim"
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "page_overlap") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
+			value, _, _ := strings.Cut(rest, "#")
+			n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 31)
+			c.pageOverlap, c.badPageOverlap = int(n), err != nil || n > maxPageOverlap
 		}
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "download_dir") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, after, ok := parseConfigString(rest)
@@ -564,6 +572,26 @@ func ParseEditor(src string) (string, error) {
 		return "nano", nil
 	}
 	return c.editor, nil
+}
+
+const (
+	// DefaultPageOverlap は、ページ送りで前の画面から残す行数の既定値。
+	DefaultPageOverlap = 1
+
+	maxPageOverlap = 100
+)
+
+// ParsePageOverlap は設定ファイルの内容 src から、ページ送りで前の画面から残す行数（[ui] の page_overlap）を返す。
+// なければ DefaultPageOverlap。
+func ParsePageOverlap(src string) (int, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badPageOverlap {
+		err = ErrPageOverlap
+	}
+	if err != nil {
+		return 0, err
+	}
+	return c.pageOverlap, nil
 }
 
 // ParseDownloadDir は設定ファイルの内容 src から、ダウンロード先（[ui] の download_dir）を返す。なければ空文字。

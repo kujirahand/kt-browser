@@ -128,7 +128,7 @@ func (a *App) showSelectionHelp() {
 // handleSelectKey は選択中のキーを処理する。
 func (a *App) handleSelectKey(ev *tcell.EventKey) {
 	s := a.sel
-	page := max(a.bodyHeight(), 1)
+	page := a.pageStep()
 	switch ev.Key() {
 	case tcell.KeyUp:
 		a.moveCursorLines(-1)

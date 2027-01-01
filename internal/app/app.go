@@ -109,6 +109,7 @@ type App struct {
 	visits            visitStore // 閲覧履歴。戻る・進むには history を使う
 	defaultCursorMode bool       // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
 	vimEditor         bool       // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
+	pageOverlap       int        // 設定ファイルの [ui] page_overlap。ページ送りで前の画面から残す行数
 	downloadDir       string
 	theme             appTheme
 	completion        completion // コマンドの補完
@@ -177,6 +178,7 @@ func Run(opts Options) error {
 	a.loadCookies() // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.loadCursorMode()
 	a.loadEditor()
+	a.loadPageOverlap()
 	a.loadColors()
 	a.loadDownloadDir()
 	a.clipboard = systemClipboard(s)
@@ -211,6 +213,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		visits:      visitStore{now: time.Now},
 		contentOnly: true,
 		wrapPre:     true,
+		pageOverlap: core.DefaultPageOverlap,
 	}
 	a.gfx = opts.graphics.setup(s)
 	a.clipboard = terminalClipboard(s)                     // OS のクリップボードを使うのは実際の起動だけで、テストでは使わない
@@ -1093,9 +1096,32 @@ func (a *App) bodyHeight() int {
 	return bottom - top
 }
 
+// loadPageOverlap は設定ファイルの [ui] page_overlap を読み込む。読めなければ既定のままにする。
+func (a *App) loadPageOverlap() {
+	src, err := a.bookmarks.read(a.bookmarks.path)
+	if err != nil {
+		return
+	}
+	if n, err := core.ParsePageOverlap(src); err == nil {
+		a.pageOverlap = n
+	}
+}
+
+// pageStep は1回のページ送りで動かす行数を返す。読んでいた場所を見失わないよう、前の画面の pageOverlap 行を残す。
+// 残す行が画面の高さ以上でも、1行は進む。
+func (a *App) pageStep() int {
+	return max(a.bodyHeight()-a.pageOverlap, 1)
+}
+
 func (a *App) scrollTop() {
 	a.scroll = 0
 	a.heading = headingMark{}
+}
+
+// scrollPage は本文を1画面分、direction が正なら下へ、負なら上へ送る。
+func (a *App) scrollPage(direction int) {
+	a.heading = headingMark{} // scrollBy と同じ理由。残す行があると、動かす行数は画面の高さより小さくなる
+	a.scrollBy(direction * a.pageStep())
 }
 
 func (a *App) scrollBy(n int) {
@@ -1323,16 +1349,15 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		return
 	}
 
-	page := max(a.bodyHeight(), 1)
 	switch ev.Key() {
 	case tcell.KeyUp:
 		a.scrollBy(-1)
 	case tcell.KeyDown:
 		a.scrollBy(1)
 	case tcell.KeyPgUp:
-		a.scrollBy(-page)
+		a.scrollPage(-1)
 	case tcell.KeyPgDn:
-		a.scrollBy(page)
+		a.scrollPage(1)
 	case tcell.KeyHome:
 		a.scrollTop()
 	case tcell.KeyEnd:
@@ -1352,9 +1377,9 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		case 'j':
 			a.scrollBy(1)
 		case 'h':
-			a.scrollBy(-page)
+			a.scrollPage(-1)
 		case 'l', ' ':
-			a.scrollBy(page)
+			a.scrollPage(1)
 		case 'g':
 			a.scrollTop()
 		case ']':
