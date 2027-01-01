@@ -71,6 +71,9 @@ func ReadStdin(r io.Reader, format InputFormat) (*Result, error) {
 		src := strings.TrimPrefix(strings.ToValidUTF8(string(decoded), "\uFFFD"), "\ufeff")
 		// 変数の展開は起動画面だけの仕組みなので、MarkdownTemplateToHTML ではなく MarkdownToHTML を使う
 		body := "<main>" + core.MarkdownToHTML(src, nil) + "</main>"
+		if len(body) > DefaultMaxBodySize {
+			return nil, ErrTooLarge
+		}
 		return &Result{FinalURL: stdinURL, ContentType: "text/html", StatusCode: http.StatusOK, Body: []byte(body)}, nil
 	default:
 		body, err := decodeLimited(raw, "text/plain", DefaultMaxBodySize)

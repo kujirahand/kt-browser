@@ -37,7 +37,7 @@ func newVisitApp(t *testing.T) (*App, *[]*http.Request, string) {
 
 func visitURLs(t *testing.T, a *App) string {
 	t.Helper()
-	list, err := a.visits.search("")
+	list, _, err := a.visits.search("", core.MaxVisits)
 	if err != nil {
 		t.Fatal(err)
 	}

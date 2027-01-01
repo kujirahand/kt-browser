@@ -63,6 +63,7 @@ go test -race ./... -count=1
 | `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
 | `internal/app/visits.go` | 閲覧履歴の記録・保存・一覧。戻る・進むの履歴（`core/history.go`）とは別のもの |
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
+| `internal/app/theme.go` | 配色のプリセットと、設定ファイルの色の重ね方（色の値の読み取りと `:theme` は `color.go`） |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
 | `internal/app/selection.go` | キーとマウスでの選択 |
 | `internal/app/browser.go` | OS の既定のブラウザで開く（`browser_*.go` は OS ごとの起動の設定） |
@@ -211,6 +212,11 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 桁の計算には `core.RuneWidth` か `core.DisplayWidth` を使います。`len` や文字数で代用すると、
 全角文字や結合文字でリンクのクリック位置がずれます。
 
+### 配色
+
+描画には `App.theme` のスタイルを使います。`tcell.StyleDefault` や `styleText` などを直接使うと、テーマの背景が抜けます。
+プリセットを変えたら、`theme_test.go` が確かめるコントラスト比（4.5以上）と見分けやすさを保ってください。
+
 ### ブックマークと設定ファイル
 
 - 設定ファイル（`i18n.ConfigPath`）は利用者が編集するもの。TOML として組み立て直さず、`[bookmark]` の行だけを足し引きする。
@@ -224,6 +230,8 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - 一覧や検索欄の操作では通信しない。検索の語句も、どこにも送らない
 - 読めない行があるファイルは、別の種類のファイルかもしれないので書き換えない
 - `save_history` を読み取れないときは、ファイルに残さない
+- 読書位置（`Visit.Position`）は履歴にあるページだけに保存し、ページがなければ加えない。記録しない URL の位置を残さず、
+  `:clear-history` の後に復活させないため。別のページへ移る処理を加えたら `leavePage` を呼ぶ
 - `newApp` の閲覧履歴はメモリ上だけで、保存ファイルを使うのは `Run` だけ。テストから利用者の履歴を読み書きしない
 
 ### ページ内検索

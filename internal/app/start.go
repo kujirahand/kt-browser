@@ -194,6 +194,7 @@ func helpPage() *Result {
 		{":reload", i18n.T("再読込")},
 		{":toggle", i18n.T("本文のみ / ページ全体の切り替え")},
 		{":wrap", i18n.T("整形済みテキストの長い行の折り返しの切り替え")},
+		{":theme, :theme sepia", i18n.T("次の（指定した）配色に切り替え")},
 		{":open URL, :o URL", i18n.T("URL を開く（または検索する）")},
 		{":find python", i18n.T("ページ内検索")},
 		{":12", i18n.T("リンク 12 を開く")},

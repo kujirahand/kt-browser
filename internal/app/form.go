@@ -232,13 +232,14 @@ func (a *App) submit(ref core.FieldRef) {
 func (a *App) sendPost(target string, post *postForm) {
 	a.leaveInput()
 	a.saveSnap()
-	a.history.SetPosition(a.position())
+	a.leavePage()
 	f := a.fetcher
 	ok := a.loadWith(target, func(ctx context.Context) (*Result, error) {
 		return f.fetchPost(ctx, target, post.body, post.origin)
 	}, loadOptions{post: true})
 	if ok {
 		a.clearSnaps() // 送信によって前のページの表示も変わりうるため、古い画面を残さない
+		a.res.posted = true
 		a.history.Visit(a.res.FinalURL)
 		a.saveSnap()
 	}

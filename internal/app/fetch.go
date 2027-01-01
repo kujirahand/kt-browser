@@ -72,6 +72,7 @@ type Result struct {
 	StatusCode  int
 	Body        []byte // UTF-8 にデコード済みの本文
 
+	posted  bool // フォームの POST の応答。同じ URL を開き直しても、同じ内容になるとは限らない
 	noStore bool // Cache-Control: no-store の応答。「戻る」のためにも残さない
 }
 

@@ -159,6 +159,22 @@ func TestReadStdinTooLarge(t *testing.T) {
 	}
 }
 
+func TestReadStdinMarkdownOutputLimit(t *testing.T) {
+	// & は &amp; に展開されるため、入力が上限内でも HTML は上限を超えうる。
+	contentLimit := DefaultMaxBodySize - len("<main><p></p>\n</main>")
+	src := strings.Repeat("&", contentLimit/len("&amp;")) + strings.Repeat("x", contentLimit%len("&amp;"))
+	res, err := ReadStdin(strings.NewReader(src), FormatMarkdown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Body) != DefaultMaxBodySize {
+		t.Fatalf("HTML = %d バイト、上限 = %d バイト", len(res.Body), DefaultMaxBodySize)
+	}
+	if _, err := ReadStdin(strings.NewReader(src+"x"), FormatMarkdown); err != ErrTooLarge {
+		t.Errorf("err = %v; want ErrTooLarge", err)
+	}
+}
+
 func TestStdinAppViewScrollFindAndBack(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("<!DOCTYPE html><html><head><title>標準入力の題名</title></head><body>")
