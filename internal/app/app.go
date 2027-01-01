@@ -160,8 +160,8 @@ func Run(opts Options) error {
 	s.EnablePaste()
 
 	a := newApp(s, opts)
-	a.fetcher.cookies = newCookieJar(cookiePath()) // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.bookmarks.path = i18n.ConfigPath()
+	a.loadCookies() // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.loadCursorMode()
 	a.loadColors()
 	a.loadDownloadDir()

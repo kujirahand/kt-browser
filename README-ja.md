@@ -10,6 +10,8 @@ KTB は Go で書かれた、端末で動く小さなテキストブラウザで
 [Cookie](#cookie) を保存するので、ログインしたまま閲覧できます。[ページ内検索](#ページ内検索)と
 [ブックマーク](#ブックマーク)も使えます。画面は[4つの言語](#表示言語)で表示できます。
 
+Web ページだけでなく、手元の Markdown ファイルも整形して表示できるので、[Markdown ビューワー](#markdown-ビューワーとして使う)としても使えます。
+
 実際に開いたページのスクリーンショットは[ギャラリー](docs/gallery-ja.md)で見られます。
 
 ## インストール
@@ -352,8 +354,10 @@ JavaScript が必要なページや PDF など、KTB で表示できないもの
 
 サイトから受け取った Cookie を、同じサイトへのその後の通信（ページ、フォームの送信、画像、リダイレクト）で送ります。
 
-- 保存先は `~/.local/share/ktb/cookies.txt`（Netscape 形式、権限 `0600`）です。環境変数 `KTB_COOKIE_FILE` で変えられます。
-  Python 版の ktb と同じファイルを使います。
+- 保存先は `~/.local/share/ktb/cookies.txt`（Netscape 形式、権限 `0600`）です。Python 版の ktb と同じファイルを使います。
+- 保存先は、[設定ファイル](#設定ファイル)の `[http]` の `cookie_file` か、環境変数 `KTB_COOKIE_FILE` で変えられます。両方あれば
+  環境変数を優先します。変えても、それまでの Cookie は移しません。引き継ぐには、ファイルを新しい場所にコピーしてください。
+- `cookie_file` の値に誤りがあるときは、既定の場所にも保存せず、理由を出して終了するまでメモリ上だけで使います。
 - 期限のないセッション Cookie も保存するので、再起動してもログインが残ります。消したいときは、KTB を終了してから
   このファイルを削除してください。期限は最長400日です。
 - `Domain` の指定がない Cookie は、そのホストだけに送ります。`co.uk` や `github.io` のような公開サフィックスを
@@ -429,6 +433,7 @@ link_label_bg = "26"
 
 [http]
 user_agent = "Mozilla/5.0 (compatible; ktb)"
+cookie_file = "~/.local/share/ktb/cookies.txt"
 
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
@@ -442,6 +447,7 @@ user_agent = "Mozilla/5.0 (compatible; ktb)"
 | `[ui]` の `download_dir` | ダウンロードしたファイルの保存先フォルダー（既定は `~/Downloads`） |
 | `[color]` | [色の設定](#色の設定)。リンク文字とリンク番号の色 |
 | `[http]` の `user_agent` | HTTP リクエストで送る User-Agent（未指定時は KTB の既定値） |
+| `[http]` の `cookie_file` | [Cookie](#cookie) の保存先のファイル（既定は `~/.local/share/ktb/cookies.txt`）。`~/` から始まるパスと絶対パスも使え、それ以外は設定ファイルのあるフォルダーから探す。Windows のパスは `'C:\Users\me\cookies.txt'` のように `'` で囲む |
 | `[bookmark]` | [ブックマーク](#ブックマーク) |
 
 - 環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/kt-browser/config.toml` を使います。別のファイルを使うには、
@@ -497,6 +503,21 @@ Markdown ファイルには、次の変数を埋め込めます。1行に変数�
 - ファイルを編集したら、`Ctrl+R` で反映します。大きさは 256KB までです。
 - Windows のパスは、`'C:\Users\me\home.md'` のように `'` で囲んでください。
 - 設定に誤りがあるときは、理由と標準の起動画面を表示します。
+
+### Markdown ビューワーとして使う
+
+[設定ファイル](#設定ファイル)の `FrontPage` に読みたい Markdown ファイルを指定し、URL を付けずに `kt-browser` を起動します。
+
+```toml
+[ui]
+FrontPage = "~/notes/memo.md"
+```
+
+見出しや表を整形して表示し、リンクの移動と[ページ内検索](#ページ内検索)も使えます。エディターで編集しながら `Ctrl+R` で読み直せます。
+使える記法と大きさの上限は、[起動直後のページ](#起動直後のページ)と同じです。画像の記法と、ほかの Markdown ファイルへの相対リンクには対応していません。
+
+`kt-browser memo.md` のように、コマンドの引数やアドレス欄で手元のファイルを開くことはできません。Web 上の Markdown ファイルは整形せず、
+`text/plain` で配信されているもの（GitHub の Raw など）を、そのままの文字で表示します。
 
 ## 段階計画
 

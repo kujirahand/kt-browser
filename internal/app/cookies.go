@@ -22,6 +22,7 @@ import (
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
 
+	"github.com/kujirahand/kt-browser/internal/core"
 	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
@@ -168,16 +169,45 @@ func newCookieJar(path string) *cookieJar {
 	return j
 }
 
-// cookiePath は保存先を返す。決められなければ空文字を返す（起動中だけ覚える）。
-func cookiePath() string {
-	if path := os.Getenv("KTB_COOKIE_FILE"); path != "" {
-		return path
-	}
-	home, err := os.UserHomeDir()
+// loadCookies は保存先のファイルから Cookie を読み込む。設定に誤りがあれば、ログイン情報を意図しない場所に
+// 保存しないよう、理由を知らせてメモリ上だけで覚える。
+func (a *App) loadCookies() {
+	path, err := a.cookiePath()
+	a.fetcher.cookies = newCookieJar(path)
 	if err != nil {
-		return ""
+		a.fetcher.cookies.fail(err)
 	}
-	return filepath.Join(home, ".local", "share", "ktb", "cookies.txt")
+}
+
+// cookiePath は保存先を、環境変数 KTB_COOKIE_FILE、設定ファイルの [http] cookie_file、既定の場所の順に決める。
+// 決められなければ空文字を返す（起動中だけ覚える）。
+func (a *App) cookiePath() (string, error) {
+	if path := os.Getenv("KTB_COOKIE_FILE"); path != "" {
+		return path, nil
+	}
+	src, err := a.bookmarks.read(a.bookmarks.path)
+	if err != nil {
+		return "", err
+	}
+	path, err := core.ParseCookieFile(src)
+	if err != nil {
+		return "", err
+	}
+	home, homeErr := os.UserHomeDir()
+	if path == "" {
+		if homeErr != nil {
+			return "", nil
+		}
+		return filepath.Join(home, ".local", "share", "ktb", "cookies.txt"), nil
+	}
+	expanded, ok := expandHomeDir(path)
+	if !ok {
+		return "", homeErr
+	}
+	if !filepath.IsAbs(expanded) { // FrontPage と同じく、起動したフォルダーによって保存先が変わらないようにする
+		expanded = filepath.Join(filepath.Dir(a.bookmarks.path), expanded)
+	}
+	return expanded, nil
 }
 
 func (j *cookieJar) fail(err error) {

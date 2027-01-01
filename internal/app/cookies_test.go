@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/core"
 )
 
 func cookieURL(t *testing.T, s string) *url.URL {
@@ -831,4 +834,72 @@ func TestCookieCrossSite(t *testing.T) {
 	}
 	_, _ = f.FetchImage(context.Background(), "https://bank.test/i.png", cookieURL(t, "https://bank.test/"))
 	check("同じサイトの画像", "GET sid=1")
+}
+
+// 保存先は、環境変数、設定ファイルの cookie_file、既定の場所の順に決める（Issue #88）。
+func TestCookiePath(t *testing.T) {
+	home, dir, abs := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "abs.txt")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows
+	t.Setenv("KTB_COOKIE_FILE", "")
+	a, _ := newTestApp(t, 40, 10)
+	a.bookmarks.path = filepath.Join(dir, "config.toml")
+	standard := filepath.Join(home, ".local", "share", "ktb", "cookies.txt")
+	check := func(name, want string, bad bool) {
+		t.Helper()
+		if got, err := a.cookiePath(); got != want || (err != nil) != bad {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, want)
+		}
+	}
+	check("設定ファイルがない", standard, false)
+	for _, c := range []struct {
+		value, want string
+		bad         bool
+	}{
+		{`""`, standard, false},
+		{"'" + abs + "'", abs, false},
+		{`"~/my/c.txt"`, filepath.Join(home, "my", "c.txt"), false},
+		{`"sub/c.txt"`, filepath.Join(dir, "sub", "c.txt"), false},
+		{"1", "", true},
+	} {
+		writeFile(t, a.bookmarks.path, "[http]\ncookie_file = "+c.value+"\n")
+		check(c.value, c.want, c.bad)
+	}
+	t.Setenv("KTB_COOKIE_FILE", abs)
+	check("環境変数を優先する", abs, false)
+}
+
+// cookie_file の場所に保存し、次の起動で読み込む。誤りがあれば既定の場所に保存せず、理由を知らせる。
+func TestLoadCookiesFromConfig(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("KTB_COOKIE_FILE", "")
+	a, _ := newTestApp(t, 40, 10)
+	a.bookmarks.path = filepath.Join(dir, "config.toml")
+	writeFile(t, a.bookmarks.path, "[http]\ncookie_file = \"sub/c.txt\"\n")
+	u := cookieURL(t, "https://a.test/")
+
+	a.loadCookies()
+	receive(t, a.fetcher.cookies, "https://a.test/", "n=v")
+	if _, err := os.Stat(filepath.Join(dir, "sub", "c.txt")); err != nil {
+		t.Errorf("指定した場所に保存していない: %v", err)
+	}
+	a.loadCookies()
+	if got := a.fetcher.cookies.header(u); got != "n=v" {
+		t.Errorf("読み込んだ Cookie = %q", got)
+	}
+
+	writeFile(t, a.bookmarks.path, "[http]\ncookie_file = 1\n")
+	a.loadCookies()
+	receive(t, a.fetcher.cookies, "https://a.test/", "n=w")
+	if got := a.fetcher.cookies.header(u); got != "n=w" {
+		t.Errorf("起動中も使えない: %q", got)
+	}
+	if err := a.fetcher.cookies.takeError(); !errors.Is(err, core.ErrCookieFile) {
+		t.Errorf("err = %v", err)
+	}
+	if entries, _ := os.ReadDir(home); len(entries) != 0 {
+		t.Errorf("既定の場所に保存した: %v", entries)
+	}
 }

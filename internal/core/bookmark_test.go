@@ -291,3 +291,29 @@ func TestParseUserAgent(t *testing.T) {
 		t.Errorf("list = %v, %v", list, err)
 	}
 }
+
+func TestParseCookieFile(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want string
+		bad  bool
+	}{
+		{"", "", false},
+		{"[http]\ncookie_file = \"~/c.txt\" # comment\n", "~/c.txt", false},
+		{"[http]\nCookie_File = 'C:\\c.txt'\n", `C:\c.txt`, false},
+		{"http.cookie_file = \"c.txt\"\n", "c.txt", false},
+		{"[ui]\ncookie_file = \"c.txt\"\n", "", false},
+		{"[http]\ncookie_file = 1\n", "", true},
+		{"[http]\ncookie_file = \"\"\"c.txt\"\"\"\n", "", true},
+		{"[http\ncookie_file = \"c.txt\"\n", "", true}, // 指定を読み取れない
+		{"[http\n", "", false},                         // 保存先と関係のない誤りでは、既定の場所を使う
+	} {
+		if got, err := ParseCookieFile(c.src); got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: %q, %v", c.src, got, err)
+		}
+	}
+	// cookie_file の誤りで、ブックマークまで使えなくしない
+	if list, err := ParseBookmarks("[http]\ncookie_file = 1\n[bookmark]\n0 = {\"url\" = \"https://b.test/\"}\n"); err != nil || len(list) != 1 {
+		t.Errorf("list = %v, %v", list, err)
+	}
+}
