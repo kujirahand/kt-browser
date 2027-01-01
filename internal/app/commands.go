@@ -43,6 +43,7 @@ func commandTable() []commandInfo {
 		{names: []string{"unbookmark"}, usage: ":unbookmark, :unbookmark 1", help: i18n.T("表示中のページ（リンク 01）のブックマークを削除")},
 		{names: []string{"toggle"}, usage: ":toggle", help: i18n.T("本文のみ / ページ全体の切り替え")},
 		{names: []string{"image"}, usage: ":image on, :image off", help: i18n.T("画像の表示を ON / OFF にする"), prefix: "image ", values: []string{"on", "off"}},
+		{names: []string{"image-show"}, usage: ":image-show", help: i18n.T("画像に番号 m1 などを付け、選んだ画像を拡大・保存")},
 		{names: []string{"theme"}, usage: ":theme, :theme sepia", help: i18n.T("次の（指定した）配色に切り替え"), values: themes},
 		{names: []string{"theme-list"}, usage: ":theme-list", help: i18n.T("選べる配色の一覧")},
 		{names: []string{"wrap"}, usage: ":wrap", help: i18n.T("整形済みテキストの長い行の折り返しの切り替え")},

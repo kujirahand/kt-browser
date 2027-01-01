@@ -156,3 +156,30 @@ func TestWatchTimer(t *testing.T) {
 		t.Errorf("要求 %d 件", len(*sent))
 	}
 }
+
+// 画像の番号を付けている間は、番号が消えないよう更新を待つ。Esc は番号を先に消し、自動更新は続ける。
+func TestWatchWaitsForImageNumbers(t *testing.T) {
+	n := 0
+	a, _, _ := newConfirmApp(t, 100, 12, func(*http.Request) *http.Response {
+		n++
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader("<p><img src=/1.png alt=x>"))}
+	})
+	t.Cleanup(a.stopWatch)
+	a.visit(core.Target{URL: "https://h.test/"})
+	command(a, "watch 30")
+	command(a, "image-show")
+	elapse(a)
+	typeImage(a, "1")
+	elapse(a)
+	if n != 1 || a.mode != modeImage || !a.imageShow {
+		t.Errorf("取得 %d 回, mode = %v, 番号 = %v", n, a.mode, a.imageShow)
+	}
+	pressKey(a, tcell.KeyEscape)
+	pressKey(a, tcell.KeyEscape)
+	if a.imageShow || a.watch == nil {
+		t.Fatalf("番号 = %v, 自動更新 = %v", a.imageShow, a.watch)
+	}
+	if elapse(a); n != 2 {
+		t.Errorf("取得 %d 回", n)
+	}
+}

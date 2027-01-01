@@ -98,6 +98,7 @@ go test -race ./... -count=1
 | `internal/app/image.go` | 画像の復号・縮小・復号済みキャッシュと、裏での並行取得 |
 | `internal/app/termimage.go` | 端末の画像対応の判定、kitty 方式と Sixel の出力 |
 | `internal/app/probe_*.go` | 端末への問い合わせ（OS ごと） |
+| `internal/app/imageview.go` | 画像の番号（`:image-show`）と、選んだ画像の拡大・保存 |
 | `internal/app/pageimages.go` | 画像の配置、本文の行と画面の行の変換、画像の描画と消去 |
 | `install.sh` `scripts/uninstall.sh` | macOS / Linux 用のインストーラーとアンインストーラー（POSIX sh） |
 | `install.ps1` `scripts/uninstall.ps1` | Windows 用（PowerShell 5.1 と 7 の両方で動かす） |
@@ -224,6 +225,9 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 画像は本文の行の間に挟んで表示するので、`App.scroll` や画面の位置から本文の行を求めるときは
 `rowAt` と `rowOfLine` を使います。`page.Lines` の添字として直接使わないでください。
 本文のページ送りには、前の画面の行を残す `pageStep` を使います。
+
+画像の番号（`Line.Images`）は、リンクや欄の番号と同じく、コピー・検索・本文の文字数に含めません。番号を付けた描画は表示中の
+ページだけのもので、`pageSnap` には残しません。
 
 ページと画像の取得は別の goroutine で動きます。`App` の状態と端末への出力は、UI のイベントループからだけ扱います。
 

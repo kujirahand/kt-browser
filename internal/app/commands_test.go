@@ -102,11 +102,11 @@ func TestCommandList(t *testing.T) {
 		return strings.Join(rows, "\n")
 	}
 	typeCommand(a, "")
-	if got := list(); strings.Count(got, "\n") != maxCandidateRows || !strings.Contains(got, ":help") || !strings.Contains(got, "1-8/29") {
+	if got := list(); strings.Count(got, "\n") != maxCandidateRows || !strings.Contains(got, ":help") || !strings.Contains(got, "1-8/30") {
 		t.Errorf("一覧 =\n%s", got)
 	}
 	pressTab(a, true) // 逆順なので、最後のコマンドが見えるところまで送る
-	if got := list(); string(a.input) != "q" || !strings.Contains(got, ":q, :quit") || !strings.Contains(got, "22-29/29") {
+	if got := list(); string(a.input) != "q" || !strings.Contains(got, ":q, :quit") || !strings.Contains(got, "23-30/30") {
 		t.Errorf("input = %q, 一覧 =\n%s", string(a.input), got)
 	}
 	if _, _, style, _ := s.GetContent(1, 21); style != a.theme.selection {

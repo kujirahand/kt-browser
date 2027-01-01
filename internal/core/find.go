@@ -74,13 +74,13 @@ func Find(lines []Line, query string) (matches []Match, more bool) {
 		} else if line.WrapSpace && !feed(' ', findPos{i - 1, end, end}) {
 			return matches, more
 		}
-		col, link, field := 0, 0, 0
+		col, link, field, image := 0, 0, 0, 0
 		for _, r := range line.Text {
 			w := RuneWidth(r)
 			start := col
 			col += w
 			// 番号の直前の文字に付いた結合文字は、幅がないので番号と同じ桁になる。番号とみなして飛ばさない
-			label := w > 0 && (inLabel(line.Links, &link, start) || inLabel(line.Fields, &field, start))
+			label := w > 0 && (inLabel(line.Links, &link, start) || inLabel(line.Fields, &field, start) || inLabel(line.Images, &image, start))
 			if label || line.Wrapped && start < line.Indent {
 				continue
 			}
