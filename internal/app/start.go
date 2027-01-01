@@ -21,6 +21,8 @@ const (
 	helpURL       = startURL + helpName
 	bookmarksName = "bookmarks"
 	bookmarksURL  = startURL + bookmarksName
+	themesName    = "themes"
+	themesURL     = startURL + themesName
 	historyName   = "history" // 絞り込むときは "?q=語句" が付く
 	historyURL    = startURL + historyName
 	githubURL     = "https://github.com/kujirahand/kt-browser/blob/main/"
@@ -39,6 +41,9 @@ func (a *App) builtinPage(target string) (*Result, bool) {
 	}
 	if name == helpName {
 		return helpPage(), true
+	}
+	if name == themesName {
+		return a.themesPage(), true
 	}
 	if name == bookmarksName {
 		return a.bookmarksPage(), true
@@ -111,7 +116,7 @@ func (a *App) startBookmarks() string {
 
 func mainKeys() string {
 	var b strings.Builder
-	writeHelpTable(&b, i18n.T("キー"), [][2]string{
+	writeHelpTable(&b, i18n.T("キー"), i18n.T("動作"), [][2]string{
 		{"i, Ctrl+L", i18n.T("URL・検索語句の入力")},
 		{"f 1", i18n.T("フォームの欄 F1 の操作")},
 		{"b / n, ← / →", i18n.T("戻る / 進む")},
@@ -142,9 +147,9 @@ func readmeLinks() string {
 	return b.String()
 }
 
-// writeHelpTable は、キーやコマンドと動作の表を書く。head は1列目の列名。
-func writeHelpTable(b *strings.Builder, head string, rows [][2]string) {
-	fmt.Fprintf(b, "<table><tr><th>%s</th><th>%s</th></tr>", html.EscapeString(head), html.EscapeString(i18n.T("動作")))
+// writeHelpTable は、キーと動作のような2列の表を書く。head と head2 は列名。
+func writeHelpTable(b *strings.Builder, head, head2 string, rows [][2]string) {
+	fmt.Fprintf(b, "<table><tr><th>%s</th><th>%s</th></tr>", html.EscapeString(head), html.EscapeString(head2))
 	for _, row := range rows {
 		fmt.Fprintf(b, "<tr><td>%s</td><td>%s</td></tr>", html.EscapeString(row[0]), html.EscapeString(row[1]))
 	}
@@ -158,7 +163,7 @@ func helpPage() *Result {
 	fmt.Fprintf(&b, "<main><h1>%s</h1><p>%s</p>", html.EscapeString(i18n.T("ヘルプ")),
 		html.EscapeString(i18n.T("← か Ctrl+P を押すと、元のページに戻ります。")))
 	heading(i18n.T("ショートカットキー"))
-	writeHelpTable(&b, i18n.T("キー"), [][2]string{
+	writeHelpTable(&b, i18n.T("キー"), i18n.T("動作"), [][2]string{
 		{"i, Ctrl+L", i18n.T("URL・検索語句の入力")},
 		{"u", i18n.T("表示中の URL の編集")},
 		{"0 1", i18n.T("リンク 01 を開く（番号が3桁なら 0 0 1）")},
@@ -186,9 +191,9 @@ func helpPage() *Result {
 	for _, c := range commandTable() {
 		commands = append(commands, [2]string{c.usage, c.help})
 	}
-	writeHelpTable(&b, i18n.T("コマンド"), commands)
+	writeHelpTable(&b, i18n.T("コマンド"), i18n.T("動作"), commands)
 	heading(i18n.T("入力中のキー"))
-	writeHelpTable(&b, i18n.T("キー"), [][2]string{
+	writeHelpTable(&b, i18n.T("キー"), i18n.T("動作"), [][2]string{
 		{"Enter / Esc", i18n.T("確定 / 取り消し")},
 		{"← / →", i18n.T("カーソルの移動")},
 		{"↑ / ↓", i18n.T("以前の入力 / 次の入力")},

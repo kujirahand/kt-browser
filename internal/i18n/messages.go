@@ -908,6 +908,66 @@ var messages = map[string][3]string{
 		"请为 :image 指定 on 或 off（例如 :image off）",
 		":image 에는 on 또는 off 를 지정하세요(예: :image off)",
 	},
+	"選べる配色の一覧": {
+		"List the color themes",
+		"可选配色列表",
+		"선택할 수 있는 배색 목록",
+	},
+	"配色の一覧": {
+		"Color themes",
+		"配色列表",
+		"배색 목록",
+	},
+	"%s（使用中）": {
+		"%s (in use)",
+		"%s（使用中）",
+		"%s (사용 중)",
+	},
+	"名前": {
+		"Name",
+		"名称",
+		"이름",
+	},
+	"配色": {
+		"Colors",
+		"配色",
+		"배색",
+	},
+	":theme sepia のように入力すると、その配色に切り替えます。:theme だけなら、次の配色にします。": {
+		"Type :theme with a name, such as :theme sepia, to switch to it. :theme alone switches to the next one.",
+		"输入 :theme sepia 这样的命令可切换到该配色。只输入 :theme 则切换到下一个配色。",
+		":theme sepia 처럼 입력하면 그 배색으로 전환합니다. :theme 만 입력하면 다음 배색으로 전환합니다.",
+	},
+	"起動時の配色は、設定ファイルの [color] に theme = \"sepia\" のように書きます。": {
+		"To set the theme used at startup, write theme = \"sepia\" under [color] in the configuration file.",
+		"启动时的配色可在配置文件的 [color] 中以 theme = \"sepia\" 的形式指定。",
+		"시작할 때의 배색은 설정 파일의 [color] 에 theme = \"sepia\" 처럼 적습니다.",
+	},
+	"本文の文字と背景を端末の色のままにする": {
+		"Keeps the terminal's own text and background colors",
+		"正文的文字和背景保持终端的颜色",
+		"본문의 글자와 배경을 터미널 색 그대로 둠",
+	},
+	"白い背景": {
+		"White background",
+		"白色背景",
+		"흰 배경",
+	},
+	"暗い背景": {
+		"Dark background",
+		"深色背景",
+		"어두운 배경",
+	},
+	"明暗の差を抑えた、暗い灰色の背景": {
+		"Dark gray background with reduced contrast",
+		"降低明暗对比的深灰色背景",
+		"명암 차이를 줄인 어두운 회색 배경",
+	},
+	"紙のような、セピア調の背景": {
+		"Paper-like sepia background",
+		"纸张般的棕褐色背景",
+		"종이 같은 세피아 톤 배경",
+	},
 	"ブックマークの一覧": {
 		"List bookmarks",
 		"书签列表",

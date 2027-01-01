@@ -341,6 +341,7 @@ return to the page you were reading.
 | `:wrap` | Toggle wrapping of long lines in `<pre>` |
 | `:image on`, `:image off` | Turn images on / off |
 | `:theme`, `:theme NAME` | Switch to the next (named) [color theme](#color-settings) |
+| `:theme-list` | List the color themes |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
 | `:find TEXT` | [Find in page](#find-in-page) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
@@ -587,7 +588,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 ### Color settings
 
 Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The change lasts until you
-quit. To choose the theme used at startup, set `theme` in `[color]`.
+quit. Type `:theme-list` to see the themes and which one is in use. To choose the theme used at startup, set `theme` in `[color]`.
 
 | Name | Colors |
 | --- | --- |

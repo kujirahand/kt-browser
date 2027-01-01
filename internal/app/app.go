@@ -656,6 +656,9 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 		return false
 	}
 	snap, ok := a.snaps[doc]
+	if withoutFragment(target) == themesURL {
+		return false // 別のページで配色を切り替えたかもしれないので、作り直す
+	}
 	if !ok || withoutFragment(target) != withoutFragment(snap.res.FinalURL) {
 		return false
 	}
@@ -995,6 +998,8 @@ func (a *App) execCommand(text string) {
 		a.toggle()
 	case core.CmdImage:
 		a.setImages(cmd.Value == "on")
+	case core.CmdThemeList:
+		a.openApproved(themesURL)
 	case core.CmdTheme:
 		a.switchTheme(cmd.Value)
 	case core.CmdWrap:
@@ -1602,6 +1607,8 @@ func (a *App) topBarText() string {
 			name = i18n.T("ヘルプ")
 		case bookmarksName:
 			name = i18n.T("ブックマーク")
+		case themesName:
+			name = i18n.T("配色の一覧")
 		}
 		if a.onVisits() {
 			name = i18n.T("閲覧履歴")

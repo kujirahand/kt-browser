@@ -54,6 +54,8 @@ const (
 	CmdClearHistory
 	// CmdTheme は画面の配色を切り替える。
 	CmdTheme
+	// CmdThemeList は選べる配色の一覧を表示する。
+	CmdThemeList
 	// CmdImage は画像の表示を ON か OFF にする。
 	CmdImage
 )
@@ -113,6 +115,8 @@ func ParseCommand(s string) (Command, error) {
 			return Command{}, i18n.Errorf(":theme には配色の名前を1つ指定してください（例: :theme sepia）")
 		}
 		return Command{Kind: CmdTheme, Value: strings.Join(args, "")}, nil
+	case "theme-list":
+		return noArgs(CmdThemeList)
 	case "image":
 		if len(args) != 1 || args[0] != "on" && args[0] != "off" {
 			return Command{}, i18n.Errorf(":image には on か off を指定してください（例: :image off）")
