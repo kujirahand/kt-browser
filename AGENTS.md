@@ -83,6 +83,7 @@ go test -race ./... -count=1
 | `internal/app/form.go` | フォームの欄の操作と送信 |
 | `internal/app/editor.go` | textarea の編集画面（折り返し、カーソル移動、切り取り、元に戻す） |
 | `internal/app/editor_vim.go` | 編集画面の Vim 風の操作（モード、演算子と移動、`:` の命令）と、nano 風との切り替え |
+| `internal/app/source.go` | HTML ソースの表示（`:source`）。編集画面を読み取り専用で使う |
 | `internal/app/cookies.go` | Cookie の受け取り・送信・保存（`lock_*.go` は保存ファイルのロック） |
 | `internal/app/cache.go` | ページと画像の HTTP キャッシュ（メモリ・ディスク・条件付きリクエスト） |
 | `internal/app/image.go` | 画像の復号・縮小・復号済みキャッシュと、裏での並行取得 |
@@ -262,6 +263,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - 上限を超える入力は、途中で切らずに、まったく入れない
 - キーの割り当てに `Ctrl+M`（Enter）・`Ctrl+I`（Tab）・`Ctrl+H`（Backspace）を使わない。端末では区別できない
 - 文章の変更は `replaceEditor` を通す。元に戻すための記録が残る
+- `:source` は同じ画面を `editor.readOnly` で使う。キーは `handleSourceKey` に並べたものだけを働かせ、編集用の処理に渡さない
 - 確定は欄に入れるだけで、送信しない。確定のキーは、幅が狭くても必ず画面の下に出す
 
 ### インストーラーとリリース

@@ -419,8 +419,28 @@ return to the page you were reading.
 | `:copy`, `:copy N` | [Copy](#select-and-copy) the URL of the current page (of link N) |
 | `:browser`, `:browser N` | Open the current page (link N) in [another browser](#open-in-another-browser). Same as `:external` |
 | `:download`, `:dl` | Save the current page, a link (`:dl 1`), or a URL (`:dl https://...`) to a file |
+| `:source` | Show the [HTML source](#html-source) of the current page |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
+
+## HTML source
+
+Type `:source` to show the HTML of the current page on the whole screen. Tags and line breaks are kept as they are, and only lines wider
+than the screen are wrapped. When you close it, you return to the same place in the page.
+
+| Key | Action |
+| --- | --- |
+| `h` `j` `k` `l`, arrow keys | Move the cursor |
+| `Space`, `PageDown` / `PageUp` | Move one screen |
+| `0` or `^` / `$`, `Home` / `End` | Start / end of the line |
+| `g` / `G` | Top / bottom of the source |
+| `/` | Search for text. `n` goes to the next match, `N` to the previous one |
+| `:LINE` | Go to that line |
+| `Esc`, `q` | Close |
+
+- It is read-only. It shows what has already been fetched, so it does not use the network.
+- The text is converted to UTF-8. Content added later by JavaScript is not included.
+- It is not available for pages that are not HTML, such as plain text.
 
 ## Main content and tables
 

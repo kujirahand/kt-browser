@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -44,6 +45,12 @@ type editor struct {
 	ask      editorAsk
 	vim      vimState
 	search   []rune // Vim 風の操作で、最後に探した語句
+
+	// HTML ソースの表示（:source）。文章は変わらず、最大で DefaultMaxBodySize と長いので、求めた結果を使い回す
+	readOnly  bool
+	matches   []int // search が始まる位置
+	rows      []editorRow
+	rowsWidth int // rows を折り返した幅
 }
 
 // editorEdit は元に戻すための記録。長い文章を操作のたびに写さないよう、変わった部分だけを持つ。
@@ -58,6 +65,7 @@ type editorEdit struct {
 type editorRow struct {
 	start, end int
 	wrapped    bool // 次の行に続く
+	line       int  // 折り返しを数えない、本来の行番号（1始まり）
 }
 
 // openEditor は textarea の編集画面を開く。
@@ -130,6 +138,10 @@ func (a *App) discardEditor() {
 func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	e := &a.editor
 	a.setStatus("")
+	if e.readOnly {
+		a.handleSourceKey(ev)
+		return
+	}
 	if ev.Key() == tcell.KeyCtrlQ {
 		if e.ask == askSave {
 			e.ask = askNone // 捨ててよいかは、まだ聞いていない
@@ -245,6 +257,9 @@ func (a *App) pasteEditor(text []rune) {
 		a.addVimCommand([]rune(strings.ReplaceAll(strings.Trim(normalizeNewlines(string(text)), "\n"), "\n", " ")))
 		return
 	}
+	if a.editor.readOnly {
+		return
+	}
 	a.editor.vim.resetKeys()
 	a.editor.group++
 	a.insertEditor([]rune(normalizeNewlines(string(text))))
@@ -267,7 +282,7 @@ func (a *App) insertEditor(text []rune) bool {
 
 // replaceEditor は [start, end) を text に置き換え、元に戻すための記録を残す。
 func (a *App) replaceEditor(start, end int, text []rune) {
-	if start == end && len(text) == 0 {
+	if start == end && len(text) == 0 || a.editor.readOnly {
 		return
 	}
 	e := &a.editor
@@ -376,30 +391,36 @@ func editorRuneWidth(r rune, x int) int {
 // editorRows は text を width 桁で折り返す。空の文章や末尾の改行の後にも、カーソルを置く空の行を返す。
 func editorRows(text []rune, width int) []editorRow {
 	var rows []editorRow
-	start, x := 0, 0
+	start, x, line := 0, 0, 1
 	for i, r := range text {
 		if r == '\n' {
-			rows = append(rows, editorRow{start: start, end: i})
+			rows = append(rows, editorRow{start: start, end: i, line: line})
 			start, x = i+1, 0
+			line++
 			continue
 		}
 		if cw := editorRuneWidth(r, x); x > 0 && x+cw > width {
-			rows = append(rows, editorRow{start: start, end: i, wrapped: true})
+			rows = append(rows, editorRow{start: start, end: i, wrapped: true, line: line})
 			start, x = i, 0
 		}
 		x += editorRuneWidth(r, x)
 	}
-	return append(rows, editorRow{start: start, end: len(text)})
+	return append(rows, editorRow{start: start, end: len(text), line: line})
 }
 
 // editorLayout は今の画面の幅で折り返した行と、カーソルの行・桁を返す。右端の1桁は、行末のカーソルのために空ける。
 func (a *App) editorLayout() (rows []editorRow, row, col int) {
 	w, _ := a.screen.Size()
-	rows = editorRows(a.input, max(w-1, 1))
-	row = len(rows) - 1
-	for row > 0 && rows[row].start > a.cursor {
-		row--
+	w = max(w-1, 1)
+	if e := &a.editor; !e.readOnly {
+		rows = editorRows(a.input, w)
+	} else {
+		if e.rowsWidth != w {
+			e.rows, e.rowsWidth = editorRows(a.input, w), w
+		}
+		rows = e.rows
 	}
+	row = max(sort.Search(len(rows), func(i int) bool { return rows[i].start > a.cursor })-1, 0)
 	for _, r := range a.input[rows[row].start:a.cursor] {
 		col += editorRuneWidth(r, col)
 	}
@@ -459,6 +480,10 @@ func (a *App) handleEditorMouse(ev *tcell.EventMouse, pressed bool) {
 	}
 	rows, _, _ := a.editorLayout()
 	h := a.editorHeight()
+	if scroll != 0 && a.editor.readOnly {
+		a.wheelSource(scroll)
+		return
+	}
 	if scroll != 0 {
 		a.editor.top = max(min(a.editor.top+scroll, len(rows)-h), 0)
 		return
@@ -490,16 +515,7 @@ func (a *App) drawEditor(w, h int) {
 	}
 	rows, row, col := a.editorLayout()
 	a.fillRow(0, w, a.theme.topBar)
-	line, last := 1, 1 // 折り返しを数えない、本来の行番号
-	for i, r := range a.input {
-		if r == '\n' {
-			last++
-			if i < a.cursor {
-				line++
-			}
-		}
-	}
-	position := fmt.Sprintf(" %d/%d", line, last)
+	position := fmt.Sprintf(" %d/%d", rows[row].line, rows[len(rows)-1].line)
 	left := w - len(position)
 	title := a.editLabel
 	if a.status != "" {
@@ -524,15 +540,21 @@ func (a *App) drawEditor(w, h int) {
 func (a *App) drawEditorRow(y, w int, row editorRow) {
 	rw := a.newRowWriter(0, y, w)
 	col := 0
-	for _, r := range a.input[row.start:row.end] {
+	for i := row.start; i < row.end; i++ {
+		r, style := a.input[i], a.theme.text
+		if len(a.editor.matches) > 0 {
+			if s, ok := a.matchStyle(i); ok {
+				style = s
+			}
+		}
 		cw := editorRuneWidth(r, col)
 		col += cw
 		if r != '\t' {
-			rw.put(r, a.theme.text)
+			rw.put(r, style)
 			continue
 		}
 		for range cw {
-			rw.put(' ', a.theme.text)
+			rw.put(' ', style)
 		}
 	}
 	rw.finish()
@@ -572,8 +594,13 @@ func (a *App) drawEditorBar(y, w int) {
 	}
 	leave := func() { a.closeEditor(askLeave) }
 	guides := []guide{{i18n.T("[Ctrl+S]確定"), a.commitEditor}}
+	if a.editor.readOnly {
+		guides = []guide{{i18n.T("[Esc]閉じる"), a.closeSource}, {i18n.T("[/]検索"), func() { a.startSourcePrompt('/') }},
+			{i18n.T("[g / G]先頭 / 末尾"), nil}, {i18n.T("[:番号]行へ移動"), func() { a.startSourcePrompt(':') }}}
+	}
 	switch v := &a.editor.vim; {
-	case !v.on:
+	case a.editor.readOnly && v.mode != vimCommand:
+	case !v.on && !a.editor.readOnly:
 		guides = append(guides, guide{i18n.T("[Esc]取り消し"), leave}, guide{i18n.T("[Ctrl+T]viモード"), a.toggleVim}, guide{i18n.T("[Ctrl+K]切り取り"), nil},
 			guide{i18n.T("[Ctrl+U]貼り付け"), nil}, guide{i18n.T("[Ctrl+Z]元に戻す"), nil})
 	case v.mode == vimCommand:

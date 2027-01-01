@@ -1008,6 +1008,46 @@ var messages = map[string][3]string{
 		"跳转到上一个 / 下一个标题",
 		"이전 / 다음 제목으로 이동",
 	},
+	"HTML のページではないため、ソースを表示できません": {
+		"Cannot show the source because this is not an HTML page",
+		"当前页面不是 HTML，无法显示源代码",
+		"HTML 페이지가 아니어서 소스를 표시할 수 없습니다",
+	},
+	"ソース: %s": {
+		"Source: %s",
+		"源代码：%s",
+		"소스: %s",
+	},
+	"検索 %d/%d（n 次 / N 前）": {
+		"Match %d/%d (n next / N previous)",
+		"搜索 %d/%d（n 下一个 / N 上一个）",
+		"검색 %d/%d (n 다음 / N 이전)",
+	},
+	"[Esc]閉じる": {
+		"[Esc]Close",
+		"[Esc]关闭",
+		"[Esc]닫기",
+	},
+	"[/]検索": {
+		"[/]Find",
+		"[/]搜索",
+		"[/]검색",
+	},
+	"[g / G]先頭 / 末尾": {
+		"[g / G]Top / Bottom",
+		"[g / G]开头 / 末尾",
+		"[g / G]처음 / 끝",
+	},
+	"[:番号]行へ移動": {
+		"[:N]Go to line",
+		"[:行号]跳转",
+		"[:번호]줄로 이동",
+	},
+	"表示中のページの HTML ソースを表示": {
+		"Show the HTML source of the current page",
+		"显示当前页面的 HTML 源代码",
+		"현재 페이지의 HTML 소스를 표시",
+	},
 	"ブックマークの一覧": {
 		"List bookmarks",
 		"书签列表",
