@@ -232,3 +232,26 @@ func TestCompleteKeepsInputLimit(t *testing.T) {
 		}
 	}
 }
+
+// 上限を超える候補は飛ばし、収まる候補を選べるようにする（PR #116 の指摘）。
+func TestCompleteSkipsTooLongCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		pad  int
+		in   string
+		want []string // Tab を押すごとの入力
+	}{
+		{4085, "clear-", []string{"clear-cache", "clear-cache"}},              // clear-history は4,098文字になる
+		{4088, "b", []string{"back", "bookmark", "browser", "back"}},          // bookmarks は4,097文字
+		{4085, "theme ", []string{"theme light", "theme dark", "theme soft"}}, // default は4,098文字
+	} {
+		a, _ := newTestApp(t, 80, 24)
+		a.enterCommandMode()
+		a.insertInput([]rune(strings.Repeat(" ", tc.pad) + tc.in))
+		for i, want := range tc.want {
+			pressTab(a, false)
+			if got := strings.TrimLeft(string(a.input), " "); got != want || a.statusErr || len(a.input) > maxInputRunes {
+				t.Errorf("%q の %d 回目 = %q（%d 文字, status %q）, want %q", tc.in, i+1, got, len(a.input), a.status, want)
+			}
+		}
+	}
+}

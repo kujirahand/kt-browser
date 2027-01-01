@@ -144,10 +144,18 @@ func (a *App) complete(step int) {
 	lead, word, rest := splitCommand(text)
 	found := findCommands(text)
 	var words, texts []string // 候補の語と、それを選んだときの入力
+	tooLong := false
+	add := func(word, text string) {
+		if len([]rune(text)) > maxInputRunes {
+			tooLong = true // 候補に残すと、そこで止まって次の候補に進めなくなる
+			return
+		}
+		words, texts = append(words, word), append(texts, text)
+	}
 	if rest == "" {
 		for _, c := range found {
 			if c.names != nil {
-				words, texts = append(words, c.word), append(texts, lead+c.filled())
+				add(c.word, lead+c.filled())
 			}
 		}
 	} else if len(found) == 1 && found[0].values != nil {
@@ -156,7 +164,7 @@ func (a *App) complete(step int) {
 		word = arg
 		for _, v := range found[0].values {
 			if strings.HasPrefix(v, arg) {
-				words, texts = append(words, v), append(texts, lead+v)
+				add(v, lead+v)
 			}
 		}
 	} else if len(found) > 0 {
@@ -164,7 +172,9 @@ func (a *App) complete(step int) {
 	}
 	switch len(words) {
 	case 0:
-		if len(found) == 0 || rest != "" { // ":12" などは、補うものがないだけで正しい入力
+		if tooLong {
+			a.setError(i18n.T("入力は %d 文字までです", maxInputRunes))
+		} else if len(found) == 0 || rest != "" { // ":12" などは、補うものがないだけで正しい入力
 			a.setError(i18n.T("一致する候補はありません"))
 		}
 		return
@@ -189,14 +199,9 @@ func (a *App) complete(step int) {
 	a.setCommand(texts[i])
 }
 
-// setCommand は入力を text に置き換える。上限を超えるなら、途中で切らずに元の入力を残す。
+// setCommand は入力を text に置き換える。上限を超えないことは、呼び出し側で確かめる。
 func (a *App) setCommand(text string) {
-	input := []rune(text)
-	if len(input) > maxInputRunes {
-		a.setError(i18n.T("入力は %d 文字までです", maxInputRunes))
-		return
-	}
-	a.input = input
+	a.input = []rune(text)
 	a.cursor = len(a.input)
 	a.inputTruncated = false
 }
@@ -222,12 +227,10 @@ func (a *App) shownCommands() ([]candidate, int) {
 	if !a.choosing() {
 		return findCommands(string(a.input)), -1
 	}
-	c := &a.completion
-	found := findCommands(c.base)
-	if len(found) != len(c.texts) {
-		return found, -1 // 引数の値を選んでいる
-	}
-	return found, c.index
+	found := findCommands(a.completion.base)
+	lead, _, _ := splitCommand(a.completion.base)
+	// 長すぎて選べない候補も一覧には出すので、位置ではなく入力で探す。引数の値を選んでいる間は、どれにも合わない
+	return found, slices.IndexFunc(found, func(c candidate) bool { return lead+c.filled() == string(a.input) })
 }
 
 // candidateLimit は一覧に出せるコマンドの行数を返す。低い画面では 1 を返し、名前だけを横に並べる。
