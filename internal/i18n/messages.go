@@ -812,6 +812,11 @@ var messages = map[string][3]string{
 		"请将 download_dir 的值用引号括起来写在一行内",
 		"download_dir 값은 따옴표로 묶어 한 줄에 쓰세요",
 	},
+	"cookie_file の値は、引用符で囲んで1行に書いてください": {
+		"Write the value of cookie_file in quotes on one line",
+		"请将 cookie_file 的值用引号括起来写在一行内",
+		"cookie_file 값은 따옴표로 묶어 한 줄에 쓰세요",
+	},
 	"user_agent の値は、引用符で囲んで1行に書いてください": {
 		"Write the value of user_agent in quotes on one line",
 		"请将 user_agent 的值用引号括起来写在一行内",

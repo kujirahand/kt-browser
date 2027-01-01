@@ -23,6 +23,7 @@ var (
 	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
 	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
 	ErrUserAgent        = i18n.Error("user_agent の値は、引用符で囲んで1行に書いてください")
+	ErrCookieFile       = i18n.Error("cookie_file の値は、引用符で囲んで1行に書いてください")
 	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
 )
 
@@ -55,6 +56,8 @@ type configFile struct {
 	badDownloadDir bool        // download_dir が、1行に書いた文字列でない
 	userAgent      string      // [http] の user_agent
 	badUserAgent   bool        // user_agent が、1行に書いた文字列でないか制御文字を含む
+	cookieFile     string      // [http] の cookie_file
+	badCookieFile  bool        // cookie_file が、1行に書いた文字列でない
 	colors         ColorConfig // [color] の色の指定
 	badColor       bool        // [color] の値が、1行に書いた文字列でない
 }
@@ -145,6 +148,10 @@ func parseConfig(src string) (*configFile, error) {
 			} else {
 				c.userAgent, c.badUserAgent = trimmed, false
 			}
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "cookie_file") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, after, ok := parseConfigString(rest)
+			c.cookieFile, c.badCookieFile = strings.TrimSpace(value), !ok || !blankOrComment(after)
 		}
 		if color && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "color" {
 			var dst *string
@@ -436,6 +443,23 @@ func ParseUserAgent(src string) (string, error) {
 		return "", err
 	}
 	return c.userAgent, nil
+}
+
+// ParseCookieFile は設定ファイルの内容 src から、Cookie の保存先（[http] の cookie_file）を返す。なければ空文字。
+// ほかの設定と違い、指定を読めないまま既定の場所に保存すると、ログイン情報が意図しない場所に残る。そこで、
+// ファイル全体を読めないときも、cookie_file を書いた形跡があればエラーにする。形跡がなければ、今までどおり既定の場所を使わせる。
+func ParseCookieFile(src string) (string, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		if strings.Contains(strings.ToLower(src), "cookie_file") {
+			return "", err
+		}
+		return "", nil
+	}
+	if c.badCookieFile {
+		return "", ErrCookieFile
+	}
+	return c.cookieFile, nil
 }
 
 // hasHeaderControl は HTTP ヘッダー値に含められない制御文字があれば true を返す。

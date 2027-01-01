@@ -11,6 +11,9 @@ You can read pages, follow links and submit [forms](#forms). It also shows
 [images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. You can [search within a page](#find-in-page) and
 keep [bookmarks](#bookmarks). The screen is available in [four languages](#display-language).
 
+Besides web pages, KTB can also format and show a Markdown file on your computer, so you can use it as a
+[Markdown viewer](#use-as-a-markdown-viewer).
+
 Screenshots of pages opened in KTB are available in the [Gallery](docs/gallery.md).
 
 ## Install
@@ -360,8 +363,13 @@ To protect passwords and other secrets:
 Cookies received from a site are sent back to the same site in later requests (pages, form submissions, images and
 redirects).
 
-- They are saved in `~/.local/share/ktb/cookies.txt` (Netscape format, permissions `0600`). Set the environment variable
-  `KTB_COOKIE_FILE` to change the path. The Python version of ktb uses the same file.
+- They are saved in `~/.local/share/ktb/cookies.txt` (Netscape format, permissions `0600`). The Python version of ktb uses the same
+  file.
+- To change the path, set `cookie_file` in `[http]` of the [configuration file](#configuration-file) or the environment variable
+  `KTB_COOKIE_FILE`. The environment variable wins if both are set. Existing cookies are not moved; copy the file to the new
+  location to keep them.
+- If the value of `cookie_file` is invalid, KTB does not save to the default location either. It shows the reason and keeps
+  cookies in memory until it quits.
 - Session cookies without an expiry are saved too, so logins survive a restart. To clear them, quit KTB and delete the
   file. Cookies expire after 400 days at most.
 - A cookie without `Domain` is sent only to the same host. A cookie whose `Domain` is a public suffix, such as `co.uk` or
@@ -441,6 +449,7 @@ link_label_bg = "26"
 
 [http]
 user_agent = "Mozilla/5.0 (compatible; ktb)"
+cookie_file = "~/.local/share/ktb/cookies.txt"
 
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
@@ -454,6 +463,7 @@ user_agent = "Mozilla/5.0 (compatible; ktb)"
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings) for link text and link numbers |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
+| `cookie_file` in `[http]` | File where [cookies](#cookies) are saved (default `~/.local/share/ktb/cookies.txt`). Paths starting with `~/` and absolute paths also work; others are relative to the folder of the configuration file. Put Windows paths in single quotes, as in `'C:\Users\me\cookies.txt'` |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
 - If the environment variable `XDG_CONFIG_HOME` is set, KTB uses `$XDG_CONFIG_HOME/kt-browser/config.toml`. To use another file,
@@ -509,6 +519,23 @@ Example:
 - After editing the file, press `Ctrl+R` to show the changes. It can be up to 256 KB.
 - Write Windows paths in single quotes, such as `'C:\Users\me\home.md'`.
 - If the setting is wrong, KTB shows the reason and the standard start page.
+
+### Use as a Markdown viewer
+
+Set `FrontPage` in the [configuration file](#configuration-file) to the Markdown file you want to read, and start `kt-browser`
+without a URL.
+
+```toml
+[ui]
+FrontPage = "~/notes/memo.md"
+```
+
+Headings and tables are formatted, and you can follow links and [search within the page](#find-in-page). While editing the file in
+an editor, press `Ctrl+R` to read it again. The supported syntax and the size limit are the same as for the [front page](#front-page).
+Image syntax and relative links to other Markdown files are not supported.
+
+You cannot open a file on your computer from the command line or the address bar, as in `kt-browser memo.md`. Markdown files on the
+web are not formatted: those served as `text/plain` (such as Raw on GitHub) are shown as they are.
 
 ## Roadmap
 
