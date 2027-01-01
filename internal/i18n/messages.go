@@ -661,10 +661,35 @@ var messages = map[string][3]string{
 		"无法读取响应正文: %w",
 		"응답 본문을 읽지 못했습니다: %w",
 	},
-	"未対応の Content-Type です（HTML/テキストのみ対応）": {
-		"Unsupported Content-Type (only HTML and text are supported)",
-		"不支持的 Content-Type（仅支持 HTML/文本）",
-		"지원하지 않는 Content-Type입니다 (HTML/텍스트만 지원)",
+	"未対応の Content-Type です（HTML/テキスト/JSON/フィードのみ対応）": {
+		"Unsupported Content-Type (only HTML, text, JSON and feeds are supported)",
+		"不支持的 Content-Type（仅支持 HTML/文本/JSON/订阅源）",
+		"지원하지 않는 Content-Type입니다 (HTML/텍스트/JSON/피드만 지원)",
+	},
+	"フィード": {
+		"Feed",
+		"订阅源",
+		"피드",
+	},
+	"サイトを開く": {
+		"Open the site",
+		"打开网站",
+		"사이트 열기",
+	},
+	"記事はありません。": {
+		"There are no articles.",
+		"没有文章。",
+		"글이 없습니다.",
+	},
+	"（題名なし）": {
+		"(untitled)",
+		"（无标题）",
+		"(제목 없음)",
+	},
+	"記事が多いため、先頭の %d 件だけを表示しています。": {
+		"There are many articles; only the first %d are shown.",
+		"文章较多，仅显示前 %d 篇。",
+		"글이 많아 처음 %d개만 표시합니다.",
 	},
 	"ページが大きすぎます": {
 		"The page is too large",

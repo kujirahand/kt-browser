@@ -703,7 +703,7 @@ func TestFetchRawBodySizeLimit(t *testing.T) {
 }
 
 func TestFetchRejectsContentType(t *testing.T) {
-	for _, ct := range []string{"image/png", "application/json", "application/octet-stream"} {
+	for _, ct := range []string{"image/png", "image/svg+xml", "application/octet-stream"} {
 		t.Run(ct, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", ct)

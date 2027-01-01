@@ -742,11 +742,25 @@ func (a *App) rerender() {
 }
 
 func renderResult(res *Result, opts core.RenderOptions) (*core.Page, error) {
-	if !res.IsHTML() {
-		return textPage(res.Body, opts.Width), nil
+	body := res.Body
+	switch {
+	case res.IsHTML():
+	case isJSONType(res.ContentType):
+		if formatted, ok := core.FormatJSON(body); ok {
+			body = formatted
+		}
+		return textPage(body, opts.Width), nil
+	case isXMLType(res.ContentType):
+		feed, ok := core.ParseFeed(body)
+		if !ok {
+			return textPage(body, opts.Width), nil // フィードでない XML も、元の文字のまま読めるようにする
+		}
+		body = []byte(feedHTML(feed))
+	default:
+		return textPage(body, opts.Width), nil
 	}
 	// 今の "#..." を、href="" のリンクなどに引き継がない
-	return core.RenderPage(bytes.NewReader(res.Body), parseURLOr(withoutFragment(res.FinalURL), nil), opts)
+	return core.RenderPage(bytes.NewReader(body), parseURLOr(withoutFragment(res.FinalURL), nil), opts)
 }
 
 // textPage はプレーンテキストを逐次処理し、表示資源の上限で打ち切る。

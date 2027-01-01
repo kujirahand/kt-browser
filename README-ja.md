@@ -735,6 +735,16 @@ FrontPage = "~/notes/memo.md"
 `kt-browser memo.md` のように、コマンドの引数やアドレス欄で手元のファイルを開くことはできませんが、標準入力からパイプで渡すことはできます（`cat memo.md | kt-browser -format md -`）。Web 上の Markdown ファイルは整形せず、
 `text/plain` で配信されているもの（GitHub の Raw など）を、そのままの文字で表示します。
 
+## JSON とフィード
+
+Web 上の JSON（`application/json` など）は、字下げして表示します。`\u65e5` のような書き方の文字は、読める文字（`日`）に直します。
+
+RSS（0.9x・1.0・2.0）と Atom のフィードは、記事一覧として表示します。記事ごとに、題名・日時・概要（200文字まで）を表示し、
+題名のリンクから記事を開けます。記事は見出しになるので、[見出しの移動と目次](#見出しの移動と目次)も使えます。一覧に出すのは先頭の 2,000 件までです。
+
+正しい JSON やフィードとして読み取れないときと、フィードではない XML は、元の文字のまま表示します。元のファイルは `:download` で保存できます。
+標準入力（`-`）の JSON とフィードは整形しません。
+
 ## 段階計画
 
 | 段階 | 内容 | 状態 |
@@ -748,10 +758,11 @@ FrontPage = "~/notes/memo.md"
 ## 制限
 
 - 対応する URL は `http` と `https` のみです。
-- 対応する形式は HTML（`text/html`、`application/xhtml+xml`）とプレーンテキスト
-  （`text/plain`）のみです。それ以外の Content-Type はエラーになります。
+- 対応する形式は HTML（`text/html`、`application/xhtml+xml`）、プレーンテキスト（`text/plain`）、JSON（`application/json`、
+  `text/json`、`application/*+json`）、フィードなどの XML（`application/rss+xml`、`application/atom+xml`、`application/rdf+xml`、
+  `application/xml`、`text/xml`）のみです。それ以外の Content-Type はエラーになります。
 - ページ本文（gzip等の展開後・文字コード変換前、および変換後）が 5MB を超えるとエラーになります。
-- 本文は `Content-Type` の `charset`（なければ BOM や HTML 内の `<meta charset>`）に従って
+- 本文は `Content-Type` の `charset`（なければ BOM、HTML 内の `<meta charset>`、XML 宣言の `encoding`）に従って
   UTF-8 に変換します（Shift_JIS・EUC-JP などに対応）。
 - JavaScript は実行しません。`<meta http-equiv="refresh">` は最大5回まで追従します
   （`<template>` 内のものは無視します）。
