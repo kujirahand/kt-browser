@@ -31,9 +31,58 @@ var (
 
 // ColorConfig は設定ファイルの [color] にある色の指定。空文字は未指定を表す。
 type ColorConfig struct {
-	Link        string
-	LinkLabelFG string
-	LinkLabelBG string
+	Theme                          string // 元にする配色の名前
+	TextFG, TextBG                 string
+	Link, LinkLabelFG, LinkLabelBG string
+	HeadingFG, HeadingBG           string
+	TopBarFG, TopBarBG             string
+	BottomBarFG, BottomBarBG       string
+	SelectionFG, SelectionBG       string
+	MatchFG, MatchBG               string // 検索で見つかった語句
+	CurrentMatchFG, CurrentMatchBG string // そのうち、今の候補
+}
+
+// field は設定の名前 name に対応する項目を返す。知らない名前なら nil。
+func (c *ColorConfig) field(name string) *string {
+	switch strings.ToLower(name) {
+	case "theme":
+		return &c.Theme
+	case "text_fg":
+		return &c.TextFG
+	case "text_bg":
+		return &c.TextBG
+	case "link":
+		return &c.Link
+	case "link_label_fg":
+		return &c.LinkLabelFG
+	case "link_label_bg":
+		return &c.LinkLabelBG
+	case "heading_fg":
+		return &c.HeadingFG
+	case "heading_bg":
+		return &c.HeadingBG
+	case "top_bar_fg":
+		return &c.TopBarFG
+	case "top_bar_bg":
+		return &c.TopBarBG
+	case "bottom_bar_fg":
+		return &c.BottomBarFG
+	case "bottom_bar_bg":
+		return &c.BottomBarBG
+	case "selection_fg":
+		return &c.SelectionFG
+	case "selection_bg":
+		return &c.SelectionBG
+	case "match_fg":
+		return &c.MatchFG
+	case "match_bg":
+		return &c.MatchBG
+	case "current_match_fg":
+		return &c.CurrentMatchFG
+	case "current_match_bg":
+		return &c.CurrentMatchBG
+	}
+	return nil
 }
 
 // Bookmark は設定ファイル（TOML）の [bookmark] にある `0 = {"title" = "…", "url" = "…", "memo" = "…"}` の1行。
@@ -169,16 +218,7 @@ func parseConfig(src string) (*configFile, error) {
 			c.cookieFile, c.badCookieFile = strings.TrimSpace(value), !ok || !blankOrComment(after)
 		}
 		if color && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "color" {
-			var dst *string
-			switch strings.ToLower(keys[len(keys)-1]) {
-			case "link":
-				dst = &c.colors.Link
-			case "link_label_fg":
-				dst = &c.colors.LinkLabelFG
-			case "link_label_bg":
-				dst = &c.colors.LinkLabelBG
-			}
-			if dst != nil {
+			if dst := c.colors.field(keys[len(keys)-1]); dst != nil {
 				value, after, ok := parseConfigString(rest)
 				if !ok || !blankOrComment(after) {
 					*dst, c.badColor = "", true

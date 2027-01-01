@@ -2,28 +2,15 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/kujirahand/kt-browser/internal/core"
+	"github.com/kujirahand/kt-browser/internal/i18n"
 )
-
-// appTheme は設定ファイルで変更できる画面のスタイル。
-type appTheme struct {
-	link       tcell.Style
-	linkLabel  tcell.Style
-	fieldLabel tcell.Style
-}
-
-func defaultTheme() appTheme {
-	return appTheme{
-		link:       styleLink,
-		linkLabel:  styleLinkLabel,
-		fieldLabel: styleFieldLabel,
-	}
-}
 
 // loadColors は設定ファイルの [color] を読み込んで画面のスタイルに反映する。読めない項目は既定のままにする。
 func (a *App) loadColors() {
@@ -35,22 +22,37 @@ func (a *App) loadColors() {
 	if err != nil && !errors.Is(err, core.ErrColor) {
 		return
 	}
-	a.theme = applyColors(defaultTheme(), cfg)
+	a.colors = cfg
+	if !a.setTheme(cfg.Theme) { // 指定がないか、読めない
+		a.setTheme(presets[0].name)
+	}
 }
 
-// applyColors は base に cfg の色を重ねたスタイルを返す。未指定や不正な値は base のままにする。
-func applyColors(base appTheme, cfg core.ColorConfig) appTheme {
-	if c, ok := parseColor(cfg.Link); ok {
-		base.link = base.link.Foreground(c)
+// setTheme は名前 name の配色に、設定ファイルの色を重ねて使う。name がなければ false を返す。
+func (a *App) setTheme(name string) bool {
+	i := slices.IndexFunc(presets, func(p preset) bool { return strings.EqualFold(p.name, strings.TrimSpace(name)) })
+	if i < 0 {
+		return false
 	}
-	if c, ok := parseColor(cfg.LinkLabelFG); ok {
-		base.linkLabel = base.linkLabel.Foreground(c)
+	a.themeName, a.theme = presets[i].name, applyColors(presets[i].theme, a.colors)
+	return true
+}
+
+// switchTheme は配色を切り替える。name が空なら、次の配色にする。
+func (a *App) switchTheme(name string) {
+	if name == "" {
+		i := slices.IndexFunc(presets, func(p preset) bool { return p.name == a.themeName })
+		name = presets[(i+1)%len(presets)].name
 	}
-	if c, ok := parseColor(cfg.LinkLabelBG); ok {
-		base.linkLabel = base.linkLabel.Background(c)
+	if !a.setTheme(name) {
+		var names []string
+		for _, p := range presets {
+			names = append(names, p.name)
+		}
+		a.setError(i18n.T("テーマは %s から選んでください", strings.Join(names, ", ")))
+		return
 	}
-	base.fieldLabel = base.linkLabel
-	return base
+	a.setStatus(i18n.T("テーマ: %s", a.themeName))
 }
 
 // parseColor は色名（"blue" など）、"#rrggbb"・"#rgb"、256色番号（"0"〜"255"）、"default" を tcell.Color に変換する。

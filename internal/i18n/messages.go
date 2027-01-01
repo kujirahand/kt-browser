@@ -873,6 +873,26 @@ var messages = map[string][3]string{
 		"已回到上次阅读的位置（按 g 回到开头）",
 		"지난번에 읽던 위치입니다(g: 맨 앞)",
 	},
+	"テーマは %s から選んでください": {
+		"Choose a theme from %s",
+		"请从 %s 中选择主题",
+		"테마는 %s 중에서 고르세요",
+	},
+	"テーマ: %s": {
+		"Theme: %s",
+		"主题：%s",
+		"테마: %s",
+	},
+	"次の（指定した）配色に切り替え": {
+		"Switch to the next (named) color theme",
+		"切换到下一个（指定的）配色",
+		"다음(지정한) 배색으로 전환",
+	},
+	":theme には配色の名前を1つ指定してください（例: :theme sepia）": {
+		"Give :theme one theme name (e.g. :theme sepia)",
+		"请为 :theme 指定一个配色名称（例如 :theme sepia）",
+		":theme 에는 배색 이름을 하나 지정하세요(예: :theme sepia)",
+	},
 	"ブックマークの一覧": {
 		"List bookmarks",
 		"书签列表",
