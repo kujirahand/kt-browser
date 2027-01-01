@@ -329,15 +329,19 @@ func (l *imageLoader) load(urls []string) {
 
 func (l *imageLoader) fetch(u string) {
 	key := l.fetcher.imageCacheKey(u, l.page) // 応答で Cookie が変わる前に求める
+	var img *loadedImage
 	body, err := l.fetcher.fetchImage(l.ctx, u, l.page, l.reload)
-	if err != nil {
-		return // 表示できない画像は、説明の文字だけにする
+	if err == nil {
+		img, err = l.decode(body)
 	}
-	img, err := l.decode(body)
-	if err != nil || l.ctx.Err() != nil {
+	if l.ctx.Err() != nil {
 		return
 	}
-	l.decoded.put(key, l.usePNG, img)
+	if err != nil {
+		img = nil // 本文では説明の文字だけにする
+	} else {
+		l.decoded.put(key, l.usePNG, img)
+	}
 	l.mu.Lock()
 	l.results = append(l.results, imageResult{u, img})
 	l.mu.Unlock()

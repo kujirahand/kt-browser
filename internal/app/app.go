@@ -41,6 +41,7 @@ const (
 	modeFind    // ページ内検索の語句を入力中
 	modeEditor  // textarea を編集画面で編集中
 	modeTOC     // 目次を表示中
+	modeImage   // 選んだ画像を拡大して表示中
 )
 
 // 既定の配色（defaultTheme）のスタイル。描画では、これらではなく App.theme を使う。
@@ -96,10 +97,12 @@ type App struct {
 	fetcher    *Fetcher
 	history    core.History
 	docs       fs.FS
-	stdin      *Result // 標準入力から読み取ったページ（ktb - で起動したときだけ保持する）
-	wrapPre    bool    // <pre> の長い行を折り返す
-	noImages   bool    // 画像を OFF にしている（端末が対応していないときは gfx が nil）
-	noCache    bool    // キャッシュを使わない
+	stdin      *Result    // 標準入力から読み取ったページ（ktb - で起動したときだけ保持する）
+	wrapPre    bool       // <pre> の長い行を折り返す
+	noImages   bool       // 画像を OFF にしている（端末が対応していないときは gfx が nil）
+	imageShow  bool       // 画像に番号を付けている（:image-show）
+	viewing    core.Image // modeImage で拡大している画像
+	noCache    bool       // キャッシュを使わない
 	imageCache *decodedImageCache
 	snaps      map[int]*pageSnap
 	snapOrder  []int
@@ -141,7 +144,7 @@ type App struct {
 	pendingPost     *postForm       // modeConfirm で確認中の送信が POST なら、その内容
 	pendingDownload string          // modeConfirm で確認中のダウンロード先 URL
 	approved        map[string]bool // 利用者が送信を認めた URL。再読込や戻る・進むで聞き直さない
-	digits          string          // 入力途中のリンク番号か、"F1" のような欄の番号（空なら入力なし）
+	digits          string          // 入力途中のリンク番号か、"F1" のような欄の番号か、"m1" のような画像の番号（空なら入力なし）
 
 	formValues core.FormValues // 表示中のページの欄に入れた値
 	editing    core.FieldRef   // modeField で編集中の欄
@@ -543,8 +546,11 @@ func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 	resCopy := *res
 	res = &resCopy
 	w, _ := a.screen.Size()
+	numbered := a.imageShow
+	a.imageShow = false
 	page, err := a.render(res, w, nil) // 別のページになるので、欄に入れた値は引き継がない
 	if err != nil {
+		a.imageShow = numbered
 		a.setError(i18n.T("表示に失敗しました: %v", err))
 		return false
 	}
@@ -613,9 +619,11 @@ func (a *App) saveSnap() {
 	resCopy := *a.res
 	values, droppedPW := cloneFormValues(a.formValues, a.page.Forms)
 	page := a.page
-	if droppedPW {
-		// パスワードの伏字が描画済みの行にも残らないよう、除外した状態で作り直す
-		rendered, err := renderResult(&resCopy, a.renderOptions(a.contentOnly, a.renderWidth, values))
+	if droppedPW || a.imageShow {
+		// パスワードの伏字や画像の番号が描画済みの行にも残らないよう、除外した状態で作り直す
+		opts := a.renderOptions(a.contentOnly, a.renderWidth, values)
+		opts.Images, opts.ImageNumbers = a.imagesEnabled(), false
+		rendered, err := renderResult(&resCopy, opts)
 		if err != nil {
 			return
 		}
@@ -678,6 +686,8 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 	resCopy.FinalURL = target
 	values, _ := cloneFormValues(snap.formValues, snap.page.Forms)
 
+	numbered := a.imageShow
+	a.imageShow = false
 	var page *core.Page
 	if snap.renderWidth == w && snap.contentOnly == pos.ContentOnly && snap.noImages == a.noImages && snap.wrapPre == a.wrapPre {
 		page = snap.page
@@ -685,6 +695,7 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 		var err error
 		page, err = renderResult(&resCopy, a.renderOptions(pos.ContentOnly, w, values))
 		if err != nil {
+			a.imageShow = numbered
 			return false
 		}
 	}
@@ -1023,6 +1034,9 @@ func (a *App) execCommand(text string) {
 		a.toggle()
 	case core.CmdImage:
 		a.setImages(cmd.Value == "on")
+	case core.CmdImageShow:
+		a.leaveInput()
+		a.setImageNumbers(!a.imageShow)
 	case core.CmdSource:
 		a.openSource()
 	case core.CmdTOC:
@@ -1175,7 +1189,7 @@ func (a *App) enterCommandMode() {
 func (a *App) inputFits(m mode) bool {
 	w, h := a.screen.Size()
 	switch m {
-	case modeURL, modeField, modeFind, modeTOC:
+	case modeURL, modeField, modeFind, modeTOC, modeImage:
 		return h > 2 && w >= 8
 	case modeCommand:
 		return h > 3 && w >= 4
@@ -1189,7 +1203,7 @@ func (a *App) inputFits(m mode) bool {
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if ((m == modeURL || m == modeField || m == modeFind || m == modeTOC) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) || (m == modeEditor && w < minEditorWidth) {
+	if ((m == modeURL || m == modeField || m == modeFind || m == modeTOC || m == modeImage) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) || (m == modeEditor && w < minEditorWidth) {
 		return i18n.T("幅")
 	}
 	return i18n.T("高さ")
@@ -1224,6 +1238,7 @@ func (a *App) leaveInput() {
 	a.editor = editor{}
 	a.completion = completion{}
 	a.toc = tocState{}
+	a.viewing = core.Image{}
 	a.inputs.reset()
 	a.clampScroll()
 }
@@ -1275,7 +1290,11 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.handleEditorKey(ev)
 		return
 	}
-	// 編集画面と確認のほかは、どのモードでも有効なキー
+	if a.mode == modeImage {
+		a.handleImageKey(ev)
+		return
+	}
+	// 編集画面・画像の拡大・確認のほかは、どのモードでも有効なキー
 	switch ev.Key() {
 	case tcell.KeyCtrlQ:
 		a.requestQuit()
@@ -1318,6 +1337,8 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		case a.find.query != "":
 			a.endFind()
 			a.setStatus(i18n.T("検索を終えました"))
+		case a.imageShow:
+			a.setImageNumbers(false)
 		}
 		a.leaveInput()
 		return
@@ -1336,6 +1357,8 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 	if a.digits != "" {
 		if strings.HasPrefix(a.digits, "F") {
 			a.handleFieldNumberKey(ev)
+		} else if strings.HasPrefix(a.digits, "m") {
+			a.handleImageNumberKey(ev)
 		} else if d, ok := digitOf(ev); ok {
 			a.inputDigit(d)
 		} else {
@@ -1344,6 +1367,10 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		return
 	}
 
+	if a.imageShow && ev.Key() == tcell.KeyRune && (ev.Rune() == 'm' || ev.Rune() == 'ｍ') {
+		a.startImageNumber()
+		return
+	}
 	if a.selecting() != nil {
 		a.handleSelectKey(ev)
 		return
@@ -1426,6 +1453,8 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 func (a *App) cancelDigits() {
 	if strings.HasPrefix(a.digits, "F") {
 		a.setStatus(i18n.T("欄の番号の入力を取り消しました"))
+	} else if strings.HasPrefix(a.digits, "m") {
+		a.setStatus(i18n.T("画像の番号の入力を取り消しました"))
 	} else {
 		a.setStatus(i18n.T("リンク番号の入力を取り消しました"))
 	}
@@ -1525,6 +1554,13 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 		a.handleEditorMouse(ev, pressed)
 		return
 	}
+	if a.mode == modeImage {
+		a.drag = mouseDrag{}
+		if pressed {
+			a.clickHit(ev.Position())
+		}
+		return
+	}
 	if a.mode == modeTOC {
 		a.drag = mouseDrag{}
 		a.handleTOCMouse(ev, pressed)
@@ -1555,12 +1591,24 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	}
 }
 
-func (a *App) click(x, y int) {
+// clickHit は画面の (x, y) にあるボタンなどを働かせる。なければ false を返す。
+func (a *App) clickHit(x, y int) bool {
 	for _, h := range a.hits {
 		if y == h.y && x >= h.x0 && x < h.x1 {
 			h.fn()
-			return
+			return true
 		}
+	}
+	return false
+}
+
+func (a *App) click(x, y int) {
+	if a.clickHit(x, y) {
+		return
+	}
+	if n := a.imageAt(x, y); n > 0 {
+		a.openImage(n)
+		return
 	}
 	if n := a.linkAt(x, y); n > 0 {
 		a.follow(n)
@@ -1636,6 +1684,11 @@ func (a *App) draw() {
 
 	if a.mode == modeEditor {
 		a.drawEditor(w, h)
+		a.show()
+		return
+	}
+	if a.mode == modeImage {
+		a.drawImageView(w, h)
 		a.show()
 		return
 	}
@@ -1872,6 +1925,7 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 		inputLabel = a.theme.fieldLabel.Reverse(true) // <h2> の帯と見分けやすくするため反転する
 	}
 	rw := a.newRowWriter(0, y, w)
+	image := 0 // 次に描画する可能性のある画像の番号の範囲
 	field := 0 // 次に描画する可能性のある欄の範囲
 	fieldLabelEnd := -1
 	span := 0      // 次に描画する可能性のあるリンク範囲
@@ -1903,9 +1957,13 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 			sp := line.Fields[field]
 			fieldLabelEnd = col + sp.Label
 		}
+		for image < len(line.Images) && col >= line.Images[image].End {
+			image++
+		}
+		inImage := image < len(line.Images) && col >= line.Images[image].Start
 		style := text
 		switch {
-		case inField && col < fieldLabelEnd:
+		case inField && col < fieldLabelEnd || inImage:
 			style = inputLabel
 		case inField:
 			style = inputField
@@ -1924,7 +1982,7 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 			}
 		}
 		// 番号はコピーしないので、選択しているようには見せない
-		if label := inField && col < fieldLabelEnd || active && col < labelEnd; !label && col >= sel.start && col < sel.end {
+		if label := inImage || inField && col < fieldLabelEnd || active && col < labelEnd; !label && col >= sel.start && col < sel.end {
 			style = a.theme.selection
 		}
 		if !rw.put(r, style) {

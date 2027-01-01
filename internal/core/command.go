@@ -62,6 +62,8 @@ const (
 	CmdTOC
 	// CmdSource は表示中のページの HTML ソースを表示する。
 	CmdSource
+	// CmdImageShow は画像に番号を付け、選んだ画像を拡大できるようにする（付いていればやめる）。
+	CmdImageShow
 )
 
 // Command は解析済みのコマンド。
@@ -125,6 +127,8 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdTOC)
 	case "theme-list":
 		return noArgs(CmdThemeList)
+	case "image-show":
+		return noArgs(CmdImageShow)
 	case "image":
 		if len(args) != 1 || args[0] != "on" && args[0] != "off" {
 			return Command{}, i18n.Errorf(":image には on か off を指定してください（例: :image off）")
