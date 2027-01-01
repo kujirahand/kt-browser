@@ -173,7 +173,8 @@ loading finishes. Input during a form POST is discarded, so that the form is not
 server may already have received it.
 
 Pasted text goes into the current input. If you paste while viewing a page, KTB opens the URL input and puts the text
-there. In both cases, nothing is sent until you press `Enter`. Line breaks inside the pasted text become spaces.
+there. In both cases, nothing is sent until you press `Enter`. Line breaks inside the pasted text become spaces
+(they are kept when [editing a textarea](#editing-a-textarea)).
 Your terminal must support bracketed paste. This is not supported on Windows, where pasted text is treated as
 individual key presses.
 
@@ -335,7 +336,8 @@ its number (e.g. `f` `1`), click it, or type a command such as `:F1`.
 
 | Display | Field | When operated |
 | --- | --- | --- |
-| `F1q: ____` | Text, password, textarea and so on | Opens an edit line at the bottom (`Enter` to accept, `Esc` to cancel) |
+| `F1q: ____` | Text, password and so on | Opens an edit line at the bottom (`Enter` to accept, `Esc` to cancel) |
+| `F1q: ____` | Textarea | Opens the [editor](#editing-a-textarea) (`Ctrl+S` to accept, `Esc` to cancel) |
 | `F2[x] name` | Checkbox | Toggles it |
 | `F3(●) name=value` | Radio button | Selects it |
 | `F4name: item` | Select | Switches to the next item |
@@ -346,6 +348,60 @@ its number (e.g. `f` `1`), click it, or type a command such as `:F1`.
   the current view mode, including those scrolled off the screen.
 - Values you enter are kept when you change the view mode or the screen width, and are lost when you open another page (going back or forward restores non-password values).
 - Reloading a page opened with POST fetches the same URL with GET instead of submitting again.
+
+### Editing a textarea
+
+Operating a textarea switches the whole screen to an editor where you can write several lines. The available keys are
+shown at the bottom.
+
+| Key | Action |
+| --- | --- |
+| `Ctrl+S` | Accept and return to the page (this only fills in the field; it does not submit the form) |
+| `Esc` | Cancel and return to the page |
+| `Ctrl+X` | Finish editing. If there are changes, choose whether to accept (`y`) or discard (`n`) them |
+| `Enter`, `Tab` | Insert a line break or a tab |
+| `↑` `↓` `←` `→` (`Ctrl+P` `Ctrl+N` `Ctrl+B` `Ctrl+F`), click | Move the cursor |
+| `PageUp` / `PageDown` (`Ctrl+Y` / `Ctrl+V`) | Move by one screen |
+| `Home` / `End` (`Ctrl+A` / `Ctrl+E`) | Move to the start or end of the line |
+| `Ctrl+K` | Cut the line (press repeatedly to cut several lines together) |
+| `Ctrl+U` | Paste the cut lines |
+| `Ctrl+Z`, `Alt+U` | Undo |
+| `Ctrl+T` | Switch to [vi-style keys](#vi-style-keys) |
+| `Ctrl+Q` | Quit KTB |
+
+- If you press `Esc` or `Ctrl+Q` after making changes, KTB asks whether to discard them. Press `y` to discard. Any other key
+  returns to the editor (pressing `Ctrl+Q` again quits).
+- Line breaks and tabs in text pasted from the terminal are kept.
+- You can write up to 65,536 characters. Typed or pasted text that exceeds the limit is not inserted.
+- To avoid losing unfinished text, keys shared by the other screens, such as `Ctrl+L` (URL input) and `Ctrl+R` (reload), do
+  nothing here. `Ctrl+P` and `Ctrl+N` move the cursor instead of moving between pages.
+
+### vi-style keys
+
+While editing, press `Ctrl+T` or click `[Ctrl+T]vi mode` at the bottom to switch to vi (Vim) style keys. Press it again to
+return to the nano-style keys. Your unfinished text is kept, and the next textarea you open uses the same style.
+To start with vi-style keys, write `editor = "vim"` under `[ui]` in the [configuration file](#configuration-file).
+
+| Type | Keys |
+| --- | --- |
+| Start typing | `i` `a` `I` `A` `o` `O` (`Esc` returns to normal mode) |
+| Move | `h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` `gj` `gk`, `Ctrl+F` `Ctrl+B` `Ctrl+D` `Ctrl+U` |
+| Delete, change, copy | `d` `c` `y` with a movement (such as `dw`), `dd` `cc` `yy` `x` `X` `D` `C` `s` `S` `Y` `r` `J` |
+| Paste | `p` `P` |
+| Search | `/`, then the words and `Enter`. `n` moves to the next match and `N` to the previous one |
+| Go to a line | `:12` (line 12), `:$` (last line) |
+| Undo, redo | `u`, `Ctrl+R` |
+| Accept | `Ctrl+S`, `:wq` `:x` `ZZ` (`:w` fills in the field and continues editing) |
+| Cancel | `:q` (asks if there are changes), `:q!` `ZQ` (without asking) |
+
+- You can add a count, as in `3j` and `2dd`.
+- In insert mode, all the nano-style keys except `Esc` work.
+- Like searching in a page, `/` ignores case. Regular expressions are not supported. After the last match, it continues from the top.
+- The top right corner shows the current line and the number of lines. A line wrapped at the edge of the screen counts as one.
+- Visual mode, searching backward with `?`, repeating with `.`, and text objects such as `iw` are not supported.
+- Normal mode commands do not work while an input method for Japanese or other languages is on.
+
+### Protecting what you enter
 
 To protect passwords and other secrets:
 
@@ -440,6 +496,7 @@ bookmark.
 language = "en"
 FrontPage = "https://example.com"
 cursor_mode = false
+editor = "nano"
 download_dir = "~/Downloads"
 
 [color]
@@ -460,6 +517,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
 | `FrontPage` in `[ui]` | [Front page](#front-page): a URL or a Markdown file |
 | `cursor_mode` in `[ui]` | Set to `true` to start pages in [cursor mode](#select-and-copy) (default `false`) |
+| `editor` in `[ui]` | Keys used when you start [editing a textarea](#editing-a-textarea): `nano` (default) or `vim` |
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings) for link text and link numbers |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
@@ -564,7 +622,6 @@ web are not formatted: those served as `text/plain` (such as Raw on GitHub) are 
 - A form that could not be read completely (over 500 fields on a page, or over 1,000 options in a select) cannot be submitted.
   Neither can a malformed form in a table when KTB cannot tell which fields belong to it, for example because an SVG on
   the page contains input fields.
-- A textarea is edited on a single line, with line breaks shown as `↵`. You cannot enter new line breaks.
 - In the simplified view and in plain text, links to a place within a page (`#...`) can only go to the top (`#` and `#top`).
 - Long lines in `<pre>`, such as code, are wrapped to the screen width, with `↳` at the start of each continued line (left out when
   copying). If this breaks a drawing made of characters, turn wrapping off with `w` or `:wrap`. Horizontal scrolling is not

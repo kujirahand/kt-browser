@@ -120,6 +120,10 @@ func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
 		a.setError(i18n.T("F%d は %d 文字を超えるため編集できません", number, maxFieldRunes))
 		return
 	}
+	if f.Type == "textarea" {
+		a.openEditor(number, ref, fmt.Sprintf("F%d %s", number, f.DisplayName()), string(value))
+		return
+	}
 	a.enterInput(modeField)
 	if a.mode != modeField {
 		return
@@ -272,7 +276,7 @@ func (a *App) fieldPrompt(w int) string {
 	return b.String() + ": "
 }
 
-// shownInput は入力欄に描く文字を返す。パスワードは伏せ、textarea の改行は見える文字にする。文字数は a.input と同じ。
+// shownInput は入力欄に描く文字を返す。パスワードは伏せ、値に入っている改行は見える文字にする。文字数は a.input と同じ。
 func (a *App) shownInput() []rune {
 	if a.mode != modeField || a.page == nil {
 		return a.input

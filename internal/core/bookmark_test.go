@@ -317,3 +317,23 @@ func TestParseCookieFile(t *testing.T) {
 		t.Errorf("list = %v, %v", list, err)
 	}
 }
+
+func TestParseEditor(t *testing.T) {
+	for _, c := range []struct {
+		src, want string
+		bad       bool
+	}{
+		{"", "nano", false},
+		{"[ui]\neditor = \"vim\" # comment\n", "vim", false},
+		{"[ui]\neditor = 'Nano'\n", "nano", false},
+		{"ui.editor = \"vim\"\n", "vim", false},
+		{"[other]\neditor = \"vim\"\n", "nano", false},
+		{"[ui]\neditor = vim\n", "", true},
+		{"[ui]\neditor = \"emacs\"\n", "", true},
+		{"[ui]\neditor = \"\"\n", "", true},
+	} {
+		if got, err := ParseEditor(c.src); got != c.want || (err != nil) != c.bad {
+			t.Errorf("%q: %q, %v", c.src, got, err)
+		}
+	}
+}

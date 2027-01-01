@@ -37,6 +37,7 @@ const (
 	modeConfirm // 認証情報を含むかもしれない入力を送信してよいか確認中
 	modeField   // フォームの欄を編集中
 	modeFind    // ページ内検索の語句を入力中
+	modeEditor  // textarea を編集画面で編集中
 )
 
 // 背景色を付けるスタイルは、文字と背景の両方を256色の16番以降から選ぶ。基本の16色は端末の配色で変わり、
@@ -103,6 +104,7 @@ type App struct {
 	pageImages
 	bookmarks         bookmarkStore
 	defaultCursorMode bool // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
+	vimEditor         bool // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
 	downloadDir       string
 	theme             appTheme
 	sel               *selection
@@ -134,6 +136,7 @@ type App struct {
 	formValues core.FormValues // 表示中のページの欄に入れた値
 	editing    core.FieldRef   // modeField で編集中の欄
 	editLabel  string          // 編集行の先頭に出す欄の番号と名前
+	editor     editor          // modeEditor の状態
 
 	status    string
 	statusErr bool
@@ -163,6 +166,7 @@ func Run(opts Options) error {
 	a.bookmarks.path = i18n.ConfigPath()
 	a.loadCookies() // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.loadCursorMode()
+	a.loadEditor()
 	a.loadColors()
 	a.loadDownloadDir()
 	a.loadUserAgent()
@@ -322,7 +326,7 @@ func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 		a.setError(i18n.T("画面の%sが足りず確認できないため送信しません", missing))
 		return
 	}
-	if ev.Key() == tcell.KeyRune && ev.Modifiers()&^tcell.ModShift == 0 && strings.ContainsRune("yYｙＹ", ev.Rune()) {
+	if isYes(ev) {
 		if dl != "" {
 			a.downloadURL(dl)
 			return
@@ -343,6 +347,16 @@ func (a *App) handleConfirmKey(ev *tcell.EventKey) {
 		return
 	}
 	a.setStatus(i18n.T("送信を取り消しました"))
+}
+
+// isYes は、確認に「はい」と答えるキーかどうかを返す。
+func isYes(ev *tcell.EventKey) bool {
+	return isAnswer(ev, "yYｙＹ")
+}
+
+// isAnswer は ev が keys のどれかの文字かどうかを返す。Alt+y などは答えとみなさない。
+func isAnswer(ev *tcell.EventKey, keys string) bool {
+	return ev.Key() == tcell.KeyRune && ev.Modifiers()&^tcell.ModShift == 0 && strings.ContainsRune(keys, ev.Rune())
 }
 
 // confirmText は確認の文言を返す。入力には認証情報が含まれうるので、送信先だけを示す。
@@ -679,7 +693,9 @@ func (a *App) resize() {
 	if a.digits != "" {
 		a.cancelDigits()
 	}
-	if a.mode != modeView && !a.inputFits(a.mode) {
+	if a.mode == modeEditor {
+		a.revealCursor() // 小さくなりすぎても、書きかけの長い文章は捨てずに、広がるのを待つ
+	} else if a.mode != modeView && !a.inputFits(a.mode) {
 		dimension := a.inputMissingDimension(a.mode)
 		a.leaveInput()
 		a.setError(i18n.T("画面の%sが足りないため入力を取り消しました", dimension))
@@ -1083,13 +1099,15 @@ func (a *App) inputFits(m mode) bool {
 		return h > 3 && w >= 4
 	case modeConfirm:
 		return h > 2 && w >= a.confirmWidth()
+	case modeEditor:
+		return h > 2 && w >= minEditorWidth
 	}
 	return true
 }
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if ((m == modeURL || m == modeField || m == modeFind) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) {
+	if ((m == modeURL || m == modeField || m == modeFind) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) || (m == modeEditor && w < minEditorWidth) {
 		return i18n.T("幅")
 	}
 	return i18n.T("高さ")
@@ -1121,6 +1139,7 @@ func (a *App) leaveInput() {
 	a.mode = modeView
 	a.pending, a.pendingPost, a.pendingDownload = core.Target{}, nil, ""
 	a.input, a.cursor = nil, 0
+	a.editor = editor{}
 	a.inputs.reset()
 	a.clampScroll()
 }
@@ -1168,7 +1187,11 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.handleConfirmKey(ev)
 		return
 	}
-	// どのモードでも有効なキー
+	if a.mode == modeEditor {
+		a.handleEditorKey(ev)
+		return
+	}
+	// 編集画面と確認のほかは、どのモードでも有効なキー
 	switch ev.Key() {
 	case tcell.KeyCtrlQ:
 		a.requestQuit()
@@ -1396,6 +1419,10 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	if a.paste.active {
 		return // 貼り付けた文字を入れる先が、途中で変わらないようにする
 	}
+	if a.mode == modeEditor {
+		a.handleEditorMouse(ev, pressed)
+		return
+	}
 	if btn != tcell.ButtonNone {
 		a.link = linkInfo{}
 	}
@@ -1497,6 +1524,12 @@ func (a *App) draw() {
 
 	w, top, bottom := a.layout()
 	_, h := s.Size()
+
+	if a.mode == modeEditor {
+		a.drawEditor(w, h)
+		a.show()
+		return
+	}
 
 	a.fillRow(0, w, styleTopBar)
 	a.drawText(0, 0, w, a.topBarText(), styleTopBar)
