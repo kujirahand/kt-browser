@@ -22,6 +22,9 @@ type Visit struct {
 	Time  time.Time `json:"time"`
 	URL   string    `json:"url"`
 	Title string    `json:"title"`
+
+	// Position は最後に読んでいた位置。先頭ならゼロ値
+	Position Position `json:"position,omitzero"`
 }
 
 // ParseVisits はファイルの内容から、閲覧履歴を古い順に返す。別のファイルを間違えて指定したときに上書きしないよう、
@@ -54,8 +57,12 @@ func FormatVisits(list []Visit) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// AddVisit は v を最も新しい履歴として加える。同じ URL は、一覧が同じページで埋まらないよう最後の1件だけを残す。
+// AddVisit は v を最も新しい履歴として加える。同じ URL は、一覧が同じページで埋まらないよう最後の1件だけを残し、
+// 読書位置は引き継ぐ。
 func AddVisit(list []Visit, v Visit) []Visit {
+	if i := slices.IndexFunc(list, func(old Visit) bool { return old.URL == v.URL }); i >= 0 {
+		v.Position = list[i].Position
+	}
 	list = slices.DeleteFunc(list, func(old Visit) bool { return old.URL == v.URL })
 	list = append(list, v)
 	return list[max(len(list)-MaxVisits, 0):]
