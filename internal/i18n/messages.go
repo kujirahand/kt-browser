@@ -1197,6 +1197,11 @@ var messages = map[string][3]string{
 		"请将 FrontPage 的值用引号括起来写在一行内",
 		"FrontPage 값은 따옴표로 묶어 한 줄에 쓰세요",
 	},
+	"page_overlap の値は、0 から 100 までの整数で書いてください": {
+		"Write page_overlap as a whole number from 0 to 100",
+		"请将 page_overlap 写为 0 到 100 的整数",
+		"page_overlap 값은 0부터 100까지의 정수로 쓰세요",
+	},
 	"cursor_mode の値は true か false を書いてください": {
 		"Write true or false for cursor_mode",
 		"请为 cursor_mode 填写 true 或 false",

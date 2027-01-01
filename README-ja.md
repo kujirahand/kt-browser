@@ -178,7 +178,7 @@ URL を省略すると、検索ボックスなどのある起動画面を表示�
 | `w` | `<pre>` の長い行を折り返すかどうかの切り替え |
 | `Esc` | 入力を取り消して本文に戻る。ページ内検索を終える。読み込み中は中止する |
 | `k` / `j`、`↑` / `↓` | 1行スクロール |
-| `h` / `l`、`PageUp` / `PageDown` | 1画面スクロール |
+| `h` / `l`、`PageUp` / `PageDown` | 1画面スクロール（前の画面の1行を残す。[`page_overlap`](#設定ファイル) で変更） |
 | `Space` | 1画面下へスクロール |
 | `g` / `G`、`Home` / `End` | ページの先頭 / 末尾 |
 | `[` / `]` | 前 / 次の[見出し](#見出しの移動と目次)へ移動 |
@@ -608,6 +608,7 @@ FrontPage = "https://example.com"
 cursor_mode = false
 save_history = true
 editor = "nano"
+page_overlap = 1
 download_dir = "~/Downloads"
 
 [color]
@@ -630,6 +631,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `[ui]` の `cursor_mode` | `true` にすると、ページを開いたときに[カーソルモード](#選択とコピー)で始める（既定は `false`） |
 | `[ui]` の `save_history` | `false` にすると、[閲覧履歴](#閲覧履歴)をファイルに残さない（既定は `true`） |
 | `[ui]` の `editor` | [textarea の編集](#textarea-の編集)を始めるときの操作。`nano`（既定）か `vim` |
+| `[ui]` の `page_overlap` | 本文を[1画面送る](#キー操作)ときに、前の画面から残す行数。`0` から `100` までの整数（既定は `1`）。`0` なら残さない |
 | `[ui]` の `download_dir` | ダウンロードしたファイルの保存先フォルダー（既定は `~/Downloads`） |
 | `[color]` | [色の設定](#色の設定)。配色の種類と、場所ごとの色 |
 | `[http]` の `user_agent` | HTTP リクエストで送る User-Agent（未指定時は KTB の既定値） |

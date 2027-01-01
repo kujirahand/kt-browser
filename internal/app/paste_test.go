@@ -200,8 +200,8 @@ func TestOpenCommandSearch(t *testing.T) {
 func TestScrollKeys(t *testing.T) {
 	a, _, _ := newStartApp(t, 80, 10)
 	pressRune(a, ' ')
-	if a.scroll != a.bodyHeight() {
-		t.Errorf("Space: scroll = %d, want %d", a.scroll, a.bodyHeight())
+	if want := a.bodyHeight() - 1; a.scroll != want { // 前の画面の1行を残す（#111）
+		t.Errorf("Space: scroll = %d, want %d", a.scroll, want)
 	}
 	pressRune(a, 'G')
 	bottom := a.scroll
