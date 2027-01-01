@@ -66,6 +66,8 @@ func TestParseCommand(t *testing.T) {
 		{":image", Command{}, true},
 		{":image yes", Command{}, true},
 		{":image on off", Command{}, true},
+		{":source", Command{Kind: CmdSource}, false},
+		{":source x", Command{}, true},
 		{":toc", Command{Kind: CmdTOC}, false},
 		{":toc 1", Command{}, true},
 		{":theme-list", Command{Kind: CmdThemeList}, false},

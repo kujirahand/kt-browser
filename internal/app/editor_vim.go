@@ -154,8 +154,13 @@ func (a *App) searchVim(n int) {
 		a.setError(i18n.T("見つかりません"))
 		return
 	}
+	a.cursor = matches[nextMatch(matches, a.cursor, n)]
+}
+
+// nextMatch は、昇順の位置 matches のうち、cursor の n 個先（負なら前）の候補の番号を返す。端の次は反対の端に続く。
+func nextMatch(matches []int, cursor, n int) int {
 	// カーソルより後ろにある最初の候補の番号。n が負なら、カーソルより前にある最後の候補から数える
-	next, found := slices.BinarySearch(matches, a.cursor)
+	next, found := slices.BinarySearch(matches, cursor)
 	if n > 0 {
 		if found {
 			next++
@@ -168,7 +173,7 @@ func (a *App) searchVim(n int) {
 	if next < 0 {
 		next += len(matches)
 	}
-	a.cursor = matches[next]
+	return next
 }
 
 // findRunes は text の中で query が始まる位置をすべて返す。ページ内検索と同じく、大文字と小文字は区別しない。

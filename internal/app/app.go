@@ -1006,6 +1006,8 @@ func (a *App) execCommand(text string) {
 		a.toggle()
 	case core.CmdImage:
 		a.setImages(cmd.Value == "on")
+	case core.CmdSource:
+		a.openSource()
 	case core.CmdTOC:
 		a.openTOC()
 	case core.CmdThemeList:
