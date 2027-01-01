@@ -48,6 +48,10 @@ const (
 	CmdExternal
 	// CmdDownload はページ・リンク・URL をファイルとして保存する。
 	CmdDownload
+	// CmdHistory は閲覧履歴の一覧を表示する。
+	CmdHistory
+	// CmdClearHistory は保存した閲覧履歴を消去する。
+	CmdClearHistory
 )
 
 // Command は解析済みのコマンド。
@@ -56,7 +60,7 @@ type Command struct {
 	URL   string // CmdOpen・CmdDownload のときの引数（未正規化）
 	Link  int    // CmdFollow・CmdURL・CmdUnbookmark・CmdCopy・CmdExternal・CmdDownload のときのリンク番号（1以上。省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
-	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ
+	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句（省くと空）
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
 }
 
@@ -98,6 +102,10 @@ func ParseCommand(s string) (Command, error) {
 		return Command{Kind: CmdBookmark, Value: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
 	case "bookmarks":
 		return noArgs(CmdBookmarks)
+	case "history":
+		return Command{Kind: CmdHistory, Value: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
+	case "clear-history":
+		return noArgs(CmdClearHistory)
 	case "open", "o":
 		if len(args) == 0 {
 			return Command{}, i18n.Errorf(":%s には URL か検索語句を指定してください", name)

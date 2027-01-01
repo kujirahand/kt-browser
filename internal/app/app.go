@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -63,8 +64,8 @@ const maxInputRunes = 4096
 // MaxInputRunes は入力欄と同じ長さ上限で、起動引数の URL にも適用する。
 const MaxInputRunes = maxInputRunes
 
-// clear-cache は幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "download", "bookmark", "bookmarks", "wrap", "clear-cache"}
+// clear-cache などは幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "download", "bookmark", "bookmarks", "history", "wrap", "clear-cache", "clear-history"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -103,8 +104,9 @@ type App struct {
 	snapBytes  int64
 	pageImages
 	bookmarks         bookmarkStore
-	defaultCursorMode bool // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
-	vimEditor         bool // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
+	visits            visitStore // 閲覧履歴。戻る・進むには history を使う
+	defaultCursorMode bool       // 設定ファイルの [ui] cursor_mode。ページを開いたときにカーソルモードで始める
+	vimEditor         bool       // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
 	downloadDir       string
 	theme             appTheme
 	sel               *selection
@@ -164,6 +166,7 @@ func Run(opts Options) error {
 
 	a := newApp(s, opts)
 	a.bookmarks.path = i18n.ConfigPath()
+	a.loadVisits()
 	a.loadCookies() // 保存ファイルを使うのは実際の起動だけで、テストでは使わない
 	a.loadCursorMode()
 	a.loadEditor()
@@ -196,6 +199,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		noCache:     opts.NoCache,
 		imageCache:  imgCache,
 		theme:       defaultTheme(),
+		visits:      visitStore{now: time.Now},
 		contentOnly: true,
 		wrapPre:     true,
 	}
@@ -462,6 +466,7 @@ func (a *App) navigate(target string, fetch fetchFunc) {
 	a.history.SetPosition(a.position())
 	if a.loadWith(target, fetch, loadOptions{}) {
 		a.history.Visit(a.res.FinalURL)
+		a.recordVisit(target)
 		a.saveSnap()
 	}
 }
@@ -990,6 +995,10 @@ func (a *App) execCommand(text string) {
 		a.addBookmark(cmd.Value)
 	case core.CmdBookmarks:
 		a.openApproved(bookmarksURL)
+	case core.CmdHistory:
+		a.openVisits(cmd.Value)
+	case core.CmdClearHistory:
+		a.clearVisits()
 	case core.CmdUnbookmark:
 		a.removeBookmark(cmd.Link)
 	case core.CmdURL:
@@ -1571,6 +1580,9 @@ func (a *App) topBarText() string {
 			name = i18n.T("ヘルプ")
 		case bookmarksName:
 			name = i18n.T("ブックマーク")
+		}
+		if a.onVisits() {
+			name = i18n.T("閲覧履歴")
 		}
 		return "kt-browser | " + name
 	}

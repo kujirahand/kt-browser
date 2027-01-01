@@ -180,15 +180,11 @@ func (a *App) removeBookmark(link int) {
 	a.bookmarksChanged(err, i18n.T("ブックマークから削除しました"))
 }
 
-// bookmarksChanged は結果を表示し、変更前の一覧が「戻る」で出ないよう、残してある画面を消す。
+// bookmarksChanged は結果を表示する。
 func (a *App) bookmarksChanged(err error, done string) {
 	switch {
 	case err == nil:
-		for doc, s := range a.snaps {
-			if _, builtin := builtinName(s.res.FinalURL); builtin {
-				a.deleteSnap(doc)
-			}
-		}
+		a.dropBuiltinSnaps()
 		a.setStatus(done)
 	case errors.Is(err, core.ErrBookmarkExists):
 		a.setStatus(err.Error())
@@ -196,6 +192,15 @@ func (a *App) bookmarksChanged(err error, done string) {
 		a.setError(err.Error())
 	default:
 		a.setError(i18n.T("ブックマークを保存できません: %v", err))
+	}
+}
+
+// dropBuiltinSnaps は、変更前の一覧が「戻る」で出ないよう、残してある KTB のページの画面を消す。
+func (a *App) dropBuiltinSnaps() {
+	for doc, s := range a.snaps {
+		if _, builtin := builtinName(s.res.FinalURL); builtin {
+			a.deleteSnap(doc)
+		}
 	}
 }
 

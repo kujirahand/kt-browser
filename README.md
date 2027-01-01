@@ -76,7 +76,7 @@ irm https://raw.githubusercontent.com/kujirahand/kt-browser/main/scripts/uninsta
 
 This removes the command and the PATH setting that the installer added. If you installed with `KTB_INSTALL_DIR`,
 set the same value when uninstalling.
-Saved [cookies](#cookies), the [cache](#cache) and the [configuration file](#configuration-file), including
+Saved [cookies](#cookies), the [browsing history](#browsing-history), the [cache](#cache) and the [configuration file](#configuration-file), including
 [bookmarks](#bookmarks), are not removed.
 
 ## Build and run
@@ -265,6 +265,29 @@ takes one line, so you can also edit them directly.
   answering `y` to a [confirmation](#confirming-possible-credentials).
 - The start page, the help and the READMEs cannot be added. You can have up to 2,000 bookmarks.
 
+## Browsing history
+
+KTB records the pages you open, so that you can find and reopen them even after quitting.
+
+- `:history` lists them by date, newest first. Open a page by its link number or by clicking it.
+- With words, as in `:history go language`, it shows only the pages whose title or URL contains all of the words, ignoring case.
+  You can also use the search box on the list page.
+- `:clear-history` clears the whole history. Single entries cannot be removed. The back and forward history of the running KTB is kept.
+
+The history is saved in `~/.local/share/ktb/history.jsonl` (permissions `0600`). Set `KTB_HISTORY_FILE` to change the path.
+
+- The newest 2,000 entries are kept. The list shows up to 200, so use words to find older ones.
+- Each URL is kept only once, for the last time you opened it. The part after `#` is not saved. Going back or forward and reloading
+  are not recorded.
+- Result pages of the search service are recorded too, so the phrases you searched for remain.
+- URLs that may contain credentials are not recorded. This includes URLs you opened by answering `y` to a
+  [confirmation](#confirming-possible-credentials), the pages they redirect to, and URLs with values such as `token=…` or
+  `password=…`. URLs that cannot be recognized by their form, such as `/reset/abc123`, are recorded.
+- Results of a POST, error pages (such as 404), URLs over 2,048 bytes, and the start page, the help and the like are not recorded either.
+- To keep the history out of files, set `save_history = false` in `[ui]` of the [configuration file](#configuration-file). The list
+  still works until you quit. Entries already saved are not removed, so run `:clear-history` first.
+- If the specified file is not a history file, KTB shows an error and does not overwrite it.
+
 ## Confirming possible credentials
 
 Before sending your input to the search service or a site, KTB checks whether it contains credentials such as
@@ -303,6 +326,8 @@ return to the page you were reading.
 | `:bookmark`, `:bookmark MEMO` | Add the current page to the [bookmarks](#bookmarks) |
 | `:bookmarks` | Show the list of bookmarks |
 | `:unbookmark`, `:unbookmark N` | Remove the bookmark of the current page (of link N) |
+| `:history`, `:history TEXT` | Show the [browsing history](#browsing-history) (matching the text) |
+| `:clear-history` | Clear all saved browsing history |
 | `:url N` | Show the URL of link N at the bottom of the screen without opening it |
 | `:copy`, `:copy N` | [Copy](#select-and-copy) the URL of the current page (of link N) |
 | `:browser`, `:browser N` | Open the current page (link N) in [another browser](#open-in-another-browser). Same as `:external` |
@@ -497,6 +522,7 @@ bookmark.
 language = "en"
 FrontPage = "https://example.com"
 cursor_mode = false
+save_history = true
 editor = "nano"
 download_dir = "~/Downloads"
 
@@ -518,6 +544,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `language` in `[ui]` | [Display language](#display-language): `en`, `ja`, `zh` or `ko` |
 | `FrontPage` in `[ui]` | [Front page](#front-page): a URL or a Markdown file |
 | `cursor_mode` in `[ui]` | Set to `true` to start pages in [cursor mode](#select-and-copy) (default `false`) |
+| `save_history` in `[ui]` | Set to `false` to keep the [browsing history](#browsing-history) out of files (default `true`) |
 | `editor` in `[ui]` | Keys used when you start [editing a textarea](#editing-a-textarea): `nano` (default) or `vim` |
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings) for link text and link numbers |
@@ -529,7 +556,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
   set its path in `KTB_CONFIG_FILE`.
 - The former location, `~/.config/ktb/config.toml`, is no longer read. If you set the language there, move it to the new file.
 - The location is the same on Windows (`.config` in your user folder).
-- [Cookies](#cookies) and the [cache](#cache) are saved in other places.
+- [Cookies](#cookies), the [browsing history](#browsing-history) and the [cache](#cache) are saved in other places.
 
 ### Color settings
 
