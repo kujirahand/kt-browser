@@ -86,6 +86,7 @@ func (r *Result) IsHTML() bool {
 type Fetcher struct {
 	Client             *http.Client
 	UserAgent          string        // 空なら既定の UserAgent を使う
+	AcceptLanguage     string        // 空なら Accept-Language を送らない
 	Timeout            time.Duration // Fetch 全体の期限（0 以下なら DefaultTimeout）
 	DownloadTimeout    time.Duration // Download 全体の期限（0 以下なら DefaultDownloadTimeout）
 	MaxBodySize        int64
@@ -332,6 +333,9 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 	}
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Accept", accept)
+	if f.AcceptLanguage != "" {
+		req.Header.Set("Accept-Language", f.AcceptLanguage)
+	}
 	if reval != nil && post == nil {
 		if reval.ETag != "" {
 			req.Header.Set("If-None-Match", reval.ETag)
@@ -920,15 +924,4 @@ func metaRefreshContent(n *html.Node) (string, bool) {
 		return content, true
 	}
 	return "", false
-}
-
-// loadUserAgent は設定ファイルの [http] user_agent を読み込んで Fetcher に設定する。読めなければ既定のままにする。
-func (a *App) loadUserAgent() {
-	src, err := a.bookmarks.read(a.bookmarks.path)
-	if err != nil {
-		return
-	}
-	if ua, err := core.ParseUserAgent(src); err == nil {
-		a.fetcher.UserAgent = ua
-	}
 }

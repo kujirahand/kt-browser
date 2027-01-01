@@ -179,12 +179,12 @@ func Run(opts Options) error {
 	a.loadEditor()
 	a.loadColors()
 	a.loadDownloadDir()
-	a.loadUserAgent()
 	a.clipboard = systemClipboard(s)
 	a.browser = systemBrowser
 	if !opts.NoCache {
 		a.fetcher.cache = newHTTPCache(cacheDirPath())
 	}
+	a.loadHTTPConfig()
 	defer a.resetImages() // 終了後の端末に画像のデータを残さない（Fini より先に動く）
 	a.run(opts.Start)
 	a.fetcher.cookies.flush()

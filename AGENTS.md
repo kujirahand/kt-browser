@@ -80,6 +80,7 @@ go test -race ./... -count=1
 | `internal/app/frontpage.go` | 設定ファイルの `FrontPage` の読み取りと、起動直後のページの選択 |
 | `internal/core/markdown.go` | README と起動画面の Markdown から HTML への変換。`{{$searchbox}}` などの変数の置き換え |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
+| `internal/app/httpconfig.go` | 設定ファイルの `[http]`（プロキシ・タイムアウト・Accept-Language・User-Agent）の反映 |
 | `internal/app/history.go` | 入力欄の `↑` `↓` で呼び出す履歴。認証情報を含みうる入力は覚えない |
 | `internal/app/toc.go` | 前後の見出しへの移動と、目次（`:toc`） |
 | `internal/app/anchor.go` | ページ内リンクの移動 |
@@ -187,6 +188,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - リダイレクトや meta refresh で別の URL に移った応答は保存しない。期限や ETag が元の URL のものではないため
 - 保存できない応答を受け取ったら、同じ URL の古い応答を消す（`httpCache.store`）
 - POST の後は、メモリに読み込んでいないディスク上のものも含めて、送信先のページのキャッシュを消す
+- `Accept-Language` が違う応答は使わない（`cacheEntry.Lang`）
 - `NewFetcher` と `newApp` はディスクを使わない。保存先を使うのは `Run` だけ。テストから利用者のキャッシュを読み書きしない
 
 ### 信頼できない HTML に備える
@@ -231,7 +233,12 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - 設定ファイル（`i18n.ConfigPath`）は利用者が編集するもの。TOML として組み立て直さず、`[bookmark]` の行の足し引きと、
   `:theme` で選んだ `[color]` の `theme` の書き換えだけをする。読み取れない形なら書き換えない
 - 認証情報を含む可能性がある URL は保存しない（`savableURL`）。送信を承認した URL も、保存までは承認されていない
-- `newApp` のブックマークはメモリ上だけで、設定ファイルを使うのは `Run` と、User-Agent だけを読む `Dump` だけ。テストから利用者の設定を読み書きしない
+- `newApp` のブックマークはメモリ上だけで、設定ファイルを使うのは `Run` と、`[http]` の通信の設定だけを読む `Dump` だけ。テストから利用者の設定を読み書きしない
+
+### 通信の設定
+
+- プロキシの指定を読み取れないときは、直接つながずにエラーにする（`failTransport`）。接続元を隠すために使っている人がいるため
+- プロキシの URL はパスワードを含みうる。画面にもエラーにも出さない
 
 ### 閲覧履歴
 

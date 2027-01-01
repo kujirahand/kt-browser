@@ -47,6 +47,7 @@ type cacheEntry struct {
 	NoCache      bool   `json:"no_cache,omitempty"`
 	Private      bool   `json:"private,omitempty"` // Cookie や認証付きの応答。ディスクには保存しない
 	Image        bool   `json:"image,omitempty"`
+	Lang         string `json:"lang,omitempty"` // 要求に付けた Accept-Language
 
 	Body []byte `json:"-"`
 }
@@ -69,6 +70,7 @@ func (e *cacheEntry) clone() *cacheEntry {
 type httpCache struct {
 	mu    sync.Mutex
 	dir   string // 空ならメモリ上だけで覚える
+	lang  string // 要求に付ける Accept-Language。違う値で受け取った応答は使わない。使い始めた後は変えない
 	now   func() time.Time
 	mem   map[string]*cacheEntry
 	order []string // 最近使った順（末尾が一番新しい）
@@ -151,7 +153,7 @@ func (c *httpCache) lookup(image bool, rawurl string) *cacheEntry {
 		return nil
 	}
 	e, ok := readDiskCache(c.filePath(dir, key), key)
-	if !ok {
+	if !ok || e.Lang != c.lang { // 設定を変えたのに、前の言語のページを出さない
 		return nil
 	}
 	c.mu.Lock()
@@ -193,7 +195,7 @@ func (c *httpCache) store(image bool, reqURL string, entry cacheEntry, header ht
 		def = defaultImageFreshness
 	}
 	fresh := freshnessDuration(cc, header, now, def)
-	entry.Image = image
+	entry.Image, entry.Lang = image, c.lang
 	entry.URL = key
 	entry.ETag = strings.TrimSpace(header.Get("ETag"))
 	entry.LastModified = strings.TrimSpace(header.Get("Last-Modified"))
