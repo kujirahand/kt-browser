@@ -103,7 +103,7 @@ Usage (the command is named `kt-browser` when installed with the installer):
 ktb [options] [URL or search words | -]
 
   -dump, --dump             write the page text and a list of links to standard output without opening the terminal UI
-  -format format            input format for stdin '-' (auto / html / markdown / text)
+  -format format            input format for stdin '-' (auto / html / markdown / json / feed / text)
   -no-cache, --no-cache     do not use the cache
   -no-images, --no-images   start with images off (they are not fetched)
   -version, --version       show the version
@@ -111,7 +111,7 @@ ktb [options] [URL or search words | -]
 ```
 
 Pass `-` to view a document read from standard input in the terminal UI. After it opens, you can scroll, search within the page,
-and follow links as usual. When `-format` is omitted (or `auto`), KTB detects HTML or plain text automatically. Use
+and follow links as usual. When `-format` is omitted (or `auto`), KTB detects HTML, [JSON, feeds](#json-and-feeds) or plain text automatically. Use
 `-format markdown` (or `md`) to render Markdown. The 5 MiB limit applies to the input and the converted document,
 including HTML generated from Markdown.
 
@@ -119,6 +119,7 @@ including HTML generated from Markdown.
 cat doc.html | kt-browser -
 cat README.md | kt-browser -format md -
 cat notes.txt | kt-browser -format text -
+curl -s https://api.example.com/items | kt-browser -
 ```
 
 With `--dump`, KTB writes the formatted text to standard output without opening the terminal UI, for use in scripts and pipes.
@@ -419,13 +420,13 @@ return to the page you were reading.
 | `:copy`, `:copy N` | [Copy](#select-and-copy) the URL of the current page (of link N) |
 | `:browser`, `:browser N` | Open the current page (link N) in [another browser](#open-in-another-browser). Same as `:external` |
 | `:download`, `:dl` | Save the current page, a link (`:dl 1`), or a URL (`:dl https://...`) to a file |
-| `:source` | Show the [HTML source](#html-source) of the current page |
+| `:source` | Show the [source](#page-source) of the current page (HTML, JSON or XML) |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
 
-## HTML source
+## Page source
 
-Type `:source` to show the HTML of the current page on the whole screen. Tags and line breaks are kept as they are, and only lines wider
+Type `:source` to show the HTML of the current page, or JSON or a feed (XML) before formatting, on the whole screen. Tags and line breaks are kept as they are, and only lines wider
 than the screen are wrapped. When you close it, you return to the same place in the page.
 
 | Key | Action |
@@ -440,7 +441,7 @@ than the screen are wrapped. When you close it, you return to the same place in 
 
 - It is read-only. It shows what has already been fetched, so it does not use the network.
 - The text is converted to UTF-8. Content added later by JavaScript is not included.
-- It is not available for pages that are not HTML, such as plain text.
+- It is not available for plain text pages.
 
 ## Main content and tables
 
@@ -794,8 +795,9 @@ RSS (0.9x, 1.0 and 2.0) and Atom feeds are shown as a list of articles. Each art
 characters), and the title is a link to the article. Articles are headings, so [moving between headings and the table of
 contents](#headings-and-table-of-contents) work too. The list shows the first 2,000 articles.
 
-Anything that cannot be read as valid JSON or as a feed, and XML that is not a feed, is shown as it is. To save the original file,
-use `:download`. JSON and feeds from standard input (`-`) are not formatted.
+Anything that cannot be read as valid JSON or as a feed, and XML that is not a feed, is shown as it is. Use `:source` to see
+the content before formatting. JSON and feeds from standard input (`-`) are shown in the same way. If KTB does not detect them, use
+`-format json` or `-format feed`.
 
 ## Roadmap
 

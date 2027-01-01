@@ -9,10 +9,10 @@ import (
 	"github.com/kujirahand/kt-browser/internal/i18n"
 )
 
-// openSource は表示中のページの HTML を、編集画面を使って読み取り専用で開く。取得済みの内容を出すので、通信はしない。
+// openSource は表示中のページの HTML か、整形する前の JSON・XML を、編集画面を使って読み取り専用で開く。取得済みの内容を出すので、通信はしない。
 func (a *App) openSource() {
-	if a.res == nil || !a.res.IsHTML() {
-		a.setError(i18n.T("HTML のページではないため、ソースを表示できません"))
+	if a.res == nil || !a.res.IsHTML() && !isJSONType(a.res.ContentType) && !isXMLType(a.res.ContentType) {
+		a.setError(i18n.T("HTML・JSON・XML のページではないため、ソースを表示できません"))
 		return
 	}
 	a.enterInput(modeEditor)

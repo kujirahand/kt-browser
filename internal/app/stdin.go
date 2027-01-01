@@ -17,18 +17,22 @@ import (
 type InputFormat int
 
 const (
-	// FormatAuto は内容から HTML かプレーンテキストかを判定する。
+	// FormatAuto は内容から HTML・JSON・フィード・プレーンテキストのどれかを判定する。
 	FormatAuto InputFormat = iota
 	// FormatHTML は HTML として表示する。
 	FormatHTML
 	// FormatMarkdown は Markdown を HTML に変換して表示する。
 	FormatMarkdown
+	// FormatJSON は JSON を字下げして表示する。
+	FormatJSON
+	// FormatFeed は RSS・Atom を記事一覧として表示する。
+	FormatFeed
 	// FormatText はプレーンテキストとして表示する。
 	FormatText
 )
 
 // ErrInvalidFormat は -format に未対応の値が指定されたときのエラー。
-var ErrInvalidFormat = i18n.Error("未対応の形式です（auto / html / markdown / text を指定してください）")
+var ErrInvalidFormat = i18n.Error("未対応の形式です（auto / html / markdown / json / feed / text を指定してください）")
 
 // ParseInputFormat は -format オプションの文字列を InputFormat に変換する。空文字は FormatAuto。
 func ParseInputFormat(s string) (InputFormat, error) {
@@ -39,6 +43,10 @@ func ParseInputFormat(s string) (InputFormat, error) {
 		return FormatHTML, nil
 	case "markdown", "md":
 		return FormatMarkdown, nil
+	case "json":
+		return FormatJSON, nil
+	case "feed", "rss", "atom", "xml":
+		return FormatFeed, nil
 	case "text", "txt", "plain":
 		return FormatText, nil
 	default:
@@ -76,11 +84,19 @@ func ReadStdin(r io.Reader, format InputFormat) (*Result, error) {
 		}
 		return &Result{FinalURL: stdinURL, ContentType: "text/html", StatusCode: http.StatusOK, Body: []byte(body)}, nil
 	default:
-		body, err := decodeLimited(raw, "text/plain", DefaultMaxBodySize)
+		// JSON とフィードは、通信で取得したページと同じく、描画のときに整形する。読み取れなければ元の文字を表示する
+		ct := "text/plain"
+		switch format {
+		case FormatJSON:
+			ct = "application/json"
+		case FormatFeed:
+			ct = "text/xml"
+		}
+		body, err := decodeLimited(raw, ct, DefaultMaxBodySize)
 		if err != nil {
 			return nil, err
 		}
-		return &Result{FinalURL: stdinURL, ContentType: "text/plain", StatusCode: http.StatusOK, Body: body}, nil
+		return &Result{FinalURL: stdinURL, ContentType: ct, StatusCode: http.StatusOK, Body: body}, nil
 	}
 }
 
@@ -103,7 +119,8 @@ func decodeLimited(raw []byte, ct string, limit int64) ([]byte, error) {
 	return readLimited(dec, limit)
 }
 
-// detectInputFormat は入力の先頭を見て HTML かプレーンテキストかを判定する。
+// detectInputFormat は入力の先頭を見て HTML かどうかを判定する。JSON とフィードは、"[INFO] …" のようなログなどと
+// 取り違えないよう、全体を正しく読み取れるときだけそう判定する。
 // Markdown はプレーンテキスト（コメント行の "#" や箇条書き風の "-"）と区別しにくいため、
 // 自動判定では Markdown にせず、必要なときは -format markdown で明示する。
 func detectInputFormat(raw []byte) InputFormat {
@@ -119,6 +136,21 @@ func detectInputFormat(raw []byte) InputFormat {
 	}
 	if looksLikeHTML(string(decoded)) {
 		return FormatHTML
+	}
+	head := strings.TrimSpace(strings.TrimPrefix(string(decoded), "\ufeff"))
+	switch {
+	case strings.HasPrefix(head, "{"), strings.HasPrefix(head, "["): // "123" や "true" だけの入力は、JSON でもテキストとして扱う
+		if body, err := decodeLimited(raw, "application/json", DefaultMaxBodySize); err == nil {
+			if _, ok := core.FormatJSON(body); ok {
+				return FormatJSON
+			}
+		}
+	case strings.HasPrefix(head, "<"):
+		if body, err := decodeLimited(raw, "text/xml", DefaultMaxBodySize); err == nil {
+			if _, ok := core.ParseFeed(body); ok {
+				return FormatFeed
+			}
+		}
 	}
 	return FormatText
 }

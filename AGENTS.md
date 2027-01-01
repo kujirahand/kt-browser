@@ -87,7 +87,7 @@ go test -race ./... -count=1
 | `internal/app/form.go` | フォームの欄の操作と送信 |
 | `internal/app/editor.go` | textarea の編集画面（折り返し、カーソル移動、切り取り、元に戻す） |
 | `internal/app/editor_vim.go` | 編集画面の Vim 風の操作（モード、演算子と移動、`:` の命令）と、nano 風との切り替え |
-| `internal/app/source.go` | HTML ソースの表示（`:source`）。編集画面を読み取り専用で使う |
+| `internal/app/source.go` | ソース（HTML と、整形前の JSON・XML）の表示（`:source`）。編集画面を読み取り専用で使う |
 | `internal/app/cookies.go` | Cookie の受け取り・送信・保存（`lock_*.go` は保存ファイルのロック） |
 | `internal/app/cache.go` | ページと画像の HTTP キャッシュ（メモリ・ディスク・条件付きリクエスト） |
 | `internal/app/image.go` | 画像の復号・縮小・復号済みキャッシュと、裏での並行取得 |

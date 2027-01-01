@@ -27,8 +27,11 @@ func TestParseInputFormat(t *testing.T) {
 		{"text", FormatText, false},
 		{"txt", FormatText, false},
 		{"plain", FormatText, false},
-		{"xml", FormatAuto, true},
-		{"json", FormatAuto, true},
+		{"xml", FormatFeed, false},
+		{"feed", FormatFeed, false},
+		{"Atom", FormatFeed, false},
+		{"yaml", FormatAuto, true},
+		{"json", FormatJSON, false},
 	}
 	for _, tt := range tests {
 		got, err := ParseInputFormat(tt.in)
@@ -255,5 +258,42 @@ func TestStdinTopBarRedactsTitleCredentials(t *testing.T) {
 	a.draw()
 	if got := rowText(s, 0, 80); strings.Contains(got, "secret") {
 		t.Errorf("上部バーにパスワードが露出した: %q", got)
+	}
+}
+
+func TestReadStdinJSONAndFeed(t *testing.T) {
+	const feed = `<rss><channel><title>題</title><item><title>記事</title><link>https://h.test/1</link></item></channel></rss>`
+	utf16JSON, err := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().Bytes([]byte(`{"a":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, format, src, ct, want string
+	}{
+		{"オブジェクト", "", ` {"a":1}`, "application/json", "{\n  \"a\": 1\n}\n"},
+		{"配列", "auto", "\ufeff[1]", "application/json", "[\n  1\n]\n"},
+		{"UTF-16", "", string(utf16JSON), "application/json", "{\n  \"a\": 1\n}\n"},
+		{"ログ", "", "[INFO] start", "text/plain", "[INFO] start\n"},
+		{"JSON Lines", "", "{\"a\":1}\n{\"a\":2}", "text/plain", "{\"a\":1}\n{\"a\":2}\n"},
+		{"数だけ", "", "123", "text/plain", "123\n"},
+		{"形式を指定した JSON", "json", "{broken", "application/json", "{broken\n"},
+		{"テキストとして", "text", `{"a":1}`, "text/plain", "{\"a\":1}\n"},
+		{"RSS", "", feed, "text/xml", "# 題\n\n## 01記事\n\nリンク一覧:\n01 https://h.test/1\n"},
+		{"Shift_JIS の RSS", "rss", string(sjis(t, `<?xml version="1.0" encoding="Shift_JIS"?>`+feed)), "text/xml", "# 題\n\n## 01記事\n\nリンク一覧:\n01 https://h.test/1\n"},
+		{"自動判定の Shift_JIS の RSS", "", string(sjis(t, `<?xml version="1.0" encoding="Shift_JIS"?>`+feed)), "text/xml", "# 題\n\n## 01記事\n\nリンク一覧:\n01 https://h.test/1\n"},
+		{"フィードでない XML", "", "<config/>", "text/plain", "<config/>\n"},
+	} {
+		format, err := ParseInputFormat(tt.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := ReadStdin(strings.NewReader(tt.src), format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, warn strings.Builder
+		if err := dump(&out, &warn, NewFetcher(), Options{Stdin: res}); err != nil || res.ContentType != tt.ct || out.String() != tt.want {
+			t.Errorf("%s: ct=%q err=%v\n got %q\nwant %q", tt.name, res.ContentType, err, out.String(), tt.want)
+		}
 	}
 }

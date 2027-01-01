@@ -53,7 +53,7 @@ func commandTable() []commandInfo {
 		{names: []string{"copy"}, usage: ":copy, :copy 1", help: i18n.T("表示中のページ（リンク 01）の URL をコピー")},
 		{names: []string{"browser", "external"}, usage: ":browser, :browser 1", help: i18n.T("表示中のページ（リンク 01）を、OS の既定のブラウザで開く")},
 		{names: []string{"download", "dl"}, usage: ":download, :dl 1", help: i18n.T("表示中のページ・リンク 01・URL をファイルとして保存")},
-		{names: []string{"source"}, usage: ":source", help: i18n.T("表示中のページの HTML ソースを表示")},
+		{names: []string{"source"}, usage: ":source", help: i18n.T("表示中のページのソース（HTML・JSON・XML）を表示")},
 		{names: []string{"clear-history"}, usage: ":clear-history", help: i18n.T("保存した閲覧履歴をすべて消去")},
 		{names: []string{"clear-cache"}, usage: ":clear-cache", help: i18n.T("保存したキャッシュをすべて消去")},
 		{names: []string{"q", "quit"}, usage: ":q, :quit", help: i18n.T("終了")},
