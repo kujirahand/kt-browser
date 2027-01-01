@@ -35,6 +35,7 @@ func commandTable() []commandInfo {
 		{names: []string{"back"}, usage: ":back", help: i18n.T("戻る")},
 		{names: []string{"forward"}, usage: ":forward", help: i18n.T("進む")},
 		{names: []string{"reload"}, usage: ":reload", help: i18n.T("再読込")},
+		{names: []string{"toc"}, usage: ":toc", help: i18n.T("目次（見出しの一覧）")},
 		{names: []string{"history"}, usage: ":history, :history python", help: i18n.T("閲覧履歴の一覧（題名と URL から絞り込む）")},
 		{names: []string{"bookmarks"}, usage: ":bookmarks", help: i18n.T("ブックマークの一覧")},
 		{names: []string{"bookmark"}, usage: ":bookmark, :bookmark memo", help: i18n.T("表示中のページを（メモを付けて）ブックマークに追加")},

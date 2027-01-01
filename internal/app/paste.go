@@ -84,7 +84,7 @@ func (a *App) endPaste() {
 	if text == "" {
 		return
 	}
-	if a.mode == modeView {
+	if a.mode == modeView || a.mode == modeTOC {
 		a.enterInput(modeURL)
 		if a.mode != modeURL {
 			return // 入力欄を表示できない画面

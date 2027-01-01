@@ -53,6 +53,7 @@ go test -race ./... -count=1
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
 | `internal/core/bookmark.go` | 設定ファイル（TOML）の `[bookmark]` の読み取りと書き換え |
 | `internal/core/find.go` | ページ内検索。折り返した行をつなげて探す |
+| `internal/core/heading.go` | 表示した行から、見出しの一覧を作る |
 | `internal/core/selection.go` | 選択範囲の文字の取り出し |
 | `internal/core/anchor.go` | ページ内リンク（`#...`）の移動先の行 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
@@ -77,6 +78,7 @@ go test -race ./... -count=1
 | `internal/core/markdown.go` | README と起動画面の Markdown から HTML への変換。`{{$searchbox}}` などの変数の置き換え |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
 | `internal/app/history.go` | 入力欄の `↑` `↓` で呼び出す履歴。認証情報を含みうる入力は覚えない |
+| `internal/app/toc.go` | 前後の見出しへの移動と、目次（`:toc`） |
 | `internal/app/anchor.go` | ページ内リンクの移動 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |
 | `internal/app/editor.go` | textarea の編集画面（折り返し、カーソル移動、切り取り、元に戻す） |

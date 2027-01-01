@@ -58,6 +58,8 @@ const (
 	CmdThemeList
 	// CmdImage は画像の表示を ON か OFF にする。
 	CmdImage
+	// CmdTOC は見出しの一覧を表示する。
+	CmdTOC
 )
 
 // Command は解析済みのコマンド。
@@ -115,6 +117,8 @@ func ParseCommand(s string) (Command, error) {
 			return Command{}, i18n.Errorf(":theme には配色の名前を1つ指定してください（例: :theme sepia）")
 		}
 		return Command{Kind: CmdTheme, Value: strings.Join(args, "")}, nil
+	case "toc":
+		return noArgs(CmdTOC)
 	case "theme-list":
 		return noArgs(CmdThemeList)
 	case "image":

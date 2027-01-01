@@ -656,6 +656,7 @@ func (f *fallback) openEffect(rd *renderer, tag atom.Atom) bool {
 		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 			level := headingLevel(tag)
 			f.setPrefix(rd, fallbackPrefix{strings.Repeat("#", level) + " ", strings.Repeat(" ", level+1), level})
+			rd.newHead = true
 		case atom.Li:
 			p := f.itemPrefix(max(rd.listDepth, 1))
 			p.level = rd.level // 見出しの中のリストも見出しのまま

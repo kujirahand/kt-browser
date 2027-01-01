@@ -186,6 +186,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `h` / `l`, `PageUp` / `PageDown` | Scroll one screen |
 | `Space` | Scroll down one screen |
 | `g` / `G`, `Home` / `End` | Top / bottom of the page |
+| `[` / `]` | Go to the previous / next [heading](#headings-and-table-of-contents) |
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
 | `/` | [Find in page](#find-in-page) |
@@ -235,6 +236,27 @@ the first match below the top of the screen. The bottom bar shows the count, suc
 - When long `<pre>` lines are not wrapped (`w`), matches in the part cut off at the right edge are counted, even though they are not
   visible.
 
+## Headings and table of contents
+
+Press `]` to go to the next heading and `[` to go to the previous one. In the middle of a section, `[` returns to the heading of that
+section. The bottom bar shows the heading, such as `Heading 3/12: Title`.
+
+Type `:toc` to list the headings of the page in document order. The number of `#` marks and the indentation show the level
+(on a narrow screen, the indentation is reduced, or the level is shown as `h2`).
+
+| Key | Action |
+| --- | --- |
+| `j` / `k`, `↓` / `↑` | Select an item |
+| `l` / `h`, `PageDown` / `PageUp` | Move one screen |
+| `g` / `G`, `Home` / `End` | First / last item |
+| `Enter`, click | Go to the heading |
+| `Esc`, `q` | Close the table of contents |
+
+- Headings without an `id` work too. When only the main content is shown, only the headings on display are included (switch with
+  `Ctrl+T`).
+- Opening the table of contents does not leave the page or use the network. Moving to a heading is not added to the back history.
+- Headings inside the cells of tables shown with aligned columns are not included.
+
 ## Select and copy
 
 Drag over the page with the mouse to select text. With the keyboard:
@@ -251,6 +273,7 @@ If you skip `a` and press `v` or `V`, the selection starts right away at the pos
 | `h` `j` `k` `l`, arrow keys | Move the cursor |
 | `0` or `^` / `$`, `Home` / `End` | Start / end of the line |
 | `g` / `G` | Top / bottom of the page |
+| `[` / `]` | Previous / next [heading](#headings-and-table-of-contents) |
 | `Space`, `PageDown` / `PageUp` | Move one screen |
 | `v` / `V` | Start selecting characters / lines, or switch between them. If already in that mode, restart from the cursor |
 | `o` | Move the other end |
@@ -381,6 +404,7 @@ return to the page you were reading.
 | `:theme`, `:theme NAME` | Switch to the next (named) [color theme](#color-settings) |
 | `:theme-list` | List the color themes |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
+| `:toc` | Show the [table of contents](#headings-and-table-of-contents) |
 | `:find TEXT` | [Find in page](#find-in-page) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
 | `:FNUMBER` (e.g. `:F1`) | Operate a form field (same as clicking it) |
