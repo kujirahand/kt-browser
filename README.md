@@ -223,7 +223,7 @@ If you skip `a` and press `v` or `V`, the selection starts right away at the pos
 | Key | Action |
 | --- | --- |
 | `h` `j` `k` `l`, arrow keys | Move the cursor |
-| `0` / `$`, `Home` / `End` | Start / end of the line |
+| `0` or `^` / `$`, `Home` / `End` | Start / end of the line |
 | `g` / `G` | Top / bottom of the page |
 | `Space`, `PageDown` / `PageUp` | Move one screen |
 | `v` / `V` | Start selecting characters / lines, or switch between them. If already in that mode, restart from the cursor |

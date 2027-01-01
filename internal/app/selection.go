@@ -164,7 +164,7 @@ func (a *App) handleSelectKey(ev *tcell.EventKey) {
 			a.moveCursorChar(1)
 		case ' ':
 			a.moveCursorLines(page)
-		case '0':
+		case '0', '^':
 			a.moveCursorTo(core.TextPos{Line: s.cursor.Line})
 		case '$':
 			a.moveCursorTo(core.TextPos{Line: s.cursor.Line, Col: core.LineEnd})
