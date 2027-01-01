@@ -1038,10 +1038,10 @@ var messages = map[string][3]string{
 		"跳转到上一个 / 下一个标题",
 		"이전 / 다음 제목으로 이동",
 	},
-	"HTML のページではないため、ソースを表示できません": {
-		"Cannot show the source because this is not an HTML page",
-		"当前页面不是 HTML，无法显示源代码",
-		"HTML 페이지가 아니어서 소스를 표시할 수 없습니다",
+	"HTML・JSON・XML のページではないため、ソースを表示できません": {
+		"Cannot show the source because this is not an HTML, JSON or XML page",
+		"当前页面不是 HTML、JSON 或 XML，无法显示源代码",
+		"HTML, JSON, XML 페이지가 아니어서 소스를 표시할 수 없습니다",
 	},
 	"ソース: %s": {
 		"Source: %s",
@@ -1073,10 +1073,10 @@ var messages = map[string][3]string{
 		"[:行号]跳转",
 		"[:번호]줄로 이동",
 	},
-	"表示中のページの HTML ソースを表示": {
-		"Show the HTML source of the current page",
-		"显示当前页面的 HTML 源代码",
-		"현재 페이지의 HTML 소스를 표시",
+	"表示中のページのソース（HTML・JSON・XML）を表示": {
+		"Show the source of the current page (HTML, JSON or XML)",
+		"显示当前页面的源代码（HTML、JSON、XML）",
+		"현재 페이지의 소스(HTML, JSON, XML)를 표시",
 	},
 	"ブックマークの一覧": {
 		"List bookmarks",
@@ -1135,10 +1135,10 @@ var messages = map[string][3]string{
 		"不使用缓存",
 		"캐시를 사용하지 않습니다",
 	},
-	"標準入力（-）の形式（auto / html / markdown / text）": {
-		"Input format for stdin '-' (auto / html / markdown / text)",
-		"标准输入（-）的格式（auto / html / markdown / text）",
-		"표준 입력(-)의 형식 (auto / html / markdown / text)",
+	"標準入力（-）の形式（auto / html / markdown / json / feed / text）": {
+		"Input format for stdin '-' (auto / html / markdown / json / feed / text)",
+		"标准输入（-）的格式（auto / html / markdown / json / feed / text）",
+		"표준 입력(-)의 형식 (auto / html / markdown / json / feed / text)",
 	},
 	"端末の画面を開かず、ページのテキストとリンクの一覧を標準出力に書き出す": {
 		"Write the page text and a list of links to standard output without opening the terminal UI",
@@ -1170,10 +1170,10 @@ var messages = map[string][3]string{
 		"-format 只能与标准输入（-）一起使用",
 		"-format 옵션은 표준 입력(-)과 함께 지정하세요",
 	},
-	"未対応の形式です（auto / html / markdown / text を指定してください）": {
-		"Unsupported format (use auto, html, markdown, or text)",
-		"不支持的格式（请指定 auto / html / markdown / text）",
-		"지원하지 않는 형식입니다 (auto / html / markdown / text 중 지정하세요)",
+	"未対応の形式です（auto / html / markdown / json / feed / text を指定してください）": {
+		"Unsupported format (use auto, html, markdown, json, feed, or text)",
+		"不支持的格式（请指定 auto / html / markdown / json / feed / text）",
+		"지원하지 않는 형식입니다 (auto / html / markdown / json / feed / text 중 지정하세요)",
 	},
 	"標準入力": {
 		"stdin",

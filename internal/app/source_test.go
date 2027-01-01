@@ -209,3 +209,19 @@ func TestSourceLarge(t *testing.T) {
 		a.leaveInput()
 	}
 }
+
+// JSON とフィードでは、整形した表示ではなく、受け取ったままの内容を出す。
+func TestSourceOfJSONAndFeed(t *testing.T) {
+	for ct, src := range map[string]string{
+		"application/json":    `{"a":"\u65e5"}`,
+		"application/rss+xml": "<rss><channel><title>t</title></channel></rss>",
+		"text/xml":            "<config/>",
+	} {
+		a, _ := newTestApp(t, 80, 10)
+		a.res = &Result{FinalURL: "https://h.test/", ContentType: ct, StatusCode: 200, Body: []byte(src)}
+		a.rerender()
+		if command(a, "source"); a.mode != modeEditor || !a.editor.readOnly || string(a.input) != src {
+			t.Errorf("%s: mode = %v, 内容 = %q, status = %q", ct, a.mode, string(a.input), a.status)
+		}
+	}
+}
