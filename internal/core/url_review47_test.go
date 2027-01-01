@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 // TestNormalizeInputCredentialRegionsReview47 はレビュー47回目の指摘の回帰テスト。
@@ -84,6 +86,7 @@ func TestNormalizeInputCredentialRegionsReview47(t *testing.T) {
 // TestCredentialsInLinearTime は、":" や "[" を大量に並べた入力でも判定が実用時間で終わることを確かめる（レビュー47回目）。
 // 二乗時間の実装では各入力に数秒以上かかる。
 func TestCredentialsInLinearTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	const n = 40000
 	// "\u3042" は「あ」、"\uff1a" は全角コロン。
 	for _, input := range []string{

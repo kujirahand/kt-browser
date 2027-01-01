@@ -98,6 +98,7 @@ go test -race ./... -count=1
 | `install.ps1` `scripts/uninstall.ps1` | Windows 用（PowerShell 5.1 と 7 の両方で動かす） |
 | `scripts/build-release.sh` | 全 OS の配布ファイルと `checksums.txt` を `dist/` に作る |
 | `scripts/release.sh` | リリース前の確認とタグの push |
+| `internal/testenv/` | テストの実行環境の判定（`-race` かどうか）。テストからだけ使う |
 | `tests/main_test.go` | ビルドしたバイナリを起動して、引数・終了コード・出力を確かめるテスト |
 | `tests/test-installer.*` | `dist/` を使ったインストーラーのテスト |
 
@@ -304,6 +305,8 @@ scripts/build-release.sh v0.0.0-dev && sh tests/test-installer.sh
 - `*_reviewNN_test.go` は、レビュー NN 回目の指摘に対する回帰テスト。通すために削除したり
   条件を緩めたりしない
 - 処理時間の上限を確かめるテストがある。失敗したら、上限を延ばす前に計算量の悪化を疑う
+- 処理時間の上限を確かめるテストは、最初に `testenv.SkipTimingUnderRace(t)` を呼ぶ。`-race` は何倍も遅く、CI の速さ次第で
+  失敗するため。上限は通常の `go test` で確かめる
 
 ## 書き方
 

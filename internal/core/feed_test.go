@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 // localTime は UTC の時刻を、一覧に出る形（この端末の時刻）にする。time.Local を書き換えて固定すると、並行して動く
@@ -68,7 +70,11 @@ func TestParseFeedLimits(t *testing.T) {
 	if !ok || !feed.More || len(feed.Items) != maxFeedItems || feed.Items[0].Title != strings.Repeat("あ", maxFeedTitle)+"…" {
 		t.Errorf("ok=%v more=%v items=%d", ok, feed.More, len(feed.Items))
 	}
-	// 深い入れ子と、閉じていない要素の多いフィードで、スタックや時間を使いすぎない
+}
+
+// 深い入れ子と、閉じていない要素の多いフィードで、スタックや時間を使いすぎない。
+func TestParseFeedPerformance(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	start := time.Now()
 	ParseFeed([]byte("<rss><channel><item><title>" + strings.Repeat("<a>", 1<<20) + "</title>"))
 	ParseFeed([]byte("<rss><channel><item><description>" + strings.Repeat("&lt;b&gt;", 1<<19) + "</description></item></channel></rss>"))

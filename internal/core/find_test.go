@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func findPage(t *testing.T, src string, width int) *Page {
@@ -128,6 +130,7 @@ func TestFindLimit(t *testing.T) {
 
 // 一致しかけては外れる語句でも、本文と語句の長さの積の時間はかからない
 func TestFindLinearTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	line := Line{Text: strings.Repeat("a", 60)}
 	lines := make([]Line, 30000)
 	for i := range lines {

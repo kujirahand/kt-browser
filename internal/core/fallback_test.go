@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 // 512段を超える部分。これを足すとパーサーが失敗し、簡易描画になる。
@@ -139,6 +141,7 @@ func TestFallbackImageLinkAlt(t *testing.T) {
 
 // 終了タグごとに開いている要素を走査し直すと、入力長の2乗かかる。
 func TestFallbackLinearTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	const n = 300000
 	// 開いた ul の中に項目が続く形。深さの上限ぎりぎりにして、接頭辞を最も長くする
 	uls := strings.Repeat("<ul>", 505)

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func renderWidth(t *testing.T, src string, width int) *Page {
@@ -113,6 +115,7 @@ func TestContentRoot(t *testing.T) {
 }
 
 func TestTablePerformance(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
 	for name, src := range map[string]string{
 		"大量の行":         "<table>" + strings.Repeat("<tr><td>a<td>b", 300000) + "</table>",
 		"大量の列":         "<table><tr>" + strings.Repeat("<th>a", 700000) + "</table>",
