@@ -5,7 +5,7 @@
 KTB is a small text-mode web browser for the terminal, written in Go.
 It fetches a page, renders the HTML as wrapped text with numbered links, and
 lets you browse with the keyboard or the mouse. Input that does not look like a
-URL is sent to DuckDuckGo Lite as a search.
+URL is sent to DuckDuckGo Lite as a search ([you can change the search engine](#search-engines)).
 
 You can read pages, follow links and submit [forms](#forms). It also shows
 [images](#images) in supporting terminals. It saves [cookies](#cookies), so you stay logged in. You can [search within a page](#find-in-page) and
@@ -637,6 +637,10 @@ editor = "nano"
 page_overlap = 1
 download_dir = "~/Downloads"
 
+[search]
+default = "https://lite.duckduckgo.com/lite/?q=%s"
+w = "https://en.wikipedia.org/w/index.php?search=%s"
+
 [color]
 link = "blue"
 link_label_fg = "231"
@@ -662,6 +666,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `editor` in `[ui]` | Keys used when you start [editing a textarea](#editing-a-textarea): `nano` (default) or `vim` |
 | `page_overlap` in `[ui]` | Lines of the previous screen kept when you [scroll one screen](#keys): a whole number from `0` to `100` (default `1`). `0` keeps none |
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
+| `[search]` | [Search engines](#search-engines): the default one, and others chosen by input such as `w words` |
 | `[color]` | [Color settings](#color-settings): the theme and individual colors |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
 | `accept_language` in `[http]` | `Accept-Language` header sent to sites. `"ja,en;q=0.8"` asks for Japanese first, then English (not sent when unset) |
@@ -675,6 +680,28 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 - The former location, `~/.config/ktb/config.toml`, is no longer read. If you set the language there, move it to the new file.
 - The location is the same on Windows (`.config` in your user folder).
 - [Cookies](#cookies), the [browsing history](#browsing-history) and the [cache](#cache) are saved in other places.
+
+### Search engines
+
+Input that does not look like a URL is sent to a search engine, which you can change in `[search]`. Each value is the URL of the search
+results, with `%s` where the search words go.
+
+```toml
+[search]
+default = "https://www.bing.com/search?q=%s"
+w = "https://en.wikipedia.org/w/index.php?search=%s"
+gh = "https://github.com/search?q=%s"
+```
+
+- `default` is the default search engine. Without it, KTB uses DuckDuckGo Lite.
+- Any other name chooses a search engine when written at the start of the input. In the example, `w whale` searches Wikipedia. Names are
+  case-sensitive.
+- `w` alone, and input that looks like a URL, work as before. Names can be used in the address bar, `:open`, the search box of the
+  start page and the command line argument.
+- Write `%s` in the path of the URL or after `?`. The words are encoded automatically, so symbols and any language can be typed as is.
+- [Confirmation of possible credentials](#confirming-possible-credentials) works the same way for every search engine.
+- If a value cannot be read, KTB shows an error instead of searching, so that your words are not sent to an engine you did not choose.
+  URLs still open.
 
 ### Proxy
 
@@ -747,7 +774,7 @@ You can put these variables in the Markdown file. Write each one alone on its li
 
 | Variable | Shows |
 | --- | --- |
-| `{{$searchbox}}` | DuckDuckGo search box. It also accepts URLs |
+| `{{$searchbox}}` | Search box. It also accepts URLs |
 | `{{$bookmarks}}` | The 10 newest [bookmarks](#bookmarks), without a heading |
 | `{{$keys}}` | List of the main keys |
 | `{{$readme}}` | Links to the READMEs |

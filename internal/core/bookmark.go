@@ -35,6 +35,7 @@ var (
 	ErrProxy            = i18n.Error("設定ファイルの proxy を読み取れないため通信しません（例: \"http://127.0.0.1:8080\"）")
 	ErrCookieFile       = i18n.Error("cookie_file の値は、引用符で囲んで1行に書いてください")
 	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
+	ErrSearch           = i18n.Error("設定ファイルの [search] を読み取れません。検索先は \"https://example.com/?q=%s\" のように書いてください")
 	ErrColorTable       = i18n.Error("設定ファイルの [color] を読み取れません")
 )
 
@@ -108,34 +109,36 @@ type configFile struct {
 	next    int // 次に追加するブックマークの番号。使われている番号より大きい
 	last    int // [bookmark] の最後の項目が終わる行。項目がなければ header
 
-	frontPage      string      // [ui] の FrontPage
-	badFrontPage   bool        // FrontPage が、1行に書いた文字列でない
-	cursorMode     bool        // [ui] の cursor_mode
-	badCursorMode  bool        // cursor_mode が true / false でない
-	noHistory      bool        // [ui] の save_history が false
-	badSaveHistory bool        // save_history が true / false でない
-	editor         string      // [ui] の editor
-	badEditor      bool        // editor が "nano" でも "vim" でもない
-	pageOverlap    int         // [ui] の page_overlap
-	badPageOverlap bool        // page_overlap が 0〜maxPageOverlap の整数でない
-	downloadDir    string      // [ui] の download_dir
-	badDownloadDir bool        // download_dir が、1行に書いた文字列でない
-	userAgent      string      // [http] の user_agent
-	badUserAgent   bool        // user_agent が、1行に書いた文字列でないか制御文字を含む
-	acceptLanguage string      // [http] の accept_language
-	badLanguage    bool        // accept_language が、1行に書いた文字列でないか、使えない文字を含む
-	timeout        int         // [http] の timeout（秒）。0 は未指定
-	badTimeout     bool        // timeout が 1〜maxTimeoutSeconds の整数でない
-	proxy          *url.URL    // [http] の proxy
-	badProxy       bool        // proxy が、1行に書いたプロキシの URL でない
-	cookieFile     string      // [http] の cookie_file
-	badCookieFile  bool        // cookie_file が、1行に書いた文字列でない
-	colors         ColorConfig // [color] の色の指定
-	badColor       bool        // [color] の値が、1行に書いた文字列でない
-	colorHeader    int         // "[color]" の行。なければ -1
-	colorRoot      int         // 最初の見出しより前の `color.link = "…"` のような行。なければ -1
-	badColorTable  bool        // `color = {…}` や [[color]] があり、[color] を加えると重複する
-	theme          themeValue  // [color] の theme
+	frontPage      string       // [ui] の FrontPage
+	badFrontPage   bool         // FrontPage が、1行に書いた文字列でない
+	cursorMode     bool         // [ui] の cursor_mode
+	badCursorMode  bool         // cursor_mode が true / false でない
+	noHistory      bool         // [ui] の save_history が false
+	badSaveHistory bool         // save_history が true / false でない
+	editor         string       // [ui] の editor
+	badEditor      bool         // editor が "nano" でも "vim" でもない
+	pageOverlap    int          // [ui] の page_overlap
+	badPageOverlap bool         // page_overlap が 0〜maxPageOverlap の整数でない
+	downloadDir    string       // [ui] の download_dir
+	badDownloadDir bool         // download_dir が、1行に書いた文字列でない
+	userAgent      string       // [http] の user_agent
+	badUserAgent   bool         // user_agent が、1行に書いた文字列でないか制御文字を含む
+	acceptLanguage string       // [http] の accept_language
+	badLanguage    bool         // accept_language が、1行に書いた文字列でないか、使えない文字を含む
+	timeout        int          // [http] の timeout（秒）。0 は未指定
+	badTimeout     bool         // timeout が 1〜maxTimeoutSeconds の整数でない
+	proxy          *url.URL     // [http] の proxy
+	badProxy       bool         // proxy が、1行に書いたプロキシの URL でない
+	cookieFile     string       // [http] の cookie_file
+	badCookieFile  bool         // cookie_file が、1行に書いた文字列でない
+	search         SearchConfig // [search] の検索先
+	badSearch      bool         // [search] に、検索先として使えない値がある
+	colors         ColorConfig  // [color] の色の指定
+	badColor       bool         // [color] の値が、1行に書いた文字列でない
+	colorHeader    int          // "[color]" の行。なければ -1
+	colorRoot      int          // 最初の見出しより前の `color.link = "…"` のような行。なければ -1
+	badColorTable  bool         // `color = {…}` や [[color]] があり、[color] を加えると重複する
+	theme          themeValue   // [color] の theme
 }
 
 // themeValue は theme の値の位置。lines[line][start:end] が、引用符を含む値。
@@ -154,6 +157,7 @@ func parseConfig(src string) (*configFile, error) {
 	c := &configFile{header: -1, last: -1, pageOverlap: DefaultPageOverlap, colorHeader: -1, colorRoot: -1, theme: themeValue{line: -1}}
 	table, root := false, true                // [bookmark] の中か、最初の見出しより前か
 	ui, color, httpSec := false, false, false // [ui]・[color]・[http] の中か
+	search := false                           // [search] の中か
 	quote, depth := "", 0                     // 行をまたいで開いている文字列の引用符と、括弧の数
 	for line := range strings.Lines(src) {
 		n := len(c.lines)
@@ -196,6 +200,10 @@ func parseConfig(src string) (*configFile, error) {
 				c.badColorTable = true
 			}
 			httpSec = keys[0] == "http" && len(keys) == 1 && !array
+			search = keys[0] == "search" && len(keys) == 1 && !array
+			if keys[0] == "search" && !search {
+				c.badSearch = true
+			}
 			if table {
 				if array || len(keys) > 1 || c.header >= 0 {
 					return nil, ErrBookmarkTable
@@ -272,6 +280,9 @@ func parseConfig(src string) (*configFile, error) {
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "cookie_file") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
 			value, after, ok := parseConfigString(rest)
 			c.cookieFile, c.badCookieFile = strings.TrimSpace(value), !ok || !blankOrComment(after)
+		}
+		if search || root && keys[0] == "search" {
+			c.addSearch(keys, rest, search)
 		}
 		if root && keys[0] == "color" {
 			if len(keys) == 1 || quote != "" || depth > 0 { // 値が次の行に続くなら、すぐ後に行を加えられない
@@ -690,6 +701,46 @@ func ParseProxy(src string) (*url.URL, error) {
 		return nil, ErrProxy
 	}
 	return c.proxy, nil
+}
+
+// addSearch は [search] の1行を読む。inside は [search] の中なら true、"search.w = …" の形なら false。
+func (c *configFile) addSearch(keys []string, rest string, inside bool) {
+	if !inside {
+		keys = keys[1:]
+	}
+	value, after, ok := parseConfigString(rest)
+	value = strings.TrimSpace(value)
+	if !ok || !blankOrComment(after) || len(keys) != 1 || keys[0] == "" || strings.ContainsFunc(keys[0], unicode.IsSpace) || !validSearchURL(value) {
+		c.badSearch = true
+		return
+	}
+	if keys[0] == "default" {
+		c.search.Default = value
+		return
+	}
+	if c.search.Prefixes == nil {
+		c.search.Prefixes = map[string]string{}
+	}
+	c.search.Prefixes[keys[0]] = value
+}
+
+// searchLine は [search] を指定する行。proxyLine と同じく、TOML として読めないファイルを調べるのに使う。
+var searchLine = regexp.MustCompile(`(?im)^[ \t]*\[?[ \t]*["']?search["']?[ \t]*[\].=]`)
+
+// ParseSearch は設定ファイルの内容 src から、検索先（[search]）を返す。既定と違う検索先に語句を送ってしまわないよう、
+// 1つでも読めない値があればエラーにする。ファイル全体を読めないときは、ParseProxy と同じく扱う。
+func ParseSearch(src string) (SearchConfig, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		if searchLine.MatchString(src) {
+			return SearchConfig{}, ErrSearch
+		}
+		return SearchConfig{}, nil
+	}
+	if c.badSearch {
+		return SearchConfig{}, ErrSearch
+	}
+	return c.search, nil
 }
 
 // ParseCookieFile は設定ファイルの内容 src から、Cookie の保存先（[http] の cookie_file）を返す。なければ空文字。

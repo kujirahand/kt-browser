@@ -1237,6 +1237,11 @@ var messages = map[string][3]string{
 		"请为 cursor_mode 填写 true 或 false",
 		"cursor_mode 값은 true 또는 false로 쓰세요",
 	},
+	"設定ファイルの [search] を読み取れません。検索先は \"https://example.com/?q=%s\" のように書いてください": {
+		"Cannot read [search] in the configuration file. Write a search URL like \"https://example.com/?q=%s\"",
+		"无法读取配置文件中的 [search]。请按 \"https://example.com/?q=%s\" 的形式填写搜索网址",
+		"설정 파일의 [search] 를 읽을 수 없습니다. 검색 주소는 \"https://example.com/?q=%s\" 처럼 적으세요",
+	},
 	"設定ファイルの [color] を読み取れません": {
 		"Cannot read [color] in the configuration file",
 		"无法读取配置文件中的 [color]",

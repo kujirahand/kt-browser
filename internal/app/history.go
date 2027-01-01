@@ -59,7 +59,7 @@ func (a *App) memorable(m mode, text string) bool {
 
 // plainTarget は、text が確認なしで開ける入力かどうかを返す。
 func (a *App) plainTarget(text string) bool {
-	target, err := core.ResolveInput(text, a.inputBase())
+	target, err := a.search.resolve(text, a.inputBase())
 	return err == nil && target.URL != "" && !target.Confirm && shareableURL(target.URL)
 }
 
