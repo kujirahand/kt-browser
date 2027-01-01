@@ -102,6 +102,7 @@ Usage (the command is named `kt-browser` when installed with the installer):
 ```text
 ktb [options] [URL or search words | -]
 
+  -dump, --dump             write the page text and a list of links to standard output without opening the terminal UI
   -format format            input format for stdin '-' (auto / html / markdown / text)
   -no-cache, --no-cache     do not use the cache
   -no-images, --no-images   start with images off (they are not fetched)
@@ -120,9 +121,34 @@ cat README.md | kt-browser -format md -
 cat notes.txt | kt-browser -format text -
 ```
 
+With `--dump`, KTB writes the formatted text to standard output without opening the terminal UI, for use in scripts and pipes.
+The text is followed by a list of the numbers and URLs of the links in it (omitted when there are no links).
+
+```sh
+kt-browser --dump https://example.com > page.txt
+cat README.md | kt-browser --dump -format md - | grep KTB
+```
+
+```text
+# News
+
+A new version is out. See 01the changes for details.
+
+Links:
+01 https://example.com/changes
+```
+
+- The output covers the same part of the page as the "Main only" view, without wrapping lines. Images are not fetched.
+- If the page cannot be fetched, or the server returns an HTTP error (such as 404), nothing is written to standard output; the
+  reason goes to standard error and the exit status is 1. Invalid arguments, such as a missing URL, exit with status 2.
+- Input that may contain credentials and would need confirmation is not sent, because KTB cannot ask; the exit status is 1.
+- A document from standard input has no URL of its own, so its relative links are listed as placeholder URLs starting with
+  `https://ktb.invalid/`.
+- Saved cookies, the cache and the browsing history are neither read nor written. Pages that need a login are fetched logged out.
+
 If no URL is given, KTB shows a start page with a search box and more. To show another page, set the [front
 page](#front-page). The start page and the READMEs are built into KTB, so they open without a connection. Type a URL or search
-words in the search box (`F1`) and press `Enter` to open it right away. KTB needs a terminal; when no
+words in the search box (`F1`) and press `Enter` to open it right away. Without `--dump`, KTB needs a terminal; when no
 terminal is available it prints an error and exits with status 1.
 
 ## Screen

@@ -71,6 +71,7 @@ go test -race ./... -count=1
 | `internal/app/linkinfo.go` | 開く前のリンクの URL の表示（ポインターを置いたときと `:url`） |
 | `internal/app/clipboard.go` | クリップボードへのコピー（OS のコマンドと OSC 52） |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
+| `internal/app/dump.go` | 端末を開かずに、ページのテキストとリンクの一覧を書き出す `--dump` |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（`docs/FrontPage*.md`）の部品と、埋め込んだ README の表示 |
 | `internal/app/frontpage.go` | 設定ファイルの `FrontPage` の読み取りと、起動直後のページの選択 |
 | `internal/core/markdown.go` | README と起動画面の Markdown から HTML への変換。`{{$searchbox}}` などの変数の置き換え |
@@ -168,7 +169,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - Cookie は送信関門（`requestTrackingTransport.RoundTrip`）で、要求ごとに付けて受け取る。`http.Client` の `Jar` は使わない。
   要求の種類（別サイトからの POST、画像）で扱いを変えるため。条件は `cookieRule.allow` にまとめる
 - 値はログイン情報なので、画面・エラーに出さない
-- `NewFetcher` の Jar はメモリ上だけで、保存ファイルを使うのは `Run` だけ。テストから利用者の Cookie を読み書きしない
+- `NewFetcher` の Jar はメモリ上だけで、保存ファイルを使うのは `Run` だけ（`--dump` も使わない）。テストから利用者の Cookie を読み書きしない
 - 保存ファイルは Python 版の ktb と共用する。期限のない Cookie の期限は、`0` ではなく空にする（Python 版は `0` を期限切れとみなす）
 
 #### キャッシュ
@@ -223,7 +224,7 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - 設定ファイル（`i18n.ConfigPath`）は利用者が編集するもの。TOML として組み立て直さず、`[bookmark]` の行だけを足し引きする。
   読み取れない形なら書き換えない
 - 認証情報を含む可能性がある URL は保存しない（`savableURL`）。送信を承認した URL も、保存までは承認されていない
-- `newApp` のブックマークはメモリ上だけで、設定ファイルを使うのは `Run` だけ。テストから利用者の設定を読み書きしない
+- `newApp` のブックマークはメモリ上だけで、設定ファイルを使うのは `Run` と、User-Agent だけを読む `Dump` だけ。テストから利用者の設定を読み書きしない
 
 ### 閲覧履歴
 

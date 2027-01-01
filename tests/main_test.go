@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,5 +157,35 @@ func TestRunStdinArgs(t *testing.T) {
 	code, _, stderr = runKTBWithStdin(t, tooBig, "-")
 	if code != 1 || !strings.Contains(stderr, app.ErrTooLarge.Error()) {
 		t.Errorf("too large stdin: code=%d stderr=%q", code, stderr)
+	}
+}
+
+// TestRunDump は、端末のない環境で --dump が本文を標準出力に、エラーを標準エラー出力に分けて出すことを確かめる。
+func TestRunDump(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.URL.Path != "/" {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		fmt.Fprint(w, `<p>本文 <a href="/next">次</a></p>`)
+	}))
+	defer srv.Close()
+	code, stdout, stderr := runKTB(t, "--dump", srv.URL+"/")
+	if want := "本文 01次\n\nリンク一覧:\n01 " + srv.URL + "/next\n"; code != 0 || stdout != want || stderr != "" {
+		t.Errorf("dump: code=%d stdout=%q stderr=%q; want %q", code, stdout, stderr, want)
+	}
+	code, stdout, stderr = runKTB(t, "--dump", srv.URL+"/none")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "HTTP 404") {
+		t.Errorf("404: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	code, stdout, stderr = runKTBWithStdin(t, []byte("# 題\n\n[名](https://example.com/)"), "--dump", "-format", "md", "-")
+	if want := "# 題\n\n01名\n\nリンク一覧:\n01 https://example.com/\n"; code != 0 || stdout != want {
+		t.Errorf("stdin: code=%d stdout=%q stderr=%q; want %q", code, stdout, stderr, want)
+	}
+	for _, args := range [][]string{{"--dump"}, {"--dump", " "}} {
+		code, stdout, stderr = runKTB(t, args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "--dump") {
+			t.Errorf("args %q: code=%d stdout=%q stderr=%q", args, code, stdout, stderr)
+		}
 	}
 }

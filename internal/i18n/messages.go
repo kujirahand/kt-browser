@@ -1030,6 +1030,31 @@ var messages = map[string][3]string{
 		"标准输入（-）的格式（auto / html / markdown / text）",
 		"표준 입력(-)의 형식 (auto / html / markdown / text)",
 	},
+	"端末の画面を開かず、ページのテキストとリンクの一覧を標準出力に書き出す": {
+		"Write the page text and a list of links to standard output without opening the terminal UI",
+		"不打开终端界面，将页面文本和链接列表写到标准输出",
+		"터미널 화면을 열지 않고 페이지 텍스트와 링크 목록을 표준 출력에 씁니다",
+	},
+	"--dump には URL か検索語句、または標準入力（-）を指定してください": {
+		"--dump needs a URL, search words, or stdin '-'",
+		"--dump 需要指定网址、搜索词或标准输入（-）",
+		"--dump에는 URL이나 검색어 또는 표준 입력(-)을 지정하세요",
+	},
+	"認証情報を含む可能性があり、--dump では確認できないため送信しません": {
+		"Not sent: this may contain login information, and --dump cannot ask for confirmation",
+		"可能包含登录信息，而 --dump 无法进行确认，因此不发送",
+		"로그인 정보가 포함되어 있을 수 있으나 --dump에서는 확인할 수 없어 보내지 않습니다",
+	},
+	"リンク一覧:": {
+		"Links:",
+		"链接列表:",
+		"링크 목록:",
+	},
+	"出力に失敗しました: %w": {
+		"Cannot write the output: %w",
+		"输出失败: %w",
+		"출력하지 못했습니다: %w",
+	},
 	"-format は標準入力（-）と組み合わせて指定してください": {
 		"-format can only be used with stdin '-'",
 		"-format 只能与标准输入（-）一起使用",
