@@ -129,8 +129,9 @@ func (f *Fetcher) FetchApprovedReload(rawurl string) (*Result, error) {
 
 // postForm は POST で送信するフォームの内容。
 type postForm struct {
-	body   string
-	origin string // 送信元のページのオリジン（"https://example.com"）
+	body        string
+	contentType string // 空なら application/x-www-form-urlencoded
+	origin      string // 送信元のページのオリジン（"https://example.com"）
 	// insecure は、パスワードを暗号化せずに送るため、送信前に確認が必要なら true。
 	insecure bool
 }
@@ -138,12 +139,12 @@ type postForm struct {
 // FetchPost はフォームの内容を rawurl へ POST して、返ってきたページを取得する。origin は送信元のページのオリジン。
 // 応答の meta refresh は GET で追従する。送信先のオリジンのページキャッシュは破棄する。
 func (f *Fetcher) FetchPost(rawurl, body, origin string) (*Result, error) {
-	return f.fetchPost(context.Background(), rawurl, body, origin)
+	return f.fetchPost(context.Background(), rawurl, &postForm{body: body, origin: origin})
 }
 
-func (f *Fetcher) fetchPost(ctx context.Context, rawurl, body, origin string) (*Result, error) {
+func (f *Fetcher) fetchPost(ctx context.Context, rawurl string, post *postForm) (*Result, error) {
 	f.cache.invalidateHost(rawurl)
-	res, err := f.fetch(ctx, rawurl, "", &postForm{body: body, origin: origin}, true)
+	res, err := f.fetch(ctx, rawurl, "", post, true)
 	if err == nil && res != nil {
 		f.cache.invalidateHost(res.FinalURL)
 	}
@@ -223,6 +224,9 @@ func (f *Fetcher) fetch(ctx context.Context, rawurl, approved string, post *post
 	timeout := f.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
+	}
+	if post != nil && post.contentType != "" { // 大きなファイルの送信には時間がかかる
+		timeout = max(timeout, f.DownloadTimeout, DefaultDownloadTimeout)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -345,7 +349,11 @@ func (f *Fetcher) request(ctx context.Context, rawurl, approved, accept string, 
 		}
 	}
 	if post != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		contentType := post.contentType
+		if contentType == "" {
+			contentType = "application/x-www-form-urlencoded"
+		}
+		req.Header.Set("Content-Type", contentType)
 		if post.origin != "" {
 			// Referer を送らないので、代わりに Origin がないと、別サイトからの送信とみなして拒否するサイトがある
 			req.Header.Set("Origin", post.origin)

@@ -86,7 +86,7 @@ func (a *App) activateField(number int) {
 		}
 		a.setField(number, ref, core.FieldValue{Option: next})
 	case f.Type == "file":
-		a.setError(i18n.T("ファイルの選択には対応していません"))
+		a.editFile(number, ref, f)
 	default: // reset と button
 		a.setError(i18n.T("F%d のボタンには対応していません", number))
 	}
@@ -139,6 +139,10 @@ func (a *App) editField(number int, ref core.FieldRef, f *core.Field) {
 func (a *App) commitField(text string) {
 	ref := a.editing
 	a.leaveInput()
+	if f := &a.page.Forms[ref.Form].Fields[ref.Field]; f.Type == "file" {
+		a.chooseFile(ref, f, text)
+		return
+	}
 	if a.formValues == nil {
 		a.formValues = core.FormValues{}
 	}
@@ -170,6 +174,8 @@ func (a *App) fillField(number int, text string) {
 			return
 		}
 		a.setField(number, ref, core.FieldValue{Option: option})
+	case f.Type == "file":
+		a.chooseFile(ref, f, text)
 	default:
 		a.setError(i18n.T("F%d に値は入れられません（:F%d で操作できます）", number, number))
 	}
@@ -217,6 +223,12 @@ func (a *App) submit(ref core.FieldRef) {
 		return
 	}
 	post := &postForm{body: req.Body, insecure: req.Insecure}
+	if req.Multipart {
+		if post.body, post.contentType, err = multipartBody(req.Parts); err != nil {
+			a.setError(err.Error())
+			return
+		}
+	}
 	if page != nil {
 		post.origin = (&url.URL{Scheme: page.Scheme, Host: page.Host}).String()
 	}
@@ -235,7 +247,7 @@ func (a *App) sendPost(target string, post *postForm) {
 	a.leavePage()
 	f := a.fetcher
 	ok := a.loadWith(target, func(ctx context.Context) (*Result, error) {
-		return f.fetchPost(ctx, target, post.body, post.origin)
+		return f.fetchPost(ctx, target, post)
 	}, loadOptions{post: true})
 	if ok {
 		a.clearSnaps() // 送信によって前のページの表示も変わりうるため、古い画面を残さない

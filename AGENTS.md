@@ -89,6 +89,7 @@ go test -race ./... -count=1
 | `internal/app/toc.go` | 前後の見出しへの移動と、目次（`:toc`） |
 | `internal/app/anchor.go` | ページ内リンクの移動 |
 | `internal/app/form.go` | フォームの欄の操作と送信 |
+| `internal/app/upload.go` | 送信するファイルの選択と、`multipart/form-data` の本文の組み立て |
 | `internal/app/editor.go` | textarea の編集画面（折り返し、カーソル移動、切り取り、元に戻す） |
 | `internal/app/editor_vim.go` | 編集画面の Vim 風の操作（モード、演算子と移動、`:` の命令）と、nano 風との切り替え |
 | `internal/app/source.go` | ソース（HTML と、整形前の JSON・XML）の表示（`:source`）。編集画面を読み取り専用で使う |
@@ -176,6 +177,8 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 - 欄の値や `:fill` の値を、状態欄やエラーに出さない。GET で送信した後の URL は、通常の URL と同じく伏字を通して表示する
 - POST を利用者の意図より多く送らない。送信中に溜まった操作は `discardInput` で捨て、再読込は GET にする。
   307 と 308 は、同じオリジンの中だけ HTTP の仕様どおり送り直す
+- 送信するファイルは、利用者がファイルの欄で選んだものだけにする（`FieldValue.File`）。ページの `value` や、ほかの欄の文字を場所として使わない。
+  フォルダーの場所は、サーバーにもエラーにも出さない
 - 欄は `FieldRef`（文書全体での位置）で指す。画面の番号は表示の範囲で変わるので、値の保存には使わない
 
 #### Cookie

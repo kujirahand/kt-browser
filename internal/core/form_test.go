@@ -49,7 +49,7 @@ func TestFormDisplay(t *testing.T) {
 1行目
 2行目</textarea><input type=file name=up><button>探す</button><input type=submit></form><input name=outside>`
 	got := pageText(formPage(t, src, nil))
-	want := "検索 F1q: ____ F2pw: ●●● F3[x] c F4[ ] d F5(○) r=1 F6(●) r=2 F7s:\n乙 F8t: 1行目↵2行目 F9up: （ファイルの選択は未対応） F10[探す] F11[送信]"
+	want := "検索 F1q: ____ F2pw: ●●● F3[x] c F4[ ] d F5(○) r=1 F6(●) r=2 F7s:\n乙 F8t: 1行目↵2行目 F9up: （ファイル未選択） F10[探す] F11[送信]"
 	if strings.ReplaceAll(strings.ReplaceAll(got, "\n", ""), " ", "") != strings.ReplaceAll(strings.ReplaceAll(want, "\n", ""), " ", "") {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
