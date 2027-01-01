@@ -40,7 +40,7 @@ func (a *App) setTheme(name string) bool {
 	return true
 }
 
-// switchTheme は配色を切り替える。name が空なら、次の配色にする。
+// switchTheme は配色を切り替え、次の起動でも使うよう設定ファイルに保存する。name が空なら、次の配色にする。
 func (a *App) switchTheme(name string) {
 	if name == "" {
 		i := slices.IndexFunc(presets, func(p preset) bool { return p.name == a.themeName })
@@ -57,6 +57,11 @@ func (a *App) switchTheme(name string) {
 	if a.res != nil && withoutFragment(a.res.FinalURL) == themesURL {
 		a.res = a.themesPage() // 一覧の「使用中」を移す
 		a.rerender()
+	}
+	err := a.bookmarks.update(func(src string) (string, error) { return core.SetTheme(src, a.themeName) }, core.ErrConfigSyntax)
+	if err != nil {
+		a.setError(i18n.T("テーマ: %s（保存できないため、終了するまで有効です）: %v", a.themeName, err))
+		return
 	}
 	a.setStatus(i18n.T("テーマ: %s", a.themeName))
 }
@@ -76,7 +81,7 @@ func (a *App) themesPage() *Result {
 	writeHelpTable(&b, i18n.T("名前"), i18n.T("配色"), rows)
 	for _, s := range []string{
 		i18n.T(":theme sepia のように入力すると、その配色に切り替えます。:theme だけなら、次の配色にします。"),
-		i18n.T("起動時の配色は、設定ファイルの [color] に theme = \"sepia\" のように書きます。"),
+		i18n.T("選んだ配色は、設定ファイルの [color] の theme に保存し、次の起動でも使います。"),
 	} {
 		fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(s))
 	}

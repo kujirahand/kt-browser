@@ -686,8 +686,12 @@ Set `proxy` in `[http]` to a URL to send all traffic (pages, images and download
 
 ### Color settings
 
-Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The change lasts until you
-quit. Type `:theme-list` to see the themes and which one is in use. To choose the theme used at startup, set `theme` in `[color]`.
+Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The theme you
+choose is saved as `theme` in `[color]` in the configuration file and used the next time you start KTB. Type `:theme-list` to see the
+themes and which one is in use.
+
+Saving changes only the value of `theme`; comments and other settings are left as they are. If the configuration file cannot be read
+or written, KTB shows the reason, and the theme lasts until you quit. You can also write `theme` yourself, as shown below.
 
 | Name | Colors |
 | --- | --- |
@@ -780,6 +784,17 @@ You cannot open a file on your computer from the command line or the address bar
 to standard input (`cat memo.md | kt-browser -format md -`). Markdown files on the
 web are not formatted: those served as `text/plain` (such as Raw on GitHub) are shown as they are.
 
+## JSON and feeds
+
+JSON on the web (such as `application/json`) is shown indented. Characters written like `\u65e5` are shown as readable characters (`日`).
+
+RSS (0.9x, 1.0 and 2.0) and Atom feeds are shown as a list of articles. Each article has its title, date and an excerpt (up to 200
+characters), and the title is a link to the article. Articles are headings, so [moving between headings and the table of
+contents](#headings-and-table-of-contents) work too. The list shows the first 2,000 articles.
+
+Anything that cannot be read as valid JSON or as a feed, and XML that is not a feed, is shown as it is. To save the original file,
+use `:download`. JSON and feeds from standard input (`-`) are not formatted.
+
 ## Roadmap
 
 | Stage | Content | Status |
@@ -793,12 +808,13 @@ web are not formatted: those served as `text/plain` (such as Raw on GitHub) are 
 ## Limitations
 
 - Only `http` and `https` URLs.
-- Only HTML (`text/html`, `application/xhtml+xml`) and plain text (`text/plain`).
-  Other content types are rejected.
+- Only HTML (`text/html`, `application/xhtml+xml`), plain text (`text/plain`), JSON (`application/json`, `text/json`,
+  `application/*+json`), and feeds and other XML (`application/rss+xml`, `application/atom+xml`, `application/rdf+xml`,
+  `application/xml`, `text/xml`). Other content types are rejected.
 - Page bodies larger than 5 MB are rejected (measured after transport decompression, both before and after charset decoding).
 - The body is converted to UTF-8 using the `charset` in `Content-Type`, or,
-  if absent, the BOM or `<meta charset>` in the HTML (Shift_JIS, EUC-JP, etc.
-  are supported).
+  if absent, the BOM, `<meta charset>` in the HTML or `encoding` in the XML
+  declaration (Shift_JIS, EUC-JP, etc. are supported).
 - No JavaScript. `<meta http-equiv="refresh">` is followed up to 5 times
   (ignored inside `<template>`).
 - Forms are sent as `application/x-www-form-urlencoded` in UTF-8. File selection, reset buttons, `type="button"` buttons

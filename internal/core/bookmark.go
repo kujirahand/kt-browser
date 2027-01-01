@@ -34,6 +34,7 @@ var (
 	ErrProxy            = i18n.Error("設定ファイルの proxy を読み取れないため通信しません（例: \"http://127.0.0.1:8080\"）")
 	ErrCookieFile       = i18n.Error("cookie_file の値は、引用符で囲んで1行に書いてください")
 	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
+	ErrColorTable       = i18n.Error("設定ファイルの [color] を読み取れません")
 )
 
 // ColorConfig は設定ファイルの [color] にある色の指定。空文字は未指定を表す。
@@ -98,7 +99,7 @@ type Bookmark struct {
 }
 
 // configFile は設定ファイルを行に分けたもの。利用者が書いたコメントやほかの設定を壊さないよう、TOML として
-// 組み立て直さずに、[bookmark] の中の行だけを足し引きする。
+// 組み立て直さずに、[bookmark] の中の行と、[color] の theme だけを書き換える。
 type configFile struct {
 	lines   []string // 改行を含む
 	header  int      // "[bookmark]" の行。なければ -1
@@ -128,6 +129,16 @@ type configFile struct {
 	badCookieFile  bool        // cookie_file が、1行に書いた文字列でない
 	colors         ColorConfig // [color] の色の指定
 	badColor       bool        // [color] の値が、1行に書いた文字列でない
+	colorHeader    int         // "[color]" の行。なければ -1
+	colorRoot      int         // 最初の見出しより前の `color.link = "…"` のような行。なければ -1
+	badColorTable  bool        // `color = {…}` や [[color]] があり、[color] を加えると重複する
+	theme          themeValue  // [color] の theme
+}
+
+// themeValue は theme の値の位置。lines[line][start:end] が、引用符を含む値。
+type themeValue struct {
+	line, start, end int // line はなければ -1
+	bad              bool
 }
 
 type bookmarkLine struct {
@@ -137,7 +148,7 @@ type bookmarkLine struct {
 
 // parseConfig は src を読む。書き換えると壊すおそれのある形なら、エラーを返す。
 func parseConfig(src string) (*configFile, error) {
-	c := &configFile{header: -1, last: -1}
+	c := &configFile{header: -1, last: -1, colorHeader: -1, colorRoot: -1, theme: themeValue{line: -1}}
 	table, root := false, true                // [bookmark] の中か、最初の見出しより前か
 	ui, color, httpSec := false, false, false // [ui]・[color]・[http] の中か
 	quote, depth := "", 0                     // 行をまたいで開いている文字列の引用符と、括弧の数
@@ -176,6 +187,11 @@ func parseConfig(src string) (*configFile, error) {
 			table = keys[0] == "bookmark"
 			ui = keys[0] == "ui" && len(keys) == 1 && !array
 			color = keys[0] == "color" && len(keys) == 1 && !array
+			if color {
+				c.colorHeader = n
+			} else if keys[0] == "color" && len(keys) == 1 {
+				c.badColorTable = true
+			}
 			httpSec = keys[0] == "http" && len(keys) == 1 && !array
 			if table {
 				if array || len(keys) > 1 || c.header >= 0 {
@@ -249,6 +265,13 @@ func parseConfig(src string) (*configFile, error) {
 			value, after, ok := parseConfigString(rest)
 			c.cookieFile, c.badCookieFile = strings.TrimSpace(value), !ok || !blankOrComment(after)
 		}
+		if root && keys[0] == "color" {
+			if len(keys) == 1 || quote != "" || depth > 0 { // 値が次の行に続くなら、すぐ後に行を加えられない
+				c.badColorTable = true
+			} else {
+				c.colorRoot = n
+			}
+		}
 		if color && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "color" {
 			if dst := c.colors.field(keys[len(keys)-1]); dst != nil {
 				value, after, ok := parseConfigString(rest)
@@ -256,6 +279,10 @@ func parseConfig(src string) (*configFile, error) {
 					*dst, c.badColor = "", true
 				} else {
 					*dst = strings.TrimSpace(value)
+				}
+				if dst == &c.colors.Theme {
+					start := len(strings.TrimRightFunc(line, unicode.IsSpace)) - len(rest) // rest は行末の空白を除いた残り
+					c.theme = themeValue{line: n, start: start, end: start + len(rest) - len(after), bad: !ok || !blankOrComment(after)}
 				}
 			}
 		}
@@ -677,6 +704,51 @@ func ParseColors(src string) (ColorConfig, error) {
 	return c.colors, nil
 }
 
+// endLastLine は、行を加えられるよう最後の行に改行を付け、このファイルの改行文字を返す。
+func (c *configFile) endLastLine() string {
+	eol := "\n"
+	if len(c.lines) > 0 && strings.HasSuffix(c.lines[0], "\r\n") {
+		eol = "\r\n"
+	}
+	if n := len(c.lines); n > 0 && !strings.HasSuffix(c.lines[n-1], "\n") {
+		c.lines[n-1] += eol
+	}
+	return eol
+}
+
+// SetTheme は src の [color] の theme を name にした内容を返す。同じ行のコメントと、ほかの行は変えない。
+func SetTheme(src, name string) (string, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		return "", err
+	}
+	value := quoteConfigString(name)
+	if t := c.theme; t.line >= 0 {
+		if t.bad {
+			return "", ErrColor
+		}
+		line := c.lines[t.line]
+		c.lines[t.line] = line[:t.start] + value + line[t.end:]
+		return strings.Join(c.lines, ""), nil
+	}
+	if c.badColorTable {
+		return "", ErrColorTable
+	}
+	eol := c.endLastLine()
+	switch {
+	case c.colorHeader >= 0:
+		c.lines = slices.Insert(c.lines, c.colorHeader+1, "theme = "+value+eol)
+	case c.colorRoot >= 0: // `color.link = "…"` があるのに [color] を加えると、TOML として重複する
+		c.lines = slices.Insert(c.lines, c.colorRoot+1, "color.theme = "+value+eol)
+	default:
+		if strings.TrimSpace(src) != "" {
+			c.lines = append(c.lines, eol)
+		}
+		c.lines = append(c.lines, "[color]"+eol, "theme = "+value+eol)
+	}
+	return strings.Join(c.lines, ""), nil
+}
+
 // AddBookmark は src の [bookmark] の最後に b を加えた内容を返す。[bookmark] がなければ、ファイルの末尾に作る。
 func AddBookmark(src string, b Bookmark) (string, error) {
 	c, err := parseConfig(src)
@@ -689,13 +761,7 @@ func AddBookmark(src string, b Bookmark) (string, error) {
 	if len(c.entries) >= MaxBookmarks {
 		return "", ErrTooManyBookmarks
 	}
-	eol := "\n"
-	if len(c.lines) > 0 && strings.HasSuffix(c.lines[0], "\r\n") {
-		eol = "\r\n"
-	}
-	if n := len(c.lines); n > 0 && !strings.HasSuffix(c.lines[n-1], "\n") {
-		c.lines[n-1] += eol
-	}
+	eol := c.endLastLine()
 	entry := fmt.Sprintf(`%d = {"title" = %s, "url" = %s, "memo" = %s}`, c.next,
 		quoteConfigString(b.Title), quoteConfigString(b.URL), quoteConfigString(b.Memo)) + eol
 	if c.header < 0 {

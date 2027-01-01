@@ -58,6 +58,8 @@ go test -race ./... -count=1
 | `internal/core/anchor.go` | ページ内リンク（`#...`）の移動先の行 |
 | `internal/core/history.go` | 戻る・進むの履歴 |
 | `internal/core/visits.go` | 閲覧履歴（`:history`）の読み書きの形式・検索と、記録してよい URL の判定 |
+| `internal/core/json.go` | JSON の字下げ |
+| `internal/core/feed.go` | RSS・Atom の読み取り |
 | `internal/core/refresh.go` | meta refresh の `content` の解析 |
 | `internal/core/width.go` | 文字の表示幅 |
 | `internal/app/app.go` | tcell による画面・キー・マウス処理、パスワードの伏字 |
@@ -72,6 +74,7 @@ go test -race ./... -count=1
 | `internal/app/linkinfo.go` | 開く前のリンクの URL の表示（ポインターを置いたときと `:url`） |
 | `internal/app/clipboard.go` | クリップボードへのコピー（OS のコマンドと OSC 52） |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
+| `internal/app/feed.go` | JSON・フィードの種類の判定と、フィードから記事一覧の HTML への変換 |
 | `internal/app/dump.go` | 端末を開かずに、ページのテキストとリンクの一覧を書き出す `--dump` |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（`docs/FrontPage*.md`）の部品と、埋め込んだ README の表示 |
 | `internal/app/frontpage.go` | 設定ファイルの `FrontPage` の読み取りと、起動直後のページの選択 |
@@ -106,7 +109,8 @@ go test -race ./... -count=1
 1. `core.ResolveInput`（内部で `NormalizeInput` を使う）が入力を URL か DuckDuckGo Lite の検索 URL に変換する。
    認証情報か曖昧なら `App.visit` が確認し、`y` のときだけ先へ進む
 2. `Fetcher.Fetch` が取得し、UTF-8 に変換した `Result` を返す
-3. `core.Render`（プレーンテキストは `app.textPage`）が `Page` を作る
+3. `renderResult` が `Page` を作る。HTML は `core.RenderPage`、プレーンテキストは `app.textPage` を使う。JSON とフィードは
+   ここで整形する（`Result.Body` とキャッシュは元のまま）。解析できなければ、元の文字を `textPage` で表示する
 4. `App.draw` が描画する
 
 `App` は `Result` を保持し、画面幅や表示モードが変わると再取得せずに描き直します。
@@ -226,8 +230,8 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 ### ブックマークと設定ファイル
 
-- 設定ファイル（`i18n.ConfigPath`）は利用者が編集するもの。TOML として組み立て直さず、`[bookmark]` の行だけを足し引きする。
-  読み取れない形なら書き換えない
+- 設定ファイル（`i18n.ConfigPath`）は利用者が編集するもの。TOML として組み立て直さず、`[bookmark]` の行の足し引きと、
+  `:theme` で選んだ `[color]` の `theme` の書き換えだけをする。読み取れない形なら書き換えない
 - 認証情報を含む可能性がある URL は保存しない（`savableURL`）。送信を承認した URL も、保存までは承認されていない
 - `newApp` のブックマークはメモリ上だけで、設定ファイルを使うのは `Run` と、`[http]` の通信の設定だけを読む `Dump` だけ。テストから利用者の設定を読み書きしない
 

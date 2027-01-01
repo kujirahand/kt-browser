@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -164,5 +165,37 @@ func TestThemeList(t *testing.T) {
 	}
 	if len(tr.sent) != 0 {
 		t.Errorf("通信した: %v", tr.sent)
+	}
+}
+
+// :theme で選んだ配色は設定ファイルに残り、起動し直しても使う（Issue #122）。
+func TestThemeIsSaved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "config.toml")
+	start := func() *App {
+		a, _ := newTestApp(t, 80, 8)
+		a.bookmarks.path = path
+		a.loadColors()
+		return a
+	}
+	command(start(), "theme sepia") // ファイルもフォルダーもまだない
+	a := start()
+	if a.themeName != "sepia" {
+		t.Errorf("起動し直した後のテーマ = %q", a.themeName)
+	}
+	command(a, "theme none") // 間違えた名前は保存しない
+	if a = start(); a.themeName != "sepia" {
+		t.Errorf("誤った名前の後のテーマ = %q", a.themeName)
+	}
+	command(a, "theme")
+	if got := start().themeName; got != "default" {
+		t.Errorf("次のテーマ = %q", got)
+	}
+
+	// 読み取れない設定ファイルは書き換えず、切り替えだけをする
+	const broken = "[color\n"
+	writeFile(t, path, broken)
+	command(a, "theme dark")
+	if src, _ := os.ReadFile(path); string(src) != broken || a.themeName != "dark" || !a.statusErr {
+		t.Errorf("ファイル = %q, テーマ = %q, status = %q", src, a.themeName, a.status)
 	}
 }
