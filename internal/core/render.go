@@ -694,11 +694,13 @@ func (rd *renderer) walkNode(n *html.Node) {
 		}
 	case atom.Br:
 		rd.lineBreak()
+	case atom.Hr:
+		rd.rule()
 	case atom.P, atom.Blockquote:
 		rd.block(n, true)
 	case atom.Address, atom.Article, atom.Aside, atom.Caption, atom.Dd, atom.Details,
 		atom.Div, atom.Dl, atom.Dt, atom.Fieldset, atom.Figcaption, atom.Figure,
-		atom.Footer, atom.Form, atom.Header, atom.Hr, atom.Main, atom.Nav,
+		atom.Footer, atom.Form, atom.Header, atom.Main, atom.Nav,
 		atom.Noscript, atom.Section, atom.Summary:
 		rd.block(n, false)
 	case atom.Ul, atom.Ol:
@@ -837,6 +839,43 @@ func (rd *renderer) block(n *html.Node, blank bool) {
 	if blank {
 		rd.blankLine()
 	}
+}
+
+// maxRuleWidth は、折り返さない（幅の決まっていない）描画での <hr> の罫線の桁数。
+const maxRuleWidth = 80
+
+// rule は <hr> の罫線を、字下げの後から画面の右端まで引く。本文ではないので、Chars には数えない。
+func (rd *renderer) rule() {
+	if rd.pre > 0 {
+		return
+	}
+	if rd.inline > 0 { // 表の行は1行にまとめるので、線を引く場所がない
+		rd.addText(" ")
+		return
+	}
+	rd.flush()
+	if rd.linkPending || !rd.canWalk() { // リンク番号と本文の間には引かない
+		return
+	}
+	// 「<li><hr>文字」の「- 」は、後の文字に付ける
+	indent, width := rd.indent, maxRuleWidth
+	if rd.width > 0 {
+		if DisplayWidth(indent) >= rd.width {
+			indent = ""
+		}
+		width = rd.width - DisplayWidth(indent)
+	}
+	width = min(width, MaxCells-rd.cells-DisplayWidth(indent))
+	if width <= 0 {
+		rd.cells = MaxCells
+		return
+	}
+	if !rd.chargeWork(width) {
+		return
+	}
+	_, line, _ := tableLines()
+	rd.lines = append(rd.lines, Line{Text: indent + strings.Repeat(line, width)}) // 見出しの中でも、見出しの行にはしない
+	rd.cells += DisplayWidth(indent) + width
 }
 
 func (rd *renderer) heading(n *html.Node, level int) {
