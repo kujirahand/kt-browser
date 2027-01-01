@@ -48,6 +48,9 @@ const (
 	CmdExternal
 	// CmdDownload はページ・リンク・URL をファイルとして保存する。
 	CmdDownload
+	// CmdSaveMarkdown と CmdSaveText は、表示中のページを Markdown かテキストで保存する。
+	CmdSaveMarkdown
+	CmdSaveText
 	// CmdHistory は閲覧履歴の一覧を表示する。
 	CmdHistory
 	// CmdClearHistory は保存した閲覧履歴を消去する。
@@ -80,7 +83,7 @@ type Command struct {
 	URL   string // CmdOpen・CmdDownload のときの引数（未正規化）
 	Link  int    // CmdFollow・CmdURL・CmdUnbookmark・CmdCopy・CmdExternal・CmdDownload のときのリンク番号（1以上。省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
-	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句、CmdTheme のときの名前（どちらも省くと空）、CmdImage のときの "on" か "off"
+	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句、CmdTheme のときの名前、CmdSaveMarkdown・CmdSaveText のときの保存先（どれも省くと空）、CmdImage のときの "on" か "off"
 	// Seconds は CmdWatch のときの間隔。省くか "off"（Value に入る）なら 0。
 	Seconds int
 	Form    int // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
@@ -135,6 +138,10 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdSource)
 	case "toc":
 		return noArgs(CmdTOC)
+	case "save-md":
+		return Command{Kind: CmdSaveMarkdown, Value: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
+	case "save-text":
+		return Command{Kind: CmdSaveText, Value: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
 	case "watch":
 		if len(args) == 0 {
 			return Command{Kind: CmdWatch}, nil

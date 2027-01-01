@@ -77,9 +77,11 @@ go test -race ./... -count=1
 | `internal/app/clipboard.go` | クリップボードへのコピー（OS のコマンドと OSC 52） |
 | `internal/app/paste.go` | 貼り付けの受け取りと、入力欄への挿入 |
 | `internal/app/feed.go` | JSON・フィードの種類の判定と、フィードから記事一覧の HTML への変換 |
+| `internal/app/savepage.go` | 表示中のページのファイルへの保存（`:save-md`・`:save-text`） |
 | `internal/app/dump.go` | 端末を開かずに、ページのテキストとリンクの一覧を書き出す `--dump` |
 | `internal/app/start.go` | URL を指定せずに起動したときの画面（`docs/FrontPage*.md`）の部品と、埋め込んだ README の表示 |
 | `internal/app/frontpage.go` | 設定ファイルの `FrontPage` の読み取りと、起動直後のページの選択 |
+| `internal/core/tomarkdown.go` | HTML から Markdown への変換（`:save-md`）。表示と同じ範囲・リンクの検査を使う |
 | `internal/core/markdown.go` | README と起動画面の Markdown から HTML への変換。`{{$searchbox}}` などの変数の置き換え |
 | `internal/app/fetch.go` | HTTP 取得、文字コード変換、リダイレクトと meta refresh の追従、送信関門、画像の取得 |
 | `internal/app/httpconfig.go` | 設定ファイルの `[http]`（プロキシ・タイムアウト・Accept-Language・User-Agent）の反映 |
