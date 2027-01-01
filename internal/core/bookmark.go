@@ -2,9 +2,13 @@ package core
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kujirahand/kt-browser/internal/i18n"
@@ -25,6 +29,9 @@ var (
 	ErrEditor           = i18n.Error("editor の値は \"nano\" か \"vim\" を書いてください")
 	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
 	ErrUserAgent        = i18n.Error("user_agent の値は、引用符で囲んで1行に書いてください")
+	ErrAcceptLanguage   = i18n.Error("accept_language の値は、\"ja,en;q=0.8\" のように引用符で囲んで1行に書いてください")
+	ErrTimeout          = i18n.Error("timeout の値は、1 から 3600 までの整数（秒）で書いてください")
+	ErrProxy            = i18n.Error("設定ファイルの proxy を読み取れないため通信しません（例: \"http://127.0.0.1:8080\"）")
 	ErrCookieFile       = i18n.Error("cookie_file の値は、引用符で囲んで1行に書いてください")
 	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
 )
@@ -111,6 +118,12 @@ type configFile struct {
 	badDownloadDir bool        // download_dir が、1行に書いた文字列でない
 	userAgent      string      // [http] の user_agent
 	badUserAgent   bool        // user_agent が、1行に書いた文字列でないか制御文字を含む
+	acceptLanguage string      // [http] の accept_language
+	badLanguage    bool        // accept_language が、1行に書いた文字列でないか、使えない文字を含む
+	timeout        int         // [http] の timeout（秒）。0 は未指定
+	badTimeout     bool        // timeout が 1〜maxTimeoutSeconds の整数でない
+	proxy          *url.URL    // [http] の proxy
+	badProxy       bool        // proxy が、1行に書いたプロキシの URL でない
 	cookieFile     string      // [http] の cookie_file
 	badCookieFile  bool        // cookie_file が、1行に書いた文字列でない
 	colors         ColorConfig // [color] の色の指定
@@ -212,6 +225,25 @@ func parseConfig(src string) (*configFile, error) {
 			} else {
 				c.userAgent, c.badUserAgent = trimmed, false
 			}
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "accept_language") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, after, ok := parseConfigString(rest)
+			c.acceptLanguage = strings.TrimSpace(value)
+			c.badLanguage = !ok || !blankOrComment(after) || strings.ContainsFunc(c.acceptLanguage, notLanguageChar)
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "timeout") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, _, _ := strings.Cut(rest, "#")
+			n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 31)
+			c.timeout, c.badTimeout = int(n), err != nil || n < 1 || n > maxTimeoutSeconds
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "proxy") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, after, ok := parseConfigString(rest)
+			var err error
+			c.proxy, err = parseProxyURL(strings.TrimSpace(value))
+			c.badProxy = !ok || !blankOrComment(after) || err != nil
+		}
+		if root && len(keys) == 1 && keys[0] == "http" && strings.Contains(strings.ToLower(rest), "proxy") {
+			c.badProxy = true // http = {proxy = "…"} の形は読まない。黙って直接つながないよう、誤りとして扱う
 		}
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "cookie_file") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
 			value, after, ok := parseConfigString(rest)
@@ -529,6 +561,80 @@ func ParseUserAgent(src string) (string, error) {
 		return "", err
 	}
 	return c.userAgent, nil
+}
+
+// maxTimeoutSeconds は timeout に指定できる最大の秒数。
+const maxTimeoutSeconds = 3600
+
+// notLanguageChar は "ja,en-US;q=0.8, *;q=0.1" のような Accept-Language の値に使わない文字なら true を返す。
+func notLanguageChar(r rune) bool {
+	return r > unicode.MaxASCII || !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-,;=.* ", r)
+}
+
+// parseProxyURL は proxy の値を読む。空なら nil を返す。値はパスワードを含みうるので、エラーに入れない。
+func parseProxyURL(value string) (*url.URL, error) {
+	if value == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(value)
+	if err != nil {
+		return nil, ErrProxy
+	}
+	check := *u
+	switch u.Scheme {
+	case "socks5", "socks5h":
+		check.Scheme = "http" // ホストとポートの調べ方は同じ
+	case "http", "https":
+	default: // "127.0.0.1:8080" のような、スキームのないものも含む
+		return nil, ErrProxy
+	}
+	if ValidateURL(&check) != nil {
+		return nil, ErrProxy
+	}
+	return u, nil
+}
+
+// ParseAcceptLanguage は設定ファイルの内容 src から、[http] の accept_language を返す。なければ空文字。
+func ParseAcceptLanguage(src string) (string, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badLanguage {
+		err = ErrAcceptLanguage
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.acceptLanguage, nil
+}
+
+// ParseTimeout は設定ファイルの内容 src から、ページの取得の期限（[http] の timeout）を返す。なければ 0。
+func ParseTimeout(src string) (time.Duration, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badTimeout {
+		err = ErrTimeout
+	}
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(c.timeout) * time.Second, nil
+}
+
+// proxyLine は proxy を指定する行。TOML として読めないファイルに、指定があるかどうかを調べるのに使う。
+var proxyLine = regexp.MustCompile(`(?im)^[ \t]*(["']?http["']?[ \t]*\.[ \t]*)?["']?proxy["']?[ \t]*=`)
+
+// ParseProxy は設定ファイルの内容 src から、プロキシの URL（[http] の proxy）を返す。なければ nil。
+// ParseCookieFile と同じく、ファイル全体を読めないときは、proxy を書いた形跡があるときだけエラーにする。
+func ParseProxy(src string) (*url.URL, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		if proxyLine.MatchString(src) {
+			return nil, ErrProxy
+		}
+		return nil, nil
+	}
+	if c.badProxy {
+		return nil, ErrProxy
+	}
+	return c.proxy, nil
 }
 
 // ParseCookieFile は設定ファイルの内容 src から、Cookie の保存先（[http] の cookie_file）を返す。なければ空文字。

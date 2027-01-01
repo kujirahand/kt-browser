@@ -16,11 +16,11 @@ import (
 // ことは warn へ書く。エラーの文言は、そのまま画面に出せるよう伏字にしてある。
 //
 // 利用者がその場にいるとは限らないので、ログイン中の Cookie・キャッシュ・閲覧履歴のファイルは読み書きしない。
-// 設定ファイルから使うのは User-Agent だけ。
+// 設定ファイルから使うのは、[http] の通信の設定だけ。
 func Dump(out, warn io.Writer, opts Options) error {
 	a := &App{fetcher: NewFetcher()}
 	a.bookmarks.path = i18n.ConfigPath()
-	a.loadUserAgent()
+	a.loadHTTPConfig()
 	return dump(out, warn, a.fetcher, opts)
 }
 

@@ -1217,6 +1217,21 @@ var messages = map[string][3]string{
 		"请将 cookie_file 的值用引号括起来写在一行内",
 		"cookie_file 값은 따옴표로 묶어 한 줄에 쓰세요",
 	},
+	"accept_language の値は、\"ja,en;q=0.8\" のように引用符で囲んで1行に書いてください": {
+		"Write the value of accept_language in quotes on one line, as in \"ja,en;q=0.8\"",
+		"请将 accept_language 的值用引号括起来写在一行内，例如 \"ja,en;q=0.8\"",
+		"accept_language 값은 \"ja,en;q=0.8\"처럼 따옴표로 묶어 한 줄에 쓰세요",
+	},
+	"timeout の値は、1 から 3600 までの整数（秒）で書いてください": {
+		"Write timeout as a whole number of seconds from 1 to 3600",
+		"请将 timeout 写为 1 到 3600 的整数（秒）",
+		"timeout 값은 1부터 3600까지의 정수(초)로 쓰세요",
+	},
+	"設定ファイルの proxy を読み取れないため通信しません（例: \"http://127.0.0.1:8080\"）": {
+		"Not connecting because proxy in the configuration file cannot be read (example: \"http://127.0.0.1:8080\")",
+		"无法读取配置文件中的 proxy，因此不进行通信（例如：\"http://127.0.0.1:8080\"）",
+		"설정 파일의 proxy를 읽을 수 없어 통신하지 않습니다 (예: \"http://127.0.0.1:8080\")",
+	},
 	"user_agent の値は、引用符で囲んで1行に書いてください": {
 		"Write the value of user_agent in quotes on one line",
 		"请将 user_agent 的值用引号括起来写在一行内",

@@ -642,6 +642,9 @@ link_label_bg = "26"
 
 [http]
 user_agent = "Mozilla/5.0 (compatible; ktb)"
+accept_language = "ja,en;q=0.8"
+timeout = 30
+proxy = "http://127.0.0.1:8080"
 cookie_file = "~/.local/share/ktb/cookies.txt"
 
 [bookmark]
@@ -658,6 +661,9 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings): the theme and individual colors |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
+| `accept_language` in `[http]` | `Accept-Language` header sent to sites. `"ja,en;q=0.8"` asks for Japanese first, then English (not sent when unset) |
+| `timeout` in `[http]` | Time limit in seconds for fetching a page, including redirects and meta refresh: a whole number from `1` to `3600` (default `15`). It also applies to each image, but not to downloads (5 minutes) |
+| `proxy` in `[http]` | URL of a [proxy](#proxy) |
 | `cookie_file` in `[http]` | File where [cookies](#cookies) are saved (default `~/.local/share/ktb/cookies.txt`). Paths starting with `~/` and absolute paths also work; others are relative to the folder of the configuration file. Put Windows paths in single quotes, as in `'C:\Users\me\cookies.txt'` |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
@@ -666,6 +672,17 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 - The former location, `~/.config/ktb/config.toml`, is no longer read. If you set the language there, move it to the new file.
 - The location is the same on Windows (`.config` in your user folder).
 - [Cookies](#cookies), the [browsing history](#browsing-history) and the [cache](#cache) are saved in other places.
+
+### Proxy
+
+Set `proxy` in `[http]` to a URL to send all traffic (pages, images and downloads) through that proxy. `--dump` uses it too.
+
+- `http://`, `https://`, `socks5://` and `socks5h://` are supported. The scheme is required: `127.0.0.1:8080` alone does not work.
+- If the proxy needs a login, write `http://user:password@proxy.example:8080`. Write symbols in the password in encoded form, such as
+  `%40` for `@`. The password stays in the configuration file as it is, so keep others from reading the file.
+- When unset, KTB follows the environment variables `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. When set, these variables, including
+  `NO_PROXY`, are not used, and requests to `localhost` also go through the proxy.
+- If the setting cannot be read, KTB shows an error and does not connect, so that it never bypasses the proxy by accident.
 
 ### Color settings
 
@@ -795,7 +812,7 @@ web are not formatted: those served as `text/plain` (such as Raw on GitHub) are 
   copying). If this breaks a drawing made of characters, turn wrapping off with `w` or `:wrap`. Horizontal scrolling is not
   supported, so the lines are then cut off at the right edge of the screen.
 - Fetching a page (including redirects and meta refresh) times out after
-  15 seconds in total. Rendering after the fetch is not included in this
+  15 seconds in total (change it with `timeout` in the [configuration file](#configuration-file)). Rendering after the fetch is not included in this
   budget, but is bounded by fixed size limits. While loading, you can only cancel
   (`Esc`) or quit (`Ctrl+Q`).
 - Very large pages are truncated at 100,000 lines; only the first 10,000 links
