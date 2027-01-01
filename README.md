@@ -121,7 +121,7 @@ Title | https://example.com/               <- top bar
 [←]Back [i]URL [a]Cursor [:]Cmd [q]Quit [Main only] status         35%
 ```
 
-Headings (`<h1>` to `<h6>`) are shown in bold on a colored band across the screen: magenta for `<h1>`, teal for `<h2>`
+Headings (`<h1>` to `<h6>`) are shown in bold on a colored band across the screen. In the default [color theme](#color-settings), it is magenta for `<h1>`, teal for `<h2>`
 and gray for `<h3>` and below. The number of leading `#` marks is the level (`## Heading` for `<h2>`).
 
 The right end of the bottom bar shows your position in the page (`0%` at the top, `100%` at the bottom). It is hidden
@@ -332,6 +332,7 @@ return to the page you were reading.
 | `:reload` | Reload |
 | `:toggle` | Toggle main content only / full page |
 | `:wrap` | Toggle wrapping of long lines in `<pre>` |
+| `:theme`, `:theme NAME` | Switch to the next (named) [color theme](#color-settings) |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
 | `:find TEXT` | [Find in page](#find-in-page) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
@@ -564,7 +565,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `save_history` in `[ui]` | Set to `false` to keep the [browsing history](#browsing-history) out of files (default `true`) |
 | `editor` in `[ui]` | Keys used when you start [editing a textarea](#editing-a-textarea): `nano` (default) or `vim` |
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
-| `[color]` | [Color settings](#color-settings) for link text and link numbers |
+| `[color]` | [Color settings](#color-settings): the theme and individual colors |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
 | `cookie_file` in `[http]` | File where [cookies](#cookies) are saved (default `~/.local/share/ktb/cookies.txt`). Paths starting with `~/` and absolute paths also work; others are relative to the folder of the configuration file. Put Windows paths in single quotes, as in `'C:\Users\me\cookies.txt'` |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
@@ -577,15 +578,45 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 
 ### Color settings
 
-Because link numbers can be hard to read depending on your terminal's color scheme, you can customize colors under `[color]`.
+Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The change lasts until you
+quit. To choose the theme used at startup, set `theme` in `[color]`.
 
-| Setting | Content | Default |
+| Name | Colors |
+| --- | --- |
+| `default` | Keeps the terminal's own text and background colors (default) |
+| `light` | White background |
+| `dark` | Dark background |
+| `soft` | Dark gray background with reduced contrast |
+| `sepia` | Paper-like sepia background |
+
+```toml
+[color]
+theme = "sepia"
+```
+
+You can also change colors one by one with the settings below. They are applied on top of `theme`, and stay in effect after you switch with
+`:theme`.
+
+```toml
+[color]
+theme = "dark"
+link = "#ffcc00"
+selection_bg = "#5f87af"
+```
+
+| Setting | Content | Color in `default` |
 | --- | --- | --- |
-| `link` | Foreground color of link text | `"blue"` |
-| `link_label_fg` | Foreground color of link numbers (and form field labels) | `"231"` (white) |
-| `link_label_bg` | Background color of link numbers (and form field labels) | `"26"` (blue) |
+| `text_fg`, `text_bg` | Text and background of the page | terminal's colors |
+| `link` | Link text | `"blue"` |
+| `link_label_fg`, `link_label_bg` | Text and background of link numbers (and form field labels) | `"231"` (white), `"26"` (blue) |
+| `heading_fg`, `heading_bg` | Text and background of headings. The background becomes the same for all levels | `"231"`, a color for each level |
+| `top_bar_fg`, `top_bar_bg` | Text and background of the top bar | `"231"`, `"17"` (navy) |
+| `bottom_bar_fg`, `bottom_bar_bg` | Text and background of the bottom bar | `"16"` (black), `"252"` (light gray) |
+| `selection_fg`, `selection_bg` | Text and background of the selection | `"16"`, `"153"` (light blue) |
+| `match_fg`, `match_bg` | Text and background of phrases found in the page | `"16"`, `"222"` (yellow) |
+| `current_match_fg`, `current_match_bg` | Text and background of the current match | `"16"`, `"208"` (orange) |
 
-Write each value as a string: a color name (`"blue"`, `"cyan"`, `"white"`, `"black"`, etc.), a hex color (`"#005f87"`, `"#0f8"`), a 256-color palette index (`"0"`–`"255"`), or `"default"` for the terminal's default color. Unrecognized values are ignored and fall back to the defaults. The 16 basic colors (names such as `"blue"`, and `"0"`–`"15"`) depend on your terminal's color theme.
+Write each value as a string: a color name (`"blue"`, `"cyan"`, `"white"`, `"black"`, etc.), a hex color (`"#005f87"`, `"#0f8"`), a 256-color palette index (`"0"`–`"255"`), or `"default"` for the terminal's default color. Unrecognized values are ignored, and the color of the theme is used. The 16 basic colors (names such as `"blue"`, and `"0"`–`"15"`) depend on your terminal's color theme.
 
 ### Front page
 

@@ -341,7 +341,7 @@ func (a *App) drawImageRow(y, place, row int) {
 	if a.gfx.protocol != protocolKitty {
 		return
 	}
-	style := tcell.StyleDefault.Foreground(tcell.PaletteColor(a.images[p.url].id))
+	style := a.theme.text.Foreground(tcell.PaletteColor(a.images[p.url].id))
 	for x := range p.cols {
 		comb := []rune{rowDiacritics[row]}
 		if x == 0 {

@@ -52,6 +52,8 @@ const (
 	CmdHistory
 	// CmdClearHistory は保存した閲覧履歴を消去する。
 	CmdClearHistory
+	// CmdTheme は画面の配色を切り替える。
+	CmdTheme
 )
 
 // Command は解析済みのコマンド。
@@ -60,7 +62,7 @@ type Command struct {
 	URL   string // CmdOpen・CmdDownload のときの引数（未正規化）
 	Link  int    // CmdFollow・CmdURL・CmdUnbookmark・CmdCopy・CmdExternal・CmdDownload のときのリンク番号（1以上。省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
-	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句（省くと空）
+	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句、CmdTheme のときの名前（どちらも省くと空）
 	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
 }
 
@@ -104,6 +106,11 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdBookmarks)
 	case "history":
 		return Command{Kind: CmdHistory, Value: strings.TrimSpace(strings.TrimPrefix(s, name))}, nil
+	case "theme":
+		if len(args) > 1 {
+			return Command{}, i18n.Errorf(":theme には配色の名前を1つ指定してください（例: :theme sepia）")
+		}
+		return Command{Kind: CmdTheme, Value: strings.Join(args, "")}, nil
 	case "clear-history":
 		return noArgs(CmdClearHistory)
 	case "open", "o":

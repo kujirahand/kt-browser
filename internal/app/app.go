@@ -41,6 +41,8 @@ const (
 	modeEditor  // textarea を編集画面で編集中
 )
 
+// 既定の配色（defaultTheme）のスタイル。描画では、これらではなく App.theme を使う。
+//
 // 背景色を付けるスタイルは、文字と背景の両方を256色の16番以降から選ぶ。基本の16色は端末の配色で変わり、
 // Ghostty の Atom では紺が明るい水色になって、白い文字が読めなくなるため（Issue #90）。
 // 背景が端末の色のままの styleLink と styleCandidate は、配色に合わせて変わる基本色を使う。
@@ -65,7 +67,7 @@ const maxInputRunes = 4096
 const MaxInputRunes = maxInputRunes
 
 // clear-cache などは幅80桁の画面に収まりきらないので、よく使う q より後ろに置く。
-var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "download", "bookmark", "bookmarks", "history", "wrap", "clear-cache", "clear-history"}
+var commandCandidates = []string{"help", "back", "forward", "reload", "toggle", "open", "find", "fill", "submit", "q", "url", "copy", "browser", "download", "bookmark", "bookmarks", "history", "wrap", "theme", "clear-cache", "clear-history"}
 
 // hitArea はマウスクリックに反応する画面上の範囲（y 行の [x0, x1) 桁）。
 type hitArea struct {
@@ -109,6 +111,8 @@ type App struct {
 	vimEditor         bool       // 設定ファイルの [ui] editor が "vim"。textarea の編集を Vim 風の操作にする
 	downloadDir       string
 	theme             appTheme
+	themeName         string           // theme の元になったプリセット
+	colors            core.ColorConfig // 設定ファイルの [color]。テーマを切り替えても重ねる
 	sel               *selection
 	drag              mouseDrag
 	link              linkInfo
@@ -199,6 +203,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		noCache:     opts.NoCache,
 		imageCache:  imgCache,
 		theme:       defaultTheme(),
+		themeName:   presets[0].name,
 		visits:      visitStore{now: time.Now},
 		contentOnly: true,
 		wrapPre:     true,
@@ -990,6 +995,8 @@ func (a *App) execCommand(text string) {
 		a.reload()
 	case core.CmdToggle:
 		a.toggle()
+	case core.CmdTheme:
+		a.switchTheme(cmd.Value)
 	case core.CmdWrap:
 		a.toggleWrap()
 	case core.CmdBookmark:
@@ -1524,7 +1531,9 @@ func (a *App) fieldAt(x, y int) int {
 
 func (a *App) draw() {
 	s := a.screen
-	s.Clear()
+	// 何も描かない場所も、テーマの背景にする。Clear は端末の色で消すので使わない
+	s.SetStyle(a.theme.text) // 大きさが変わって端末の画面を消すときの色
+	s.Fill(' ', a.theme.text)
 	s.HideCursor()
 	a.hits = a.hits[:0]
 	a.drawnLinks = make(map[int][]core.LinkSpan)
@@ -1541,14 +1550,14 @@ func (a *App) draw() {
 		return
 	}
 
-	a.fillRow(0, w, styleTopBar)
-	a.drawText(0, 0, w, a.topBarText(), styleTopBar)
+	a.fillRow(0, w, a.theme.topBar)
+	a.drawText(0, 0, w, a.topBarText(), a.theme.topBar)
 
 	if a.mode == modeURL && a.inputFits(modeURL) {
 		a.drawInput(1, w, "URL> ")
 	}
 	if a.mode == modeConfirm && a.inputFits(modeConfirm) {
-		a.drawText(0, 1, w, a.confirmText(w), stylePrompt)
+		a.drawText(0, 1, w, a.confirmText(w), a.theme.prompt)
 	}
 	a.drawBody(top, bottom, w)
 	a.showSelectionCursor(top, bottom, w)
@@ -1732,7 +1741,7 @@ func (a *App) drawBody(top, bottom, w int) {
 	}
 }
 
-// headingStyle は見出しの行のスタイルを返す。基本の16色は端末の配色によって地の色に埋もれるので、
+// headingStyle は既定の配色での、見出しの行のスタイルを返す。基本の16色は端末の配色によって地の色に埋もれるので、
 // 配色の影響を受けにくい256色のほうから選ぶ。上部バーの紺とも見分けられる色にする。
 func headingStyle(level int) tcell.Style {
 	color := tcell.PaletteColor(240) // <h3> 以降は灰色
@@ -1753,10 +1762,11 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 	if len(marks) > 0 && marks[0].selected {
 		sel, marks = marks[0], marks[1:]
 	}
-	text, link, linkLabel, inputField, inputLabel := styleText, a.theme.link, a.theme.linkLabel, styleField, a.theme.fieldLabel
+	text, link, linkLabel, inputField, inputLabel := a.theme.text, a.theme.link, a.theme.linkLabel, a.theme.field, a.theme.fieldLabel
 	if line.Heading > 0 {
-		text = headingStyle(line.Heading)
-		link = text.Foreground(tcell.PaletteColor(159)).Underline(true) // 青は帯の上で読みにくいので水色にする
+		level := headingIndex(line.Heading)
+		text = a.theme.heading[level]
+		link = text.Foreground(a.theme.headingLink[level]).Underline(true)
 		inputField = text.Underline(true)
 		inputLabel = a.theme.fieldLabel.Reverse(true) // <h2> の帯と見分けやすくするため反転する
 	}
@@ -1807,14 +1817,14 @@ func (a *App) drawLine(y, w int, line core.Line, marks ...findMark) {
 			marks = marks[1:]
 		}
 		if len(marks) > 0 && col >= marks[0].start {
-			style = styleMatch
+			style = a.theme.match
 			if marks[0].current {
-				style = styleCurrentMatch
+				style = a.theme.currentMatch
 			}
 		}
 		// 番号はコピーしないので、選択しているようには見せない
 		if label := inField && col < fieldLabelEnd || active && col < labelEnd; !label && col >= sel.start && col < sel.end {
-			style = styleSelection
+			style = a.theme.selection
 		}
 		if !rw.put(r, style) {
 			break
@@ -1849,7 +1859,7 @@ func clipSpans(spans []core.LinkSpan, x int) []core.LinkSpan {
 }
 
 func (a *App) drawInput(y, w int, prompt string) {
-	x := a.drawText(0, y, w, prompt, stylePrompt)
+	x := a.drawText(0, y, w, prompt, a.theme.prompt)
 	input := a.shownInput()
 	avail := w - x - 1 // 末尾にカーソル分の1桁を残す
 	if avail < 1 {
@@ -1879,7 +1889,7 @@ func (a *App) drawInput(y, w int, prompt string) {
 		if start+i == a.cursor {
 			cursorX = rw.x
 		}
-		if !rw.put(r, styleText) {
+		if !rw.put(r, a.theme.text) {
 			break
 		}
 	}
@@ -1894,10 +1904,10 @@ func (a *App) drawCandidates(y, w int) {
 	x := 0
 	for i, c := range commandCandidates {
 		if i > 0 {
-			x = a.drawText(x, y, w, " ", styleText)
+			x = a.drawText(x, y, w, " ", a.theme.text)
 		}
 		x0 := x
-		x = a.drawText(x, y, w, "["+c+"]", styleCandidate)
+		x = a.drawText(x, y, w, "["+c+"]", a.theme.candidate)
 		// 引数の要るコマンドは、続きを入力できるようにする
 		if prefix, ok := map[string]string{"open": "open ", "find": "find ", "url": "url ", "fill": "fill F"}[c]; ok {
 			a.addHit(y, x0, x, func() {
@@ -1920,7 +1930,7 @@ const (
 )
 
 func (a *App) drawBottomBar(y, w int) {
-	a.fillRow(y, w, styleBar)
+	a.fillRow(y, w, a.theme.bar)
 	if (a.status != "" || a.shownLink() > 0) && w < tinyBarWidth {
 		x := a.drawStatus(0, y, w)
 		a.addHit(y, 0, x, func() {
@@ -1928,7 +1938,7 @@ func (a *App) drawBottomBar(y, w int) {
 			a.link = linkInfo{}
 			a.setStatus("")
 		})
-		x = a.drawText(x, y, w, " ", styleBar)
+		x = a.drawText(x, y, w, " ", a.theme.bar)
 		x = a.drawModeLabel(x, y, w)
 		a.drawPosition(x, y, w)
 		return
@@ -1952,11 +1962,11 @@ func (a *App) drawBottomBar(y, w int) {
 	x := 0
 	for i, b := range buttons {
 		if i > 0 {
-			x = a.drawText(x, y, w, " ", styleBar)
+			x = a.drawText(x, y, w, " ", a.theme.bar)
 		}
-		style := styleBar
+		style := a.theme.bar
 		if !b.enabled {
-			style = styleBarDisabled
+			style = a.theme.barDisabled
 		}
 		label := b.label
 		if narrow {
@@ -1969,10 +1979,10 @@ func (a *App) drawBottomBar(y, w int) {
 		}
 	}
 
-	x = a.drawText(x, y, w, " ", styleBar)
+	x = a.drawText(x, y, w, " ", a.theme.bar)
 	x = a.drawModeLabel(x, y, w)
 	if a.status != "" || a.shownLink() > 0 {
-		x = a.drawText(x, y, w, " ", styleBar)
+		x = a.drawText(x, y, w, " ", a.theme.bar)
 		x = a.drawStatus(x, y, w)
 	}
 	a.drawPosition(x, y, w)
@@ -1987,7 +1997,7 @@ func (a *App) drawPosition(x, y, w int) {
 	}
 	text := fmt.Sprintf("%d%%", a.scroll*100/last)
 	if left := w - len(text); left > x {
-		a.drawText(left, y, w, text, styleBar)
+		a.drawText(left, y, w, text, a.theme.bar)
 	}
 }
 
@@ -1998,11 +2008,11 @@ func (a *App) drawModeLabel(x, y, w int) int {
 		label = i18n.T("[本文のみ]")
 	}
 	x0 := x
-	x = a.drawText(x, y, w, label, styleBar)
+	x = a.drawText(x, y, w, label, a.theme.bar)
 	a.addHit(y, x0, x, a.toggle)
 	if a.gfx != nil && a.noImages {
 		x0 = x
-		x = a.drawText(x, y, w, i18n.T("[画像OFF]"), styleBar)
+		x = a.drawText(x, y, w, i18n.T("[画像OFF]"), a.theme.bar)
 		a.addHit(y, x0, x, a.toggleImages)
 	}
 	return x
@@ -2011,11 +2021,11 @@ func (a *App) drawModeLabel(x, y, w int) int {
 // drawStatus は状態メッセージ（リンクの URL を見せる間は URL）を x から右端まで描く。収まらない部分は省略する。
 func (a *App) drawStatus(x, y, w int) int {
 	if n := a.shownLink(); n > 0 {
-		return a.drawText(x, y, w, a.linkText(n, w-x), styleBar)
+		return a.drawText(x, y, w, a.linkText(n, w-x), a.theme.bar)
 	}
-	style := styleBar
+	style := a.theme.bar
 	if a.statusErr {
-		style = styleBarError
+		style = a.theme.barError
 	}
 	return a.drawText(x, y, w, a.status, style)
 }

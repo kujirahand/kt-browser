@@ -484,12 +484,12 @@ func (a *App) handleEditorMouse(ev *tcell.EventMouse, pressed bool) {
 
 func (a *App) drawEditor(w, h int) {
 	if !a.inputFits(modeEditor) {
-		a.fillRow(0, w, styleBar)
-		a.drawText(0, 0, w, i18n.T("画面を広げてください"), styleBarError)
+		a.fillRow(0, w, a.theme.bar)
+		a.drawText(0, 0, w, i18n.T("画面を広げてください"), a.theme.barError)
 		return
 	}
 	rows, row, col := a.editorLayout()
-	a.fillRow(0, w, styleTopBar)
+	a.fillRow(0, w, a.theme.topBar)
 	line, last := 1, 1 // 折り返しを数えない、本来の行番号
 	for i, r := range a.input {
 		if r == '\n' {
@@ -505,8 +505,8 @@ func (a *App) drawEditor(w, h int) {
 	if a.status != "" {
 		title = a.status
 	}
-	a.drawText(0, 0, left, title, styleTopBar)
-	a.drawText(left, 0, w, position, styleTopBar)
+	a.drawText(0, 0, left, title, a.theme.topBar)
+	a.drawText(left, 0, w, position, a.theme.topBar)
 
 	for y := 1; y < h-1; y++ {
 		i := a.editor.top + y - 1
@@ -528,11 +528,11 @@ func (a *App) drawEditorRow(y, w int, row editorRow) {
 		cw := editorRuneWidth(r, col)
 		col += cw
 		if r != '\t' {
-			rw.put(r, styleText)
+			rw.put(r, a.theme.text)
 			continue
 		}
 		for range cw {
-			rw.put(' ', styleText)
+			rw.put(' ', a.theme.text)
 		}
 	}
 	rw.finish()
@@ -554,7 +554,7 @@ func tailFitting(text []rune, width int) []rune {
 // drawEditorBar は下端に、使えるキーか、変更を捨てるかの確認を描く。キーの案内は途中で切らず、収まる分だけを出す。
 // 確定のキーは必ず見えるよう、先頭に置く。
 func (a *App) drawEditorBar(y, w int) {
-	a.fillRow(y, w, styleBar)
+	a.fillRow(y, w, a.theme.bar)
 	if a.editor.ask != askNone {
 		text, short := i18n.T("変更を破棄しますか？ (y/N)"), i18n.T("破棄？ (y/N)")
 		if a.editor.ask == askSave {
@@ -563,7 +563,7 @@ func (a *App) drawEditorBar(y, w int) {
 		if core.DisplayWidth(text) > w {
 			text = short
 		}
-		a.drawText(0, y, w, text, styleBarError)
+		a.drawText(0, y, w, text, a.theme.barError)
 		return
 	}
 	type guide struct {
@@ -577,7 +577,7 @@ func (a *App) drawEditorBar(y, w int) {
 		guides = append(guides, guide{i18n.T("[Esc]取り消し"), leave}, guide{i18n.T("[Ctrl+T]viモード"), a.toggleVim}, guide{i18n.T("[Ctrl+K]切り取り"), nil},
 			guide{i18n.T("[Ctrl+U]貼り付け"), nil}, guide{i18n.T("[Ctrl+Z]元に戻す"), nil})
 	case v.mode == vimCommand:
-		x := a.drawText(0, y, w, string(v.prompt)+string(tailFitting(v.command, w-2)), styleBar)
+		x := a.drawText(0, y, w, string(v.prompt)+string(tailFitting(v.command, w-2)), a.theme.bar)
 		a.screen.ShowCursor(x, y)
 		return
 	case v.mode == vimInsert:
@@ -593,7 +593,7 @@ func (a *App) drawEditorBar(y, w int) {
 			break
 		}
 		x0 := x
-		x = a.drawText(x, y, w, b.label, styleBar)
+		x = a.drawText(x, y, w, b.label, a.theme.bar)
 		if b.fn != nil {
 			a.addHit(y, x0, x, b.fn)
 		}

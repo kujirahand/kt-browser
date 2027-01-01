@@ -63,6 +63,7 @@ go test -race ./... -count=1
 | `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
 | `internal/app/visits.go` | 閲覧履歴の記録・保存・一覧。戻る・進むの履歴（`core/history.go`）とは別のもの |
 | `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
+| `internal/app/theme.go` | 配色のプリセットと、設定ファイルの色の重ね方（色の値の読み取りと `:theme` は `color.go`） |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
 | `internal/app/selection.go` | キーとマウスでの選択 |
 | `internal/app/browser.go` | OS の既定のブラウザで開く（`browser_*.go` は OS ごとの起動の設定） |
@@ -210,6 +211,11 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
 
 桁の計算には `core.RuneWidth` か `core.DisplayWidth` を使います。`len` や文字数で代用すると、
 全角文字や結合文字でリンクのクリック位置がずれます。
+
+### 配色
+
+描画には `App.theme` のスタイルを使います。`tcell.StyleDefault` や `styleText` などを直接使うと、テーマの背景が抜けます。
+プリセットを変えたら、`theme_test.go` が確かめるコントラスト比（4.5以上）と見分けやすさを保ってください。
 
 ### ブックマークと設定ファイル
 
