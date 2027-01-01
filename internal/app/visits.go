@@ -29,6 +29,10 @@ type visitStore struct {
 	now    func() time.Time
 	err    error // 設定を読めず、保存していない理由
 	warned bool  // 保存の失敗を知らせたか
+
+	// 最後に記録した URL と読書位置。同じ位置のままなら、ページを離れるたびにファイル全体を読み直さない
+	lastURL string
+	lastPos core.Position
 }
 
 // loadVisits は保存先を決める。設定を読めなければ、残したくない履歴を残さないよう、ファイルに保存しない。
@@ -150,6 +154,9 @@ func (a *App) recordVisit(target string) (pos core.Position) {
 		pos = list[len(list)-1].Position
 		return list, true
 	})
+	if err == nil {
+		a.visits.lastURL, a.visits.lastPos = v.URL, pos
+	}
 	if err != nil && !a.visits.warned && !a.statusErr { // ページを開くたびに同じ失敗を知らせない
 		a.visits.warned = true
 		a.setError(i18n.T("閲覧履歴を保存できません: %v", err))
@@ -177,7 +184,10 @@ func (a *App) saveReading() {
 	if a.scroll == 0 {
 		pos = core.Position{}
 	}
-	_ = a.visits.update(func(list []core.Visit) ([]core.Visit, bool) {
+	if target == a.visits.lastURL && pos == a.visits.lastPos {
+		return
+	}
+	err := a.visits.update(func(list []core.Visit) ([]core.Visit, bool) {
 		for i := range list {
 			if list[i].URL == target && list[i].Position != pos {
 				list[i].Position = pos
@@ -186,6 +196,9 @@ func (a *App) saveReading() {
 		}
 		return list, false
 	})
+	if err == nil {
+		a.visits.lastURL, a.visits.lastPos = target, pos
+	}
 }
 
 // resumeReading は、target を開いて表示したページを、前に読んでいた位置 pos まで動かす。
