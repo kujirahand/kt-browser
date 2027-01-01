@@ -23,6 +23,7 @@ type pageImages struct {
 	loader    *imageLoader
 	requested map[string]int          // 取得を始めた画像の URL と画像番号
 	images    map[string]*loadedImage // 届いた画像
+	failed    map[string]bool         // 取得か復号に失敗した画像
 	places    []imagePlace            // 表示する画像。line の昇順
 
 	regions []imageRegion // 今回の描画で画面に入る画像
@@ -45,9 +46,10 @@ type imagePlace struct {
 // imageRegion は画面に見えている画像の範囲。画像の first 行目から rows 行が、画面の y 行目からに入る。
 type imageRegion struct {
 	url         string
-	y, first    int
+	x, y, first int
 	rows        int
-	cols, total int // 画像全体の桁数と行数
+	cols, total int  // 画像全体の桁数と行数
+	zoom        bool // 拡大表示。元の大きさより大きくもする
 }
 
 func (a *App) imagesEnabled() bool {
@@ -107,7 +109,7 @@ func (a *App) position() core.Position {
 	lines := a.page.Lines
 	top = min(top, len(lines))
 	pos := core.Position{Line: top, Blank: top < len(lines) && lines[top].Text == "",
-		Width: a.renderWidth, Images: a.imagesEnabled(), WrapPre: a.wrapPre, ContentOnly: a.contentOnly}
+		Width: a.renderWidth, Images: a.imagesEnabled() || a.imageShow, WrapPre: a.wrapPre, ContentOnly: a.contentOnly}
 	if row, ok := a.anchorRow(); ok && row == a.scroll {
 		pos.AtAnchor = true
 	}
@@ -136,7 +138,7 @@ func pageChars(page *core.Page) []int {
 
 // scrollTo は pos を画面の先頭にする。
 func (a *App) scrollTo(pos core.Position) {
-	same := pos.Width == a.renderWidth && pos.Images == a.imagesEnabled() && pos.WrapPre == a.wrapPre && pos.ContentOnly == a.contentOnly
+	same := pos.Width == a.renderWidth && pos.Images == (a.imagesEnabled() || a.imageShow) && pos.WrapPre == a.wrapPre && pos.ContentOnly == a.contentOnly
 	if row, ok := a.anchorRow(); ok && pos.AtAnchor && !same {
 		a.scroll = row
 		return
@@ -163,7 +165,7 @@ func (a *App) render(res *Result, width int, values core.FormValues) (*core.Page
 
 // renderOptions は今の設定での描画の条件を返す。
 func (a *App) renderOptions(contentOnly bool, width int, values core.FormValues) core.RenderOptions {
-	return core.RenderOptions{ContentOnly: contentOnly, Images: a.imagesEnabled(), WrapPre: a.wrapPre, Width: width, Values: values}
+	return core.RenderOptions{ContentOnly: contentOnly, Images: a.imagesEnabled() || a.imageShow, ImageNumbers: a.imageShow, WrapPre: a.wrapPre, Width: width, Values: values}
 }
 
 // resetImages は画像の取得をやめ、届いた画像を端末に送ったものも含めて捨てる。
@@ -180,7 +182,7 @@ func (a *App) resetImages() {
 		a.gfx.write(b.Bytes())
 	}
 	// Sixel の表示は、次の描画で範囲の固定を解いて消す
-	a.requested, a.images, a.places, a.kittySent, a.sixels = nil, nil, nil, nil, nil
+	a.requested, a.images, a.failed, a.places, a.kittySent, a.sixels = nil, nil, nil, nil, nil, nil
 }
 
 // requestImages は表示中のページの、まだ取得していない画像を取得し始める。
@@ -230,9 +232,13 @@ func (a *App) requestImagesWith(reload bool) {
 	if len(urls) == 0 {
 		return
 	}
+	a.loadImages(urls, reload)
+}
+
+func (a *App) loadImages(urls []string, reload bool) {
 	if a.loader == nil {
 		s := a.screen
-		a.loader = newImageLoader(a.fetcher, a.imageCache, a.currentURL(), usePNG, reload, func() {
+		a.loader = newImageLoader(a.fetcher, a.imageCache, a.currentURL(), a.gfx.protocol == protocolKitty, reload, func() {
 			_ = s.PostEvent(tcell.NewEventInterrupt(nil))
 		})
 	}
@@ -252,6 +258,13 @@ func (a *App) collectImages() {
 		a.images = make(map[string]*loadedImage)
 	}
 	for _, r := range results {
+		if r.img == nil {
+			if a.failed == nil {
+				a.failed = make(map[string]bool)
+			}
+			a.failed[r.url] = true
+			continue
+		}
 		r.img.id = a.requested[r.url]
 		a.images[r.url] = r.img
 	}
@@ -286,7 +299,7 @@ func (a *App) collectImages() {
 // layoutImages は届いた画像の場所を決め直す。
 func (a *App) layoutImages() {
 	a.places = nil
-	if a.page == nil || a.gfx == nil {
+	if a.page == nil || !a.imagesEnabled() { // 画像が OFF のときは、拡大するために取得したものも本文には出さない
 		return
 	}
 	w, _ := a.screen.Size()
@@ -352,16 +365,21 @@ func (a *App) drawImageRow(y, place, row int) {
 	} else {
 		a.regions = append(a.regions, imageRegion{url: p.url, y: y, first: row, rows: 1, cols: p.cols, total: p.rows})
 	}
+	a.drawPlaceholders(0, y, p.url, p.cols, row)
+}
+
+// drawPlaceholders は kitty 方式の端末で、画像 url の row 行目が出る cols 桁の場所を作る。
+func (a *App) drawPlaceholders(x0, y int, url string, cols, row int) {
 	if a.gfx.protocol != protocolKitty {
 		return
 	}
-	style := a.theme.text.Foreground(tcell.PaletteColor(a.images[p.url].id))
-	for x := range p.cols {
+	style := a.theme.text.Foreground(tcell.PaletteColor(a.images[url].id))
+	for x := range cols {
 		comb := []rune{rowDiacritics[row]}
 		if x == 0 {
 			comb = append(comb, rowDiacritics[0]) // 0桁目。以降の桁は、端末が左隣の続きとみなす
 		}
-		a.screen.SetContent(x, y, placeholder, comb, style)
+		a.screen.SetContent(x0+x, y, placeholder, comb, style)
 	}
 }
 
@@ -414,14 +432,14 @@ func (a *App) showSixel() {
 	}
 	// 固定を解くと、その範囲は次の Show で空白に描き直され、前の画像が消える
 	for _, r := range a.sixelDrawn {
-		a.screen.LockRegion(0, r.y, r.cols, r.rows, false)
+		a.screen.LockRegion(r.x, r.y, r.cols, r.rows, false)
 	}
 	a.screen.Show()
 	var b bytes.Buffer
 	for _, r := range a.regions {
-		a.screen.LockRegion(0, r.y, r.cols, r.rows, true)
+		a.screen.LockRegion(r.x, r.y, r.cols, r.rows, true)
 		// tcell が覚えているカーソル位置とずれないよう、保存して戻す
-		fmt.Fprintf(&b, "\x1b7\x1b[%d;1H", r.y+1)
+		fmt.Fprintf(&b, "\x1b7\x1b[%d;%dH", r.y+1, r.x+1)
 		a.sixel(r).encode(&b, r.first*a.gfx.cellH, (r.first+r.rows)*a.gfx.cellH)
 		b.WriteString("\x1b8")
 	}
@@ -432,6 +450,9 @@ func (a *App) showSixel() {
 func (a *App) sixel(r imageRegion) *sixelImage {
 	img := a.images[r.url]
 	scale := a.gfx.scale(img.width, img.height, r.cols)
+	if r.zoom {
+		scale = a.gfx.zoomScale(img.width, img.height, r.cols, r.total)
+	}
 	w, h := scaled(img.width, scale), scaled(img.height, scale)
 	// 丸めで1文字分はみ出すと、下や右の文字に重なる
 	w, h = min(w, r.cols*a.gfx.cellW), min(h, r.total*a.gfx.cellH)

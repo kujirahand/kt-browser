@@ -39,7 +39,7 @@ func CellAt(text string, col int) (start, width int) {
 // SelectedText は from の文字から to の文字まで（to を含む）を、貼り付けて使いやすい文字列にして返す。
 //
 //   - 画面の幅で折り返しただけの行は、改行を入れずにつなげる
-//   - リンクや欄の番号は、KTB が付けたものなので除く
+//   - リンク・欄・画像の番号は、KTB が付けたものなので除く
 //   - 制御文字は除く。端末などに貼り付けたとき、ページに仕込まれた命令が動かないようにするため
 func SelectedText(lines []Line, from, to TextPos) string {
 	var b strings.Builder
@@ -53,7 +53,7 @@ func SelectedText(lines []Line, from, to TextPos) string {
 				b.WriteByte(' ')
 			}
 		}
-		col, link, field := 0, 0, 0
+		col, link, field, image := 0, 0, 0, 0
 		inside := false // 直前の幅のある文字を選んでいるか。結合文字はそれに従う
 		for _, r := range line.Text {
 			w := RuneWidth(r)
@@ -61,7 +61,7 @@ func SelectedText(lines []Line, from, to TextPos) string {
 				start := col
 				col += w
 				inside = !(i == from.Line && start < from.Col || i == to.Line && start > to.Col || line.Wrapped && start < line.Indent)
-				if inLabel(line.Links, &link, start) || inLabel(line.Fields, &field, start) {
+				if inLabel(line.Links, &link, start) || inLabel(line.Fields, &field, start) || inLabel(line.Images, &image, start) {
 					inside = false
 				}
 			}

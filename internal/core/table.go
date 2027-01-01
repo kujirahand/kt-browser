@@ -315,7 +315,7 @@ func (rd *renderer) cellRuns(td *html.Node) []cell {
 func plainRuns(runs []cell) []cell {
 	var plain []cell
 	for _, c := range runs {
-		if !c.label && c.field == 0 {
+		if !c.label && c.field == 0 && c.imageNo == 0 {
 			plain = append(plain, cell{r: c.r, image: true, mark: c.mark}) // 列名は写しだけを出すことがある
 		}
 	}
@@ -483,7 +483,7 @@ func (rd *renderer) emitRecords(t *tableData) {
 			continue
 		}
 		if slices.ContainsFunc(row.cells, func(c tableCell) bool {
-			return !c.repeated && slices.ContainsFunc(c.runs, func(c cell) bool { return c.label || c.field != 0 })
+			return !c.repeated && slices.ContainsFunc(c.runs, func(c cell) bool { return c.label || c.field != 0 || c.imageNo != 0 })
 		}) {
 			// 並べ替えのリンクや検索の欄。列名からは番号を除くので、操作できるよう行のままでも出す
 			row.plain = true
