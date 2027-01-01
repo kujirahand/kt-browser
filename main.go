@@ -50,6 +50,7 @@ func run(args []string) int {
 	// -no-images / --no-images、-h / --help の両方に対応できる。
 	noImages := fs.Bool("no-images", false, i18n.T("画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）"))
 	noCache := fs.Bool("no-cache", false, i18n.T("キャッシュを使わない"))
+	dump := fs.Bool("dump", false, i18n.T("端末の画面を開かず、ページのテキストとリンクの一覧を標準出力に書き出す"))
 	format := fs.String("format", "", i18n.T("標準入力（-）の形式（auto / html / markdown / text）"))
 	showVersion := fs.Bool("version", false, i18n.T("バージョンを表示する"))
 	fs.Usage = func() {
@@ -88,6 +89,11 @@ func run(args []string) int {
 		return 2
 	}
 
+	if *dump && (fs.NArg() == 0 || strings.TrimSpace(fs.Arg(0)) == "") {
+		fmt.Fprintln(os.Stderr, "ktb:", i18n.T("--dump には URL か検索語句、または標準入力（-）を指定してください"))
+		return 2
+	}
+
 	opts := app.Options{NoImages: *noImages, NoCache: *noCache, Docs: docs}
 	if fs.NArg() == 1 {
 		if fs.Arg(0) == "-" {
@@ -114,6 +120,13 @@ func run(args []string) int {
 				return 2
 			}
 		}
+	}
+	if *dump {
+		if err := app.Dump(os.Stdout, os.Stderr, opts); err != nil {
+			fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 	if err := app.Run(opts); err != nil {
 		fmt.Fprintf(os.Stderr, "ktb: %v\n", err)
