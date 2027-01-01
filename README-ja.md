@@ -424,8 +424,8 @@ download_dir = "~/Downloads"
 
 [color]
 link = "blue"
-link_label_fg = "white"
-link_label_bg = "blue"
+link_label_fg = "231"
+link_label_bg = "26"
 
 [http]
 user_agent = "Mozilla/5.0 (compatible; ktb)"
@@ -457,10 +457,10 @@ user_agent = "Mozilla/5.0 (compatible; ktb)"
 | 設定 | 内容 | 既定 |
 | --- | --- | --- |
 | `link` | リンク文字の色 | `"blue"` |
-| `link_label_fg` | リンク番号（とフォーム欄の番号）の文字色 | `"white"` |
-| `link_label_bg` | リンク番号（とフォーム欄の番号）の背景色 | `"blue"` |
+| `link_label_fg` | リンク番号（とフォーム欄の番号）の文字色 | `"231"`（白） |
+| `link_label_bg` | リンク番号（とフォーム欄の番号）の背景色 | `"26"`（青） |
 
-値には色名（`"blue"`、`"cyan"`、`"white"`、`"black"` など）、16進数（`"#005f87"`、`"#0f8"`）、256色番号（`"0"`〜`"255"`）、または端末の既定色を使う `"default"` を文字列で指定します。読めない値は無視し、既定の色を使います。
+値には色名（`"blue"`、`"cyan"`、`"white"`、`"black"` など）、16進数（`"#005f87"`、`"#0f8"`）、256色番号（`"0"`〜`"255"`）、または端末の既定色を使う `"default"` を文字列で指定します。読めない値は無視し、既定の色を使います。基本の16色（`"blue"` などの色名や `"0"`〜`"15"`）は、端末の配色によって実際の色が変わります。
 
 ### 起動直後のページ
 
