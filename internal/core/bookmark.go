@@ -2,9 +2,13 @@ package core
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kujirahand/kt-browser/internal/i18n"
@@ -26,8 +30,12 @@ var (
 	ErrPageOverlap      = i18n.Error("page_overlap の値は、0 から 100 までの整数で書いてください")
 	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
 	ErrUserAgent        = i18n.Error("user_agent の値は、引用符で囲んで1行に書いてください")
+	ErrAcceptLanguage   = i18n.Error("accept_language の値は、\"ja,en;q=0.8\" のように引用符で囲んで1行に書いてください")
+	ErrTimeout          = i18n.Error("timeout の値は、1 から 3600 までの整数（秒）で書いてください")
+	ErrProxy            = i18n.Error("設定ファイルの proxy を読み取れないため通信しません（例: \"http://127.0.0.1:8080\"）")
 	ErrCookieFile       = i18n.Error("cookie_file の値は、引用符で囲んで1行に書いてください")
 	ErrColor            = i18n.Error("色の指定は、引用符で囲んで1行に書いてください")
+	ErrColorTable       = i18n.Error("設定ファイルの [color] を読み取れません")
 )
 
 // ColorConfig は設定ファイルの [color] にある色の指定。空文字は未指定を表す。
@@ -92,7 +100,7 @@ type Bookmark struct {
 }
 
 // configFile は設定ファイルを行に分けたもの。利用者が書いたコメントやほかの設定を壊さないよう、TOML として
-// 組み立て直さずに、[bookmark] の中の行だけを足し引きする。
+// 組み立て直さずに、[bookmark] の中の行と、[color] の theme だけを書き換える。
 type configFile struct {
 	lines   []string // 改行を含む
 	header  int      // "[bookmark]" の行。なければ -1
@@ -114,10 +122,26 @@ type configFile struct {
 	badDownloadDir bool        // download_dir が、1行に書いた文字列でない
 	userAgent      string      // [http] の user_agent
 	badUserAgent   bool        // user_agent が、1行に書いた文字列でないか制御文字を含む
+	acceptLanguage string      // [http] の accept_language
+	badLanguage    bool        // accept_language が、1行に書いた文字列でないか、使えない文字を含む
+	timeout        int         // [http] の timeout（秒）。0 は未指定
+	badTimeout     bool        // timeout が 1〜maxTimeoutSeconds の整数でない
+	proxy          *url.URL    // [http] の proxy
+	badProxy       bool        // proxy が、1行に書いたプロキシの URL でない
 	cookieFile     string      // [http] の cookie_file
 	badCookieFile  bool        // cookie_file が、1行に書いた文字列でない
 	colors         ColorConfig // [color] の色の指定
 	badColor       bool        // [color] の値が、1行に書いた文字列でない
+	colorHeader    int         // "[color]" の行。なければ -1
+	colorRoot      int         // 最初の見出しより前の `color.link = "…"` のような行。なければ -1
+	badColorTable  bool        // `color = {…}` や [[color]] があり、[color] を加えると重複する
+	theme          themeValue  // [color] の theme
+}
+
+// themeValue は theme の値の位置。lines[line][start:end] が、引用符を含む値。
+type themeValue struct {
+	line, start, end int // line はなければ -1
+	bad              bool
 }
 
 type bookmarkLine struct {
@@ -127,7 +151,7 @@ type bookmarkLine struct {
 
 // parseConfig は src を読む。書き換えると壊すおそれのある形なら、エラーを返す。
 func parseConfig(src string) (*configFile, error) {
-	c := &configFile{header: -1, last: -1, pageOverlap: DefaultPageOverlap}
+	c := &configFile{header: -1, last: -1, pageOverlap: DefaultPageOverlap, colorHeader: -1, colorRoot: -1, theme: themeValue{line: -1}}
 	table, root := false, true                // [bookmark] の中か、最初の見出しより前か
 	ui, color, httpSec := false, false, false // [ui]・[color]・[http] の中か
 	quote, depth := "", 0                     // 行をまたいで開いている文字列の引用符と、括弧の数
@@ -166,6 +190,11 @@ func parseConfig(src string) (*configFile, error) {
 			table = keys[0] == "bookmark"
 			ui = keys[0] == "ui" && len(keys) == 1 && !array
 			color = keys[0] == "color" && len(keys) == 1 && !array
+			if color {
+				c.colorHeader = n
+			} else if keys[0] == "color" && len(keys) == 1 {
+				c.badColorTable = true
+			}
 			httpSec = keys[0] == "http" && len(keys) == 1 && !array
 			if table {
 				if array || len(keys) > 1 || c.header >= 0 {
@@ -221,9 +250,35 @@ func parseConfig(src string) (*configFile, error) {
 				c.userAgent, c.badUserAgent = trimmed, false
 			}
 		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "accept_language") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, after, ok := parseConfigString(rest)
+			c.acceptLanguage = strings.TrimSpace(value)
+			c.badLanguage = !ok || !blankOrComment(after) || strings.ContainsFunc(c.acceptLanguage, notLanguageChar)
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "timeout") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, _, _ := strings.Cut(rest, "#")
+			n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 31)
+			c.timeout, c.badTimeout = int(n), err != nil || n < 1 || n > maxTimeoutSeconds
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "proxy") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
+			value, after, ok := parseConfigString(rest)
+			var err error
+			c.proxy, err = parseProxyURL(strings.TrimSpace(value))
+			c.badProxy = !ok || !blankOrComment(after) || err != nil
+		}
+		if root && len(keys) == 1 && keys[0] == "http" && strings.Contains(strings.ToLower(rest), "proxy") {
+			c.badProxy = true // http = {proxy = "…"} の形は読まない。黙って直接つながないよう、誤りとして扱う
+		}
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "cookie_file") && (httpSec && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "http") {
 			value, after, ok := parseConfigString(rest)
 			c.cookieFile, c.badCookieFile = strings.TrimSpace(value), !ok || !blankOrComment(after)
+		}
+		if root && keys[0] == "color" {
+			if len(keys) == 1 || quote != "" || depth > 0 { // 値が次の行に続くなら、すぐ後に行を加えられない
+				c.badColorTable = true
+			} else {
+				c.colorRoot = n
+			}
 		}
 		if color && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "color" {
 			if dst := c.colors.field(keys[len(keys)-1]); dst != nil {
@@ -232,6 +287,10 @@ func parseConfig(src string) (*configFile, error) {
 					*dst, c.badColor = "", true
 				} else {
 					*dst = strings.TrimSpace(value)
+				}
+				if dst == &c.colors.Theme {
+					start := len(strings.TrimRightFunc(line, unicode.IsSpace)) - len(rest) // rest は行末の空白を除いた残り
+					c.theme = themeValue{line: n, start: start, end: start + len(rest) - len(after), bad: !ok || !blankOrComment(after)}
 				}
 			}
 		}
@@ -559,6 +618,80 @@ func ParseUserAgent(src string) (string, error) {
 	return c.userAgent, nil
 }
 
+// maxTimeoutSeconds は timeout に指定できる最大の秒数。
+const maxTimeoutSeconds = 3600
+
+// notLanguageChar は "ja,en-US;q=0.8, *;q=0.1" のような Accept-Language の値に使わない文字なら true を返す。
+func notLanguageChar(r rune) bool {
+	return r > unicode.MaxASCII || !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-,;=.* ", r)
+}
+
+// parseProxyURL は proxy の値を読む。空なら nil を返す。値はパスワードを含みうるので、エラーに入れない。
+func parseProxyURL(value string) (*url.URL, error) {
+	if value == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(value)
+	if err != nil {
+		return nil, ErrProxy
+	}
+	check := *u
+	switch u.Scheme {
+	case "socks5", "socks5h":
+		check.Scheme = "http" // ホストとポートの調べ方は同じ
+	case "http", "https":
+	default: // "127.0.0.1:8080" のような、スキームのないものも含む
+		return nil, ErrProxy
+	}
+	if ValidateURL(&check) != nil {
+		return nil, ErrProxy
+	}
+	return u, nil
+}
+
+// ParseAcceptLanguage は設定ファイルの内容 src から、[http] の accept_language を返す。なければ空文字。
+func ParseAcceptLanguage(src string) (string, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badLanguage {
+		err = ErrAcceptLanguage
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.acceptLanguage, nil
+}
+
+// ParseTimeout は設定ファイルの内容 src から、ページの取得の期限（[http] の timeout）を返す。なければ 0。
+func ParseTimeout(src string) (time.Duration, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badTimeout {
+		err = ErrTimeout
+	}
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(c.timeout) * time.Second, nil
+}
+
+// proxyLine は proxy を指定する行。TOML として読めないファイルに、指定があるかどうかを調べるのに使う。
+var proxyLine = regexp.MustCompile(`(?im)^[ \t]*(["']?http["']?[ \t]*\.[ \t]*)?["']?proxy["']?[ \t]*=`)
+
+// ParseProxy は設定ファイルの内容 src から、プロキシの URL（[http] の proxy）を返す。なければ nil。
+// ParseCookieFile と同じく、ファイル全体を読めないときは、proxy を書いた形跡があるときだけエラーにする。
+func ParseProxy(src string) (*url.URL, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		if proxyLine.MatchString(src) {
+			return nil, ErrProxy
+		}
+		return nil, nil
+	}
+	if c.badProxy {
+		return nil, ErrProxy
+	}
+	return c.proxy, nil
+}
+
 // ParseCookieFile は設定ファイルの内容 src から、Cookie の保存先（[http] の cookie_file）を返す。なければ空文字。
 // ほかの設定と違い、指定を読めないまま既定の場所に保存すると、ログイン情報が意図しない場所に残る。そこで、
 // ファイル全体を読めないときも、cookie_file を書いた形跡があればエラーにする。形跡がなければ、今までどおり既定の場所を使わせる。
@@ -599,6 +732,51 @@ func ParseColors(src string) (ColorConfig, error) {
 	return c.colors, nil
 }
 
+// endLastLine は、行を加えられるよう最後の行に改行を付け、このファイルの改行文字を返す。
+func (c *configFile) endLastLine() string {
+	eol := "\n"
+	if len(c.lines) > 0 && strings.HasSuffix(c.lines[0], "\r\n") {
+		eol = "\r\n"
+	}
+	if n := len(c.lines); n > 0 && !strings.HasSuffix(c.lines[n-1], "\n") {
+		c.lines[n-1] += eol
+	}
+	return eol
+}
+
+// SetTheme は src の [color] の theme を name にした内容を返す。同じ行のコメントと、ほかの行は変えない。
+func SetTheme(src, name string) (string, error) {
+	c, err := parseConfig(src)
+	if err != nil {
+		return "", err
+	}
+	value := quoteConfigString(name)
+	if t := c.theme; t.line >= 0 {
+		if t.bad {
+			return "", ErrColor
+		}
+		line := c.lines[t.line]
+		c.lines[t.line] = line[:t.start] + value + line[t.end:]
+		return strings.Join(c.lines, ""), nil
+	}
+	if c.badColorTable {
+		return "", ErrColorTable
+	}
+	eol := c.endLastLine()
+	switch {
+	case c.colorHeader >= 0:
+		c.lines = slices.Insert(c.lines, c.colorHeader+1, "theme = "+value+eol)
+	case c.colorRoot >= 0: // `color.link = "…"` があるのに [color] を加えると、TOML として重複する
+		c.lines = slices.Insert(c.lines, c.colorRoot+1, "color.theme = "+value+eol)
+	default:
+		if strings.TrimSpace(src) != "" {
+			c.lines = append(c.lines, eol)
+		}
+		c.lines = append(c.lines, "[color]"+eol, "theme = "+value+eol)
+	}
+	return strings.Join(c.lines, ""), nil
+}
+
 // AddBookmark は src の [bookmark] の最後に b を加えた内容を返す。[bookmark] がなければ、ファイルの末尾に作る。
 func AddBookmark(src string, b Bookmark) (string, error) {
 	c, err := parseConfig(src)
@@ -611,13 +789,7 @@ func AddBookmark(src string, b Bookmark) (string, error) {
 	if len(c.entries) >= MaxBookmarks {
 		return "", ErrTooManyBookmarks
 	}
-	eol := "\n"
-	if len(c.lines) > 0 && strings.HasSuffix(c.lines[0], "\r\n") {
-		eol = "\r\n"
-	}
-	if n := len(c.lines); n > 0 && !strings.HasSuffix(c.lines[n-1], "\n") {
-		c.lines[n-1] += eol
-	}
+	eol := c.endLastLine()
 	entry := fmt.Sprintf(`%d = {"title" = %s, "url" = %s, "memo" = %s}`, c.next,
 		quoteConfigString(b.Title), quoteConfigString(b.URL), quoteConfigString(b.Memo)) + eol
 	if c.header < 0 {

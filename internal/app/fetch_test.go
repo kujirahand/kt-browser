@@ -703,7 +703,7 @@ func TestFetchRawBodySizeLimit(t *testing.T) {
 }
 
 func TestFetchRejectsContentType(t *testing.T) {
-	for _, ct := range []string{"image/png", "application/json", "application/octet-stream"} {
+	for _, ct := range []string{"image/png", "image/svg+xml", "application/octet-stream"} {
 		t.Run(ct, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", ct)
@@ -1084,7 +1084,7 @@ func TestCustomUserAgent(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "config.toml")
 	writeFile(t, cfg, "[http]\nuser_agent = \"CustomKTB/9.9\"\n")
 	a.bookmarks.path = cfg
-	a.loadUserAgent()
+	a.loadHTTPConfig()
 	if a.fetcher.UserAgent != "CustomKTB/9.9" {
 		t.Fatalf("UserAgent = %q, want %q", a.fetcher.UserAgent, "CustomKTB/9.9")
 	}
@@ -1112,7 +1112,7 @@ func TestCustomUserAgent(t *testing.T) {
 
 	// 不正な値（制御文字など）では既存の設定を上書きしない
 	writeFile(t, cfg, "[http]\nuser_agent = \"bad\\r\\nX: 1\"\n")
-	a.loadUserAgent()
+	a.loadHTTPConfig()
 	if a.fetcher.UserAgent != "CustomKTB/9.9" {
 		t.Errorf("不正な user_agent で上書きされた: %q", a.fetcher.UserAgent)
 	}

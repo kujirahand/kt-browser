@@ -643,6 +643,9 @@ link_label_bg = "26"
 
 [http]
 user_agent = "Mozilla/5.0 (compatible; ktb)"
+accept_language = "ja,en;q=0.8"
+timeout = 30
+proxy = "http://127.0.0.1:8080"
 cookie_file = "~/.local/share/ktb/cookies.txt"
 
 [bookmark]
@@ -660,6 +663,9 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[color]` | [Color settings](#color-settings): the theme and individual colors |
 | `user_agent` in `[http]` | User-Agent header sent with HTTP requests (uses KTB's default when unset) |
+| `accept_language` in `[http]` | `Accept-Language` header sent to sites. `"ja,en;q=0.8"` asks for Japanese first, then English (not sent when unset) |
+| `timeout` in `[http]` | Time limit in seconds for fetching a page, including redirects and meta refresh: a whole number from `1` to `3600` (default `15`). It also applies to each image, but not to downloads (5 minutes) |
+| `proxy` in `[http]` | URL of a [proxy](#proxy) |
 | `cookie_file` in `[http]` | File where [cookies](#cookies) are saved (default `~/.local/share/ktb/cookies.txt`). Paths starting with `~/` and absolute paths also work; others are relative to the folder of the configuration file. Put Windows paths in single quotes, as in `'C:\Users\me\cookies.txt'` |
 | `[bookmark]` | [Bookmarks](#bookmarks) |
 
@@ -669,10 +675,25 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 - The location is the same on Windows (`.config` in your user folder).
 - [Cookies](#cookies), the [browsing history](#browsing-history) and the [cache](#cache) are saved in other places.
 
+### Proxy
+
+Set `proxy` in `[http]` to a URL to send all traffic (pages, images and downloads) through that proxy. `--dump` uses it too.
+
+- `http://`, `https://`, `socks5://` and `socks5h://` are supported. The scheme is required: `127.0.0.1:8080` alone does not work.
+- If the proxy needs a login, write `http://user:password@proxy.example:8080`. Write symbols in the password in encoded form, such as
+  `%40` for `@`. The password stays in the configuration file as it is, so keep others from reading the file.
+- When unset, KTB follows the environment variables `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. When set, these variables, including
+  `NO_PROXY`, are not used, and requests to `localhost` also go through the proxy.
+- If the setting cannot be read, KTB shows an error and does not connect, so that it never bypasses the proxy by accident.
+
 ### Color settings
 
-Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The change lasts until you
-quit. Type `:theme-list` to see the themes and which one is in use. To choose the theme used at startup, set `theme` in `[color]`.
+Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The theme you
+choose is saved as `theme` in `[color]` in the configuration file and used the next time you start KTB. Type `:theme-list` to see the
+themes and which one is in use.
+
+Saving changes only the value of `theme`; comments and other settings are left as they are. If the configuration file cannot be read
+or written, KTB shows the reason, and the theme lasts until you quit. You can also write `theme` yourself, as shown below.
 
 | Name | Colors |
 | --- | --- |
@@ -765,6 +786,17 @@ You cannot open a file on your computer from the command line or the address bar
 to standard input (`cat memo.md | kt-browser -format md -`). Markdown files on the
 web are not formatted: those served as `text/plain` (such as Raw on GitHub) are shown as they are.
 
+## JSON and feeds
+
+JSON on the web (such as `application/json`) is shown indented. Characters written like `\u65e5` are shown as readable characters (`日`).
+
+RSS (0.9x, 1.0 and 2.0) and Atom feeds are shown as a list of articles. Each article has its title, date and an excerpt (up to 200
+characters), and the title is a link to the article. Articles are headings, so [moving between headings and the table of
+contents](#headings-and-table-of-contents) work too. The list shows the first 2,000 articles.
+
+Anything that cannot be read as valid JSON or as a feed, and XML that is not a feed, is shown as it is. To save the original file,
+use `:download`. JSON and feeds from standard input (`-`) are not formatted.
+
 ## Roadmap
 
 | Stage | Content | Status |
@@ -778,12 +810,13 @@ web are not formatted: those served as `text/plain` (such as Raw on GitHub) are 
 ## Limitations
 
 - Only `http` and `https` URLs.
-- Only HTML (`text/html`, `application/xhtml+xml`) and plain text (`text/plain`).
-  Other content types are rejected.
+- Only HTML (`text/html`, `application/xhtml+xml`), plain text (`text/plain`), JSON (`application/json`, `text/json`,
+  `application/*+json`), and feeds and other XML (`application/rss+xml`, `application/atom+xml`, `application/rdf+xml`,
+  `application/xml`, `text/xml`). Other content types are rejected.
 - Page bodies larger than 5 MB are rejected (measured after transport decompression, both before and after charset decoding).
 - The body is converted to UTF-8 using the `charset` in `Content-Type`, or,
-  if absent, the BOM or `<meta charset>` in the HTML (Shift_JIS, EUC-JP, etc.
-  are supported).
+  if absent, the BOM, `<meta charset>` in the HTML or `encoding` in the XML
+  declaration (Shift_JIS, EUC-JP, etc. are supported).
 - No JavaScript. `<meta http-equiv="refresh">` is followed up to 5 times
   (ignored inside `<template>`).
 - Forms are sent as `application/x-www-form-urlencoded` in UTF-8. File selection, reset buttons, `type="button"` buttons
@@ -797,7 +830,7 @@ web are not formatted: those served as `text/plain` (such as Raw on GitHub) are 
   copying). If this breaks a drawing made of characters, turn wrapping off with `w` or `:wrap`. Horizontal scrolling is not
   supported, so the lines are then cut off at the right edge of the screen.
 - Fetching a page (including redirects and meta refresh) times out after
-  15 seconds in total. Rendering after the fetch is not included in this
+  15 seconds in total (change it with `timeout` in the [configuration file](#configuration-file)). Rendering after the fetch is not included in this
   budget, but is bounded by fixed size limits. While loading, you can only cancel
   (`Esc`) or quit (`Ctrl+Q`).
 - Very large pages are truncated at 100,000 lines; only the first 10,000 links

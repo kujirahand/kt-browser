@@ -661,10 +661,35 @@ var messages = map[string][3]string{
 		"无法读取响应正文: %w",
 		"응답 본문을 읽지 못했습니다: %w",
 	},
-	"未対応の Content-Type です（HTML/テキストのみ対応）": {
-		"Unsupported Content-Type (only HTML and text are supported)",
-		"不支持的 Content-Type（仅支持 HTML/文本）",
-		"지원하지 않는 Content-Type입니다 (HTML/텍스트만 지원)",
+	"未対応の Content-Type です（HTML/テキスト/JSON/フィードのみ対応）": {
+		"Unsupported Content-Type (only HTML, text, JSON and feeds are supported)",
+		"不支持的 Content-Type（仅支持 HTML/文本/JSON/订阅源）",
+		"지원하지 않는 Content-Type입니다 (HTML/텍스트/JSON/피드만 지원)",
+	},
+	"フィード": {
+		"Feed",
+		"订阅源",
+		"피드",
+	},
+	"サイトを開く": {
+		"Open the site",
+		"打开网站",
+		"사이트 열기",
+	},
+	"記事はありません。": {
+		"There are no articles.",
+		"没有文章。",
+		"글이 없습니다.",
+	},
+	"（題名なし）": {
+		"(untitled)",
+		"（无标题）",
+		"(제목 없음)",
+	},
+	"記事が多いため、先頭の %d 件だけを表示しています。": {
+		"There are many articles; only the first %d are shown.",
+		"文章较多，仅显示前 %d 篇。",
+		"글이 많아 처음 %d개만 표시합니다.",
 	},
 	"ページが大きすぎます": {
 		"The page is too large",
@@ -868,6 +893,11 @@ var messages = map[string][3]string{
 		"请从 %s 中选择主题",
 		"테마는 %s 중에서 고르세요",
 	},
+	"テーマ: %s（保存できないため、終了するまで有効です）: %v": {
+		"Theme: %s (not saved; it lasts until you quit): %v",
+		"主题：%s（无法保存，仅在退出前有效）: %v",
+		"테마: %s (저장할 수 없어 종료할 때까지만 유지됩니다): %v",
+	},
 	"テーマ: %s": {
 		"Theme: %s",
 		"主题：%s",
@@ -938,10 +968,10 @@ var messages = map[string][3]string{
 		"输入 :theme sepia 这样的命令可切换到该配色。只输入 :theme 则切换到下一个配色。",
 		":theme sepia 처럼 입력하면 그 배색으로 전환합니다. :theme 만 입력하면 다음 배색으로 전환합니다.",
 	},
-	"起動時の配色は、設定ファイルの [color] に theme = \"sepia\" のように書きます。": {
-		"To set the theme used at startup, write theme = \"sepia\" under [color] in the configuration file.",
-		"启动时的配色可在配置文件的 [color] 中以 theme = \"sepia\" 的形式指定。",
-		"시작할 때의 배색은 설정 파일의 [color] 에 theme = \"sepia\" 처럼 적습니다.",
+	"選んだ配色は、設定ファイルの [color] の theme に保存し、次の起動でも使います。": {
+		"The theme you choose is saved as theme under [color] in the configuration file and used the next time you start KTB.",
+		"所选配色会保存到配置文件 [color] 的 theme 中，下次启动时继续使用。",
+		"선택한 배색은 설정 파일의 [color] 에 있는 theme 에 저장되어 다음에 시작할 때도 사용됩니다.",
 	},
 	"本文の文字と背景を端末の色のままにする": {
 		"Keeps the terminal's own text and background colors",
@@ -1207,6 +1237,11 @@ var messages = map[string][3]string{
 		"请为 cursor_mode 填写 true 或 false",
 		"cursor_mode 값은 true 또는 false로 쓰세요",
 	},
+	"設定ファイルの [color] を読み取れません": {
+		"Cannot read [color] in the configuration file",
+		"无法读取配置文件中的 [color]",
+		"설정 파일의 [color] 를 읽을 수 없습니다",
+	},
 	"色の指定は、引用符で囲んで1行に書いてください": {
 		"Write color values in quotes on one line",
 		"请将颜色值用引号括起来写在一行内",
@@ -1221,6 +1256,21 @@ var messages = map[string][3]string{
 		"Write the value of cookie_file in quotes on one line",
 		"请将 cookie_file 的值用引号括起来写在一行内",
 		"cookie_file 값은 따옴표로 묶어 한 줄에 쓰세요",
+	},
+	"accept_language の値は、\"ja,en;q=0.8\" のように引用符で囲んで1行に書いてください": {
+		"Write the value of accept_language in quotes on one line, as in \"ja,en;q=0.8\"",
+		"请将 accept_language 的值用引号括起来写在一行内，例如 \"ja,en;q=0.8\"",
+		"accept_language 값은 \"ja,en;q=0.8\"처럼 따옴표로 묶어 한 줄에 쓰세요",
+	},
+	"timeout の値は、1 から 3600 までの整数（秒）で書いてください": {
+		"Write timeout as a whole number of seconds from 1 to 3600",
+		"请将 timeout 写为 1 到 3600 的整数（秒）",
+		"timeout 값은 1부터 3600까지의 정수(초)로 쓰세요",
+	},
+	"設定ファイルの proxy を読み取れないため通信しません（例: \"http://127.0.0.1:8080\"）": {
+		"Not connecting because proxy in the configuration file cannot be read (example: \"http://127.0.0.1:8080\")",
+		"无法读取配置文件中的 proxy，因此不进行通信（例如：\"http://127.0.0.1:8080\"）",
+		"설정 파일의 proxy를 읽을 수 없어 통신하지 않습니다 (예: \"http://127.0.0.1:8080\")",
 	},
 	"user_agent の値は、引用符で囲んで1行に書いてください": {
 		"Write the value of user_agent in quotes on one line",

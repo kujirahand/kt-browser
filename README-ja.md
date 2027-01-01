@@ -618,6 +618,9 @@ link_label_bg = "26"
 
 [http]
 user_agent = "Mozilla/5.0 (compatible; ktb)"
+accept_language = "ja,en;q=0.8"
+timeout = 30
+proxy = "http://127.0.0.1:8080"
 cookie_file = "~/.local/share/ktb/cookies.txt"
 
 [bookmark]
@@ -635,6 +638,9 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `[ui]` の `download_dir` | ダウンロードしたファイルの保存先フォルダー（既定は `~/Downloads`） |
 | `[color]` | [色の設定](#色の設定)。配色の種類と、場所ごとの色 |
 | `[http]` の `user_agent` | HTTP リクエストで送る User-Agent（未指定時は KTB の既定値） |
+| `[http]` の `accept_language` | 閲覧先へ送る `Accept-Language`。`"ja,en;q=0.8"` なら、日本語、英語の順に優先するよう求める（未指定時は送らない） |
+| `[http]` の `timeout` | ページの取得全体（リダイレクトと meta refresh の追従を含む）の上限の秒数。`1` から `3600` までの整数（既定は `15`）。画像1枚ごとの取得にも使う。ダウンロードは対象外（5分） |
+| `[http]` の `proxy` | [プロキシ](#プロキシ)の URL |
 | `[http]` の `cookie_file` | [Cookie](#cookie) の保存先のファイル（既定は `~/.local/share/ktb/cookies.txt`）。`~/` から始まるパスと絶対パスも使え、それ以外は設定ファイルのあるフォルダーから探す。Windows のパスは `'C:\Users\me\cookies.txt'` のように `'` で囲む |
 | `[bookmark]` | [ブックマーク](#ブックマーク) |
 
@@ -644,11 +650,25 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 - Windows でも場所は同じです（ユーザーのフォルダーの中の `.config`）。
 - [Cookie](#cookie)、[閲覧履歴](#閲覧履歴)、[キャッシュ](#キャッシュ)は、別の場所に保存します。
 
+### プロキシ
+
+`[http]` の `proxy` に URL を書くと、ページ・画像・ダウンロードのすべての通信が、そのプロキシを通ります。`--dump` でも使います。
+
+- `http://`、`https://`、`socks5://`、`socks5h://` を使えます。`127.0.0.1:8080` のように `http://` を省くことはできません。
+- 認証が必要なら `http://user:password@proxy.example:8080` のように書きます。パスワードの記号は `%40`（`@`）のように書き換えてください。
+  パスワードはそのまま設定ファイルに残るので、ほかの人が読めないようにしてください。
+- 指定がなければ、環境変数 `HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY` に従います。指定すると、`NO_PROXY` を含めて環境変数は使わず、
+  `localhost` への通信もプロキシを通ります。
+- 指定を読み取れないときは、プロキシを通さずに接続してしまわないよう、通信せずにエラーを表示します。
+
 ### 色の設定
 
-閲覧中に `:theme` と入力すると、配色が順に切り替わります。`:theme sepia` のように名前でも選べます。切り替えは終了するまで有効です。
+閲覧中に `:theme` と入力すると、配色が順に切り替わります。`:theme sepia` のように名前でも選べます。選んだ配色は
+設定ファイルの `[color]` の `theme` に保存し、次の起動でも使います。
 `:theme-list` と入力すると、選べる配色と、使用中の配色を表示します。
-起動時の配色は、`[color]` の `theme` で指定します。
+
+保存するときは `theme` の値だけを書き換え、コメントやほかの設定は変えません。設定ファイルを読み取れないときや、書き込めないときは、
+理由を表示し、切り替えた配色は終了するまで有効です。`theme` は、次のように自分で書くこともできます。
 
 | 名前 | 配色 |
 | --- | --- |
@@ -737,6 +757,16 @@ FrontPage = "~/notes/memo.md"
 `kt-browser memo.md` のように、コマンドの引数やアドレス欄で手元のファイルを開くことはできませんが、標準入力からパイプで渡すことはできます（`cat memo.md | kt-browser -format md -`）。Web 上の Markdown ファイルは整形せず、
 `text/plain` で配信されているもの（GitHub の Raw など）を、そのままの文字で表示します。
 
+## JSON とフィード
+
+Web 上の JSON（`application/json` など）は、字下げして表示します。`\u65e5` のような書き方の文字は、読める文字（`日`）に直します。
+
+RSS（0.9x・1.0・2.0）と Atom のフィードは、記事一覧として表示します。記事ごとに、題名・日時・概要（200文字まで）を表示し、
+題名のリンクから記事を開けます。記事は見出しになるので、[見出しの移動と目次](#見出しの移動と目次)も使えます。一覧に出すのは先頭の 2,000 件までです。
+
+正しい JSON やフィードとして読み取れないときと、フィードではない XML は、元の文字のまま表示します。元のファイルは `:download` で保存できます。
+標準入力（`-`）の JSON とフィードは整形しません。
+
 ## 段階計画
 
 | 段階 | 内容 | 状態 |
@@ -750,10 +780,11 @@ FrontPage = "~/notes/memo.md"
 ## 制限
 
 - 対応する URL は `http` と `https` のみです。
-- 対応する形式は HTML（`text/html`、`application/xhtml+xml`）とプレーンテキスト
-  （`text/plain`）のみです。それ以外の Content-Type はエラーになります。
+- 対応する形式は HTML（`text/html`、`application/xhtml+xml`）、プレーンテキスト（`text/plain`）、JSON（`application/json`、
+  `text/json`、`application/*+json`）、フィードなどの XML（`application/rss+xml`、`application/atom+xml`、`application/rdf+xml`、
+  `application/xml`、`text/xml`）のみです。それ以外の Content-Type はエラーになります。
 - ページ本文（gzip等の展開後・文字コード変換前、および変換後）が 5MB を超えるとエラーになります。
-- 本文は `Content-Type` の `charset`（なければ BOM や HTML 内の `<meta charset>`）に従って
+- 本文は `Content-Type` の `charset`（なければ BOM、HTML 内の `<meta charset>`、XML 宣言の `encoding`）に従って
   UTF-8 に変換します（Shift_JIS・EUC-JP などに対応）。
 - JavaScript は実行しません。`<meta http-equiv="refresh">` は最大5回まで追従します
   （`<template>` 内のものは無視します）。
@@ -765,7 +796,7 @@ FrontPage = "~/notes/memo.md"
 - 簡易表示とプレーンテキストでは、ページ内の場所（`#...`）への移動は先頭（`#` と `#top`）だけに対応しています。
 - コードなどの `<pre>` の長い行は、画面の幅で折り返し、続きの行の先頭に `↳` を付けます（コピーには含みません）。文字で描いた図の形が
   崩れるときは、`w` か `:wrap` で折り返しをやめられます。その場合、横スクロールには未対応のため、画面の右端で切れます。
-- ページの取得（リダイレクト・meta refresh の追従を含む）は全体で15秒でタイムアウトします。取得後の描画はこの時間に含みませんが、固定のサイズ上限で制限されます。
+- ページの取得（リダイレクト・meta refresh の追従を含む）は全体で15秒でタイムアウトします（[設定ファイル](#設定ファイル)の `timeout` で変更できます）。取得後の描画はこの時間に含みませんが、固定のサイズ上限で制限されます。
   読み込み中に使える操作は、中止（`Esc`）と終了（`Ctrl+Q`）だけです。
 - 非常に大きなページは 100,000 行で打ち切ります。リンク番号は先頭の 10,000 件まで振ります。
 - 要素の入れ子が 512 段を超える HTML は、テキストだけの簡易表示になります。リンク・フォーム・画像は使えず、
