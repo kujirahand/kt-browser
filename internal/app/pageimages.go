@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"unicode"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -96,10 +97,27 @@ func (a *App) position() core.Position {
 	if row, ok := a.anchorRow(); ok && row == a.scroll {
 		pos.AtAnchor = true
 	}
-	for _, n := range a.page.Chars[:min(top, len(a.page.Chars))] {
+	chars := pageChars(a.page)
+	for _, n := range chars[:min(top, len(chars))] {
 		pos.Chars += n
 	}
 	return pos
+}
+
+// pageChars は行ごとの本文の文字数を返す。プレーンテキストと簡易表示には Page.Chars がないので、空白以外の文字を数える。
+func pageChars(page *core.Page) []int {
+	if page.Chars != nil {
+		return page.Chars
+	}
+	chars := make([]int, len(page.Lines))
+	for i, line := range page.Lines {
+		for _, r := range line.Text {
+			if !unicode.IsSpace(r) {
+				chars[i]++
+			}
+		}
+	}
+	return chars
 }
 
 // scrollTo は pos を画面の先頭にする。
@@ -110,11 +128,11 @@ func (a *App) scrollTo(pos core.Position) {
 		return
 	}
 	line := pos.Line
-	if !same && a.page != nil && a.page.Chars != nil && line > 0 {
-		n := 0
+	if !same && a.page != nil && line > 0 {
+		chars, n := pageChars(a.page), 0
 		line = 0
-		for line < len(a.page.Chars) && n+a.page.Chars[line] <= pos.Chars {
-			n += a.page.Chars[line]
+		for line < len(chars) && n+chars[line] <= pos.Chars {
+			n += chars[line]
 			line++
 		}
 		if pos.Blank && line > 0 && a.page.Lines[line-1].Text == "" {

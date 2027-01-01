@@ -210,6 +210,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 }
 
 func (a *App) run(start core.Target) {
+	defer a.saveReading()
 	if start.URL != "" {
 		a.visit(start)
 	} else {
@@ -463,10 +464,10 @@ func (a *App) navigate(target string, fetch fetchFunc) {
 		return
 	}
 	a.saveSnap()
-	a.history.SetPosition(a.position())
+	a.leavePage()
 	if a.loadWith(target, fetch, loadOptions{}) {
 		a.history.Visit(a.res.FinalURL)
-		a.recordVisit(target)
+		a.resumeReading(target, a.recordVisit(target))
 		a.saveSnap()
 	}
 }
@@ -833,7 +834,7 @@ func (a *App) back() {
 	a.leaveInput()
 	doc := a.history.Doc()
 	a.saveSnap()
-	a.history.SetPosition(a.position())
+	a.leavePage()
 	u, _ := a.history.Back()
 	if a.moveInPage(doc, u) {
 		return
@@ -859,7 +860,7 @@ func (a *App) forward() {
 	a.leaveInput()
 	doc := a.history.Doc()
 	a.saveSnap()
-	a.history.SetPosition(a.position())
+	a.leavePage()
 	u, _ := a.history.Forward()
 	if a.moveInPage(doc, u) {
 		return

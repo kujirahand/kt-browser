@@ -274,6 +274,21 @@ KTB records the pages you open, so that you can find and reopen them even after 
   You can also use the search box on the list page.
 - `:clear-history` clears the whole history. Single entries cannot be removed. The back and forward history of the running KTB is kept.
 
+### Resuming where you left off
+
+When you leave a page or quit KTB, the reading position is saved in the history. Opening the same page again, even after a restart,
+shows it from that position. Press `g` to go to the top.
+
+- After the screen width changes, KTB counts the characters of the text to show the same place as closely as possible. The
+  main content / full page view is also restored.
+- A URL with `#...` goes to that place instead. Going back and forward and reloading work as before.
+- Positions are not saved for pages that are not recorded in the history. `:clear-history` removes them too. With
+  `save_history = false`, they are kept only until you quit.
+- The position may be off if the page has changed. If KTB ends without a quit command, for example because the terminal is
+  closed, the position of the page then shown is not saved.
+
+### Where the history is saved
+
 The history is saved in `~/.local/share/ktb/history.jsonl` (permissions `0600`). Set `KTB_HISTORY_FILE` to change the path.
 
 - The newest 2,000 entries are kept. The list shows up to 200, so use words to find older ones.

@@ -868,6 +868,11 @@ var messages = map[string][3]string{
 		"清除所有已保存的浏览历史",
 		"저장된 방문 기록을 모두 지우기",
 	},
+	"続きから表示（g で先頭へ）": {
+		"Showing where you left off (g: top)",
+		"已回到上次阅读的位置（按 g 回到开头）",
+		"지난번에 읽던 위치입니다(g: 맨 앞)",
+	},
 	"ブックマークの一覧": {
 		"List bookmarks",
 		"书签列表",

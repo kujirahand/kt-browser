@@ -67,29 +67,33 @@ func (s *visitStore) read(path string) ([]core.Visit, error) {
 	return core.ParseVisits(body)
 }
 
-// search は query に合う履歴を新しい順に返す。
-func (s *visitStore) search(query string) ([]core.Visit, error) {
+// search は query に合う履歴を、新しい順に limit 件まで返す。total は合うものの全件数。
+// URL の検査は1件ずつに時間がかかるので、一覧に出す分だけを調べる。そのため、limit 件を超えるときの total には、
+// 出さない URL も含まれることがある。
+func (s *visitStore) search(query string, limit int) (list []core.Visit, total int, err error) {
 	all := s.memory
 	if s.path != "" {
-		var err error
 		if all, err = s.read(s.path); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	var list []core.Visit
-	for _, v := range core.SearchVisits(all, query) {
+	found := core.SearchVisits(all, query)
+	for i, v := range found {
+		if len(list) == limit {
+			return list, limit + len(found) - i, nil
+		}
 		if recordableURL(v.URL) { // ファイルが書き換えられていても、認証情報を含む URL などは出さない
 			v.Title = cleanText(v.Title)
 			list = append(list, v)
 		}
 	}
-	return list, nil
+	return list, len(list), nil
 }
 
-// update は履歴を edit で書き換えて保存する。
-func (s *visitStore) update(edit func([]core.Visit) []core.Visit) error {
+// update は履歴を edit で書き換えて保存する。edit が false を返したら、変更がないので保存しない。
+func (s *visitStore) update(edit func([]core.Visit) ([]core.Visit, bool)) error {
 	if s.path == "" {
-		s.memory = edit(s.memory)
+		s.memory, _ = edit(s.memory)
 		return nil
 	}
 	path, err := resolveLink(s.path)
@@ -108,7 +112,11 @@ func (s *visitStore) update(edit func([]core.Visit) []core.Visit) error {
 	if err != nil {
 		return err
 	}
-	body, err := core.FormatVisits(edit(list))
+	list, changed := edit(list)
+	if !changed {
+		return nil
+	}
+	body, err := core.FormatVisits(list)
 	if err != nil {
 		return err
 	}
@@ -131,19 +139,81 @@ func (a *App) isApproved(target string) bool {
 
 // recordVisit は、target を開いて表示したページを閲覧履歴に残す。ブックマークと違って利用者が選んで残すものではないので、
 // 認証情報を含むかもしれない URL は黙って除く。送信を認めた URL は、転送先にも同じ内容が入りうるので、転送先も残さない。
-func (a *App) recordVisit(target string) {
+// 前に読んでいた位置を返す。なければゼロ値。
+func (a *App) recordVisit(target string) (pos core.Position) {
 	if _, builtin := builtinName(a.res.FinalURL); builtin || a.res.StatusCode >= 400 {
-		return
+		return pos
 	}
 	// 確かめるのは "#" 以降も含めた URL。"#access_token=…" があれば、ほかの部分にも秘密がありうる
 	if !recordableURL(a.res.FinalURL) || a.isApproved(target) || a.isApproved(a.res.FinalURL) {
-		return
+		return pos
 	}
 	v := core.Visit{Time: a.visits.now(), URL: withoutFragment(a.res.FinalURL), Title: cleanText(a.page.Title)}
-	err := a.visits.update(func(list []core.Visit) []core.Visit { return core.AddVisit(list, v) })
+	err := a.visits.update(func(list []core.Visit) ([]core.Visit, bool) {
+		list = core.AddVisit(list, v)
+		pos = list[len(list)-1].Position
+		return list, true
+	})
 	if err != nil && !a.visits.warned && !a.statusErr { // ページを開くたびに同じ失敗を知らせない
 		a.visits.warned = true
 		a.setError(i18n.T("閲覧履歴を保存できません: %v", err))
+	}
+	return pos
+}
+
+// leavePage は、別のページを開く前に、読んでいる位置を「戻る」と閲覧履歴のために記録する。
+func (a *App) leavePage() {
+	a.history.SetPosition(a.position())
+	a.saveReading()
+}
+
+// saveReading は、表示中のページの読書位置を閲覧履歴に保存する。履歴にないページは、記録しないと決めたものか、利用者が
+// 消したものなので加えない。失敗は recordVisit が知らせるので、ここでは知らせない。
+func (a *App) saveReading() {
+	if a.res == nil || a.page == nil || a.res.posted || a.res.StatusCode >= 400 {
+		return // エラーや送信の結果のページの位置で、同じ URL の本来のページの位置を上書きしない
+	}
+	if _, builtin := builtinName(a.res.FinalURL); builtin {
+		return
+	}
+	target, pos := withoutFragment(a.res.FinalURL), a.position()
+	pos.AtAnchor = false
+	if a.scroll == 0 {
+		pos = core.Position{}
+	}
+	_ = a.visits.update(func(list []core.Visit) ([]core.Visit, bool) {
+		for i := range list {
+			if list[i].URL == target && list[i].Position != pos {
+				list[i].Position = pos
+				return list, true
+			}
+		}
+		return list, false
+	})
+}
+
+// resumeReading は、target を開いて表示したページを、前に読んでいた位置 pos まで動かす。
+func (a *App) resumeReading(target string, pos core.Position) {
+	// "#..." で位置を指定して開いたら、見つからなくてもそちらを優先する。"#" だけなら先頭を指す
+	if pos.Line <= 0 || pos.Chars < 0 || strings.Contains(target, "#") || fragmentOf(a.res.FinalURL) != "" {
+		return
+	}
+	if pos.ContentOnly != a.contentOnly { // 読んでいたときの表示に戻さないと、位置がずれる
+		a.contentOnly = pos.ContentOnly
+		a.rerender()
+	}
+	pos.Line = min(pos.Line, len(a.page.Lines)) // ファイルが書き換えられているか、ページが短くなった
+	a.scrollTo(pos)
+	if a.scroll == 0 {
+		return
+	}
+	notice := a.status == "" || a.sel != nil && !a.statusErr && !a.page.Simplified // カーソルモードの説明よりは優先する
+	if a.sel != nil {                                                              // loadWith が先頭に置いたカーソルを、今の画面に置き直す
+		a.sel = nil
+		a.enterDefaultCursorMode()
+	}
+	if notice {
+		a.setStatus(i18n.T("続きから表示（g で先頭へ）"))
 	}
 }
 
@@ -177,7 +247,7 @@ func visitsQuery(target string) (string, bool) {
 }
 
 func (a *App) clearVisits() {
-	if err := a.visits.update(func([]core.Visit) []core.Visit { return nil }); err != nil {
+	if err := a.visits.update(func([]core.Visit) ([]core.Visit, bool) { return nil, true }); err != nil {
 		a.setError(i18n.T("閲覧履歴を消去できません: %v", err))
 		return
 	}
@@ -198,7 +268,7 @@ func (a *App) visitsPage(target, query string) *Result {
 	} else if a.visits.path == "" {
 		paragraph(i18n.T("この閲覧履歴は、終了すると消えます。"))
 	}
-	list, err := a.visits.search(query)
+	list, total, err := a.visits.search(query, maxShownVisits)
 	switch {
 	case err != nil:
 		paragraph(i18n.T("閲覧履歴を読み込めません: %v", err))
@@ -207,9 +277,9 @@ func (a *App) visitsPage(target, query string) *Result {
 	case len(list) == 0:
 		paragraph(i18n.T("閲覧履歴はありません。"))
 	default:
-		writeVisits(&b, list[:min(len(list), maxShownVisits)])
-		if len(list) > maxShownVisits {
-			paragraph(i18n.T("新しい %d 件だけを表示しています（全 %d 件）。:history 語句 で絞り込めます。", maxShownVisits, len(list)))
+		writeVisits(&b, list)
+		if total > len(list) {
+			paragraph(i18n.T("新しい %d 件だけを表示しています（全 %d 件）。:history 語句 で絞り込めます。", len(list), total))
 		}
 		paragraph(i18n.T(":clear-history と入力すると、閲覧履歴をすべて消去します。"))
 	}
