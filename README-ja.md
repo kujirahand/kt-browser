@@ -427,6 +427,9 @@ link = "blue"
 link_label_fg = "white"
 link_label_bg = "blue"
 
+[http]
+user_agent = "Mozilla/5.0 (compatible; ktb)"
+
 [bookmark]
 0 = {"title" = "example", "url" = "https://example.com", "memo" = "hoge"}
 ```
@@ -438,6 +441,7 @@ link_label_bg = "blue"
 | `[ui]` の `cursor_mode` | `true` にすると、ページを開いたときに[カーソルモード](#選択とコピー)で始める（既定は `false`） |
 | `[ui]` の `download_dir` | ダウンロードしたファイルの保存先フォルダー（既定は `~/Downloads`） |
 | `[color]` | [色の設定](#色の設定)。リンク文字とリンク番号の色 |
+| `[http]` の `user_agent` | HTTP リクエストで送る User-Agent（未指定時は KTB の既定値） |
 | `[bookmark]` | [ブックマーク](#ブックマーク) |
 
 - 環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/kt-browser/config.toml` を使います。別のファイルを使うには、

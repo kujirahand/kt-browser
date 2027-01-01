@@ -162,6 +162,7 @@ func Run(opts Options) error {
 	a.loadCursorMode()
 	a.loadColors()
 	a.loadDownloadDir()
+	a.loadUserAgent()
 	a.clipboard = systemClipboard(s)
 	a.browser = systemBrowser
 	if !opts.NoCache {
