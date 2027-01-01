@@ -405,6 +405,7 @@ return to the page you were reading.
 | `:theme`, `:theme NAME` | Switch to the next (named) [color theme](#color-settings) |
 | `:theme-list` | List the color themes |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
+| `:watch SECONDS` (e.g. `:watch 30`), `:watch off` | [Refresh](#auto-refresh) the current page at a fixed interval, or stop |
 | `:toc` | Show the [table of contents](#headings-and-table-of-contents) |
 | `:find TEXT` | [Find in page](#find-in-page) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
@@ -423,6 +424,18 @@ return to the page you were reading.
 | `:source` | Show the [source](#page-source) of the current page (HTML, JSON or XML) |
 | `:clear-cache` | Clear all saved cache entries |
 | `:q`, `:quit` | Quit |
+
+## Auto refresh
+
+Type `:watch 30` to reload the current page every 30 seconds. The interval can be from 5 to 86400 seconds (one day).
+While it is on, `[Refresh 30s]` is shown at the bottom of the screen.
+
+- To stop, press `Esc`, type `:watch off` or click `[Refresh 30s]`. It also stops when you move to another page.
+- Your place in the page is kept. If loading fails, the page stays as it is with an error, and KTB tries again at the next interval.
+- While you are typing, selecting or using find in page, and while a form has values you entered, KTB waits so that nothing is lost
+  (`[Refresh paused]` is shown).
+- Pages are refreshed with GET; submitted forms (POST) are not sent again. A URL opened after confirming possible credentials cannot be
+  refreshed automatically.
 
 ## Page source
 

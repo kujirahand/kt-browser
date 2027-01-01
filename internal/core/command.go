@@ -62,6 +62,14 @@ const (
 	CmdTOC
 	// CmdSource は表示中のページの HTML ソースを表示する。
 	CmdSource
+	// CmdWatch は表示中のページを一定の間隔で読み直す。
+	CmdWatch
+)
+
+// 自動更新の間隔の範囲。短すぎると閲覧先の負担になり、読み込み中は操作もできない。
+const (
+	minWatchSeconds = 5
+	maxWatchSeconds = 86400
 )
 
 // Command は解析済みのコマンド。
@@ -71,7 +79,9 @@ type Command struct {
 	Link  int    // CmdFollow・CmdURL・CmdUnbookmark・CmdCopy・CmdExternal・CmdDownload のときのリンク番号（1以上。省くと 0）
 	Field int    // CmdField と CmdFill のときの欄の番号（1以上）
 	Value string // CmdFill のときの値、CmdFind のときの語句、CmdBookmark のときのメモ、CmdHistory のときの絞り込む語句、CmdTheme のときの名前（どちらも省くと空）、CmdImage のときの "on" か "off"
-	Form  int    // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
+	// Seconds は CmdWatch のときの間隔。省くか "off"（Value に入る）なら 0。
+	Seconds int
+	Form    int // CmdSubmit のとき、画面に出ている何番目のフォームか（1以上）
 }
 
 // ParseCommand は ":q" ":open URL" ":12" などのコマンド文字列を解析する。
@@ -123,6 +133,18 @@ func ParseCommand(s string) (Command, error) {
 		return noArgs(CmdSource)
 	case "toc":
 		return noArgs(CmdTOC)
+	case "watch":
+		if len(args) == 0 {
+			return Command{Kind: CmdWatch}, nil
+		}
+		if len(args) == 1 && args[0] == "off" {
+			return Command{Kind: CmdWatch, Value: "off"}, nil
+		}
+		n, err := strconv.Atoi(args[0])
+		if len(args) > 1 || !isDigits(args[0]) || err != nil || n < minWatchSeconds || n > maxWatchSeconds {
+			return Command{}, i18n.Errorf(":watch には %d から %d までの秒数か off を指定してください（例: :watch 30）", minWatchSeconds, maxWatchSeconds)
+		}
+		return Command{Kind: CmdWatch, Seconds: n}, nil
 	case "theme-list":
 		return noArgs(CmdThemeList)
 	case "image":
