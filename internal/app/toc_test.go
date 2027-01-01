@@ -203,3 +203,55 @@ func TestHeadingRowsWithImages(t *testing.T) {
 		t.Errorf("先頭の行 = %d（画像 %d）, want %d", line, place, items[1].Line)
 	}
 }
+
+// 画面に収まるページでは、どの操作でもスクロールの位置が 0 のままなので、先頭へ戻したことを覚えておく。
+func TestMoveHeadingShortPage(t *testing.T) {
+	for name, home := range map[string]func(a *App){
+		"g":      func(a *App) { pressRune(a, 'g') },
+		"Home":   func(a *App) { pressKey(a, tcell.KeyHome) },
+		"PageUp": func(a *App) { pressKey(a, tcell.KeyPgUp) },
+	} {
+		a, _ := newFindApp(t, 40, 20, "<p>intro<h1>one</h1><h2>two</h2><h2>three</h2>")
+		pressRune(a, ']')
+		pressRune(a, ']')
+		if a.scroll != 0 || a.status != "見出し 2/3: two" {
+			t.Fatalf("scroll = %d, status = %q", a.scroll, a.status)
+		}
+		home(a)
+		pressRune(a, ']')
+		if a.status != "見出し 1/3: one" {
+			t.Errorf("%s の後: status = %q", name, a.status)
+		}
+	}
+}
+
+// 狭い画面でも、どの項目にもレベルと題名が見える。
+func TestTOCNarrow(t *testing.T) {
+	var b strings.Builder
+	for i := 1; i <= 6; i++ {
+		fmt.Fprintf(&b, "<h%d>題%d名前</h%d>", i, i, i)
+	}
+	a, s := newFindApp(t, 40, 12, b.String())
+	for w := 8; w <= 40; w++ {
+		s.SetSize(w, 12)
+		a.resize()
+		command(a, "toc")
+		if a.mode != modeTOC {
+			t.Fatalf("幅 %d: 目次を開けない: %q", w, a.status)
+		}
+		a.draw()
+		for i := 1; i <= 6; i++ {
+			row := rowText(s, i, w)
+			level := strings.Contains(row, strings.Repeat("#", i)+" ") || strings.Contains(row, fmt.Sprintf("h%d ", i))
+			if !level || !strings.Contains(row, "題") || !strings.Contains(row, fmt.Sprint(i)) {
+				t.Errorf("幅 %d: h%d の行 = %q", w, i, row)
+			}
+		}
+		a.leaveInput()
+	}
+	s.SetSize(7, 12)
+	a.resize()
+	if command(a, "toc"); a.mode != modeView || !strings.Contains(a.status, "幅") {
+		t.Errorf("幅 7: mode = %v, status = %q", a.mode, a.status)
+	}
+}

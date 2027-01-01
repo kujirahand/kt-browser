@@ -215,7 +215,8 @@ the first match below the top of the screen. The bottom bar shows the count, suc
 Press `]` to go to the next heading and `[` to go to the previous one. In the middle of a section, `[` returns to the heading of that
 section. The bottom bar shows the heading, such as `Heading 3/12: Title`.
 
-Type `:toc` to list the headings of the page in document order. The number of `#` marks and the indentation show the level.
+Type `:toc` to list the headings of the page in document order. The number of `#` marks and the indentation show the level
+(on a narrow screen, the indentation is reduced, or the level is shown as `h2`).
 
 | Key | Action |
 | --- | --- |

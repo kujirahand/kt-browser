@@ -12,17 +12,29 @@ type Heading struct {
 // Headings は表示した見出しを文書順に返す。描画した行から作るので、id のないものも含み、「本文のみ」で省いたものは含まない。
 func (p *Page) Headings() []Heading {
 	var list []Heading
-	for i := 0; i < len(p.Lines); i++ {
-		if !p.Lines[i].HeadingStart {
+	for i := 0; i < len(p.Lines); {
+		first := p.Lines[i]
+		if !first.HeadingStart {
+			i++
 			continue
 		}
-		start, level := i, p.Lines[i].Heading
-		for i+1 < len(p.Lines) && p.Lines[i+1].Heading == level && !p.Lines[i+1].HeadingStart { // 折り返しや <br> の続き
-			i++
+		h := Heading{Line: i, Level: first.Heading}
+		var words []string
+		col := first.HeadingMark // KTB が行頭に付けた記号は、題名に含めない
+		// 次の見出しまでの間にある同じ見出しの行を集める。<br><br> や <hr> で間が空いていることもある
+		for i == h.Line || i < len(p.Lines) && !p.Lines[i].HeadingStart {
+			if p.Lines[i].Heading != h.Level {
+				i++
+				continue
+			}
+			from := i
+			for i++; i < len(p.Lines) && p.Lines[i].Heading == h.Level && !p.Lines[i].HeadingStart; i++ {
+			}
+			text := SelectedText(p.Lines, TextPos{Line: from, Col: col}, TextPos{Line: i - 1, Col: LineEnd})
+			words, col = append(words, strings.Fields(text)...), 0
 		}
-		text := SelectedText(p.Lines, TextPos{Line: start}, TextPos{Line: i, Col: LineEnd})
-		text = strings.TrimPrefix(text, strings.Repeat("#", level)+" ") // KTB が行頭に付けた記号
-		list = append(list, Heading{Line: start, Level: level, Text: strings.Join(strings.Fields(text), " ")})
+		h.Text = strings.Join(words, " ")
+		list = append(list, h)
 	}
 	return list
 }

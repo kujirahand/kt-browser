@@ -118,6 +118,8 @@ type Line struct {
 	Heading int
 	// HeadingStart は、見出しの最初の行であることを示す。続けて並んだ見出しや、<br> で分けた見出しを数えるため。
 	HeadingStart bool
+	// HeadingMark は、HeadingStart の行の行頭に KTB が加えた "## " などの桁数。狭い画面では短くなる。
+	HeadingMark int
 
 	// Wrapped は、前の行を折り返した続きの行であることを示す。
 	Wrapped   bool
@@ -1183,6 +1185,9 @@ func (rd *renderer) flush() bool {
 		return false
 	}
 	lines, used, ok := wrapCellsTracked(cells, rd.width, rd.prefix, rd.indent, MaxLines-len(rd.lines), MaxCells-rd.cells, func(c cell, row, end int) { rd.recordCell(c, len(rd.lines)+row, end) })
+	if rd.newHead && len(lines) > 0 {
+		lines[0].HeadingMark = DisplayWidth(truncatePrefix(rd.prefix, rd.width))
+	}
 	rd.appendLines(lines...)
 	rd.cells += used
 	if !ok {
@@ -1388,6 +1393,21 @@ func truncateCells(cells []cell, width int) []cell {
 	return cells
 }
 
+// truncatePrefix は行頭文字列を、width 桁の行に本文を2桁は置ける長さに縮める。width が 0 なら、そのまま返す。
+func truncatePrefix(prefix string, width int) string {
+	if width <= 0 {
+		return prefix
+	}
+	w := 0
+	for i, r := range prefix {
+		w += RuneWidth(r)
+		if w > max(width-2, 0) {
+			return prefix[:i]
+		}
+	}
+	return prefix
+}
+
 // wrapCells は cells を width 桁で折り返す。空白の位置と全角文字の前後で改行でき、
 // 改行位置がない長い語は強制的に分割する。行は limit 行までしか作らず、達したら打ち切る。
 // 行頭文字列を含む表示幅の合計は cellLimit までとし、収まらない行が出たらそこで打ち切る。
@@ -1403,19 +1423,7 @@ func wrapCellsTracked(cells []cell, width int, first, rest string, limit, cellLi
 	if limit <= 0 {
 		return nil, 0, true
 	}
-	if width > 0 {
-		truncatePrefix := func(prefix string) string {
-			w := 0
-			for i, r := range prefix {
-				w += RuneWidth(r)
-				if w > max(width-2, 0) {
-					return prefix[:i]
-				}
-			}
-			return prefix
-		}
-		first, rest = truncatePrefix(first), truncatePrefix(rest)
-	}
+	first, rest = truncatePrefix(first, width), truncatePrefix(rest, width)
 	firstW, restW := DisplayWidth(first), DisplayWidth(rest)
 	var rows [][]cell
 	var gaps []bool // その行の前で空白を省いたか

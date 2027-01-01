@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -181,6 +182,15 @@ func (a *App) handleTOCMouse(ev *tcell.EventMouse, pressed bool) {
 	}
 }
 
+// tocPrefix は、幅 w の目次でレベルを表す行頭の文字を返す。題名が隠れないよう、幅の半分までに収める。
+func tocPrefix(level, w int) string {
+	mark := strings.Repeat("#", level) + " "
+	if w < 2*len("###### ") { // どのレベルも同じ書き方にそろえる
+		mark = fmt.Sprintf("h%d ", level)
+	}
+	return strings.Repeat(" ", max(min(2*(level-1), w/2-len(mark)), 0)) + mark
+}
+
 // drawTOC は目次を、本文の場所に描く。レベルは、本文の見出しと同じ "#" の数と字下げで表す。
 func (a *App) drawTOC(top, bottom, w int) {
 	a.updateTOC()
@@ -200,7 +210,7 @@ func (a *App) drawTOC(top, bottom, w int) {
 			style = a.theme.selection
 			a.fillRow(y, w, style)
 		}
-		a.drawText(0, y, w, strings.Repeat("  ", h.Level-1)+strings.Repeat("#", h.Level)+" "+h.Text, style)
+		a.drawText(0, y, w, tocPrefix(h.Level, w)+h.Text, style)
 		a.addHit(y, 0, w, func() { a.chooseTOC(i) })
 	}
 }

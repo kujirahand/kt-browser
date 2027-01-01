@@ -1077,7 +1077,15 @@ func (a *App) bodyHeight() int {
 	return bottom - top
 }
 
+func (a *App) scrollTop() {
+	a.scroll = 0
+	a.heading = headingMark{}
+}
+
 func (a *App) scrollBy(n int) {
+	if height := a.bodyHeight(); n <= -height || n >= height {
+		a.heading = headingMark{} // 端で画面が動かなくても、見出しの移動は画面の先頭から数え直す
+	}
 	a.scroll += n
 	a.clampScroll()
 }
@@ -1125,12 +1133,10 @@ func (a *App) enterCommandMode() {
 func (a *App) inputFits(m mode) bool {
 	w, h := a.screen.Size()
 	switch m {
-	case modeURL, modeField, modeFind:
+	case modeURL, modeField, modeFind, modeTOC:
 		return h > 2 && w >= 8
 	case modeCommand:
 		return h > 3 && w >= 4
-	case modeTOC:
-		return h > 2 && w >= 4
 	case modeConfirm:
 		return h > 2 && w >= a.confirmWidth()
 	case modeEditor:
@@ -1141,7 +1147,7 @@ func (a *App) inputFits(m mode) bool {
 
 func (a *App) inputMissingDimension(m mode) string {
 	w, _ := a.screen.Size()
-	if ((m == modeURL || m == modeField || m == modeFind) && w < 8) || ((m == modeCommand || m == modeTOC) && w < 4) || (m == modeConfirm && w < a.confirmWidth()) || (m == modeEditor && w < minEditorWidth) {
+	if ((m == modeURL || m == modeField || m == modeFind || m == modeTOC) && w < 8) || (m == modeCommand && w < 4) || (m == modeConfirm && w < a.confirmWidth()) || (m == modeEditor && w < minEditorWidth) {
 		return i18n.T("幅")
 	}
 	return i18n.T("高さ")
@@ -1312,7 +1318,7 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 	case tcell.KeyPgDn:
 		a.scrollBy(page)
 	case tcell.KeyHome:
-		a.scroll = 0
+		a.scrollTop()
 	case tcell.KeyEnd:
 		a.scrollBy(1 << 30)
 	case tcell.KeyLeft:
@@ -1334,7 +1340,7 @@ func (a *App) handleViewKey(ev *tcell.EventKey) {
 		case 'l', ' ':
 			a.scrollBy(page)
 		case 'g':
-			a.scroll = 0
+			a.scrollTop()
 		case ']':
 			a.moveHeading(1)
 		case '[':
