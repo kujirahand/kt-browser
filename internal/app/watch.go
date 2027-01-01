@@ -94,7 +94,7 @@ func (a *App) watchDue() bool { return !time.Now().Before(a.watch.next) }
 func (a *App) watchBusy() bool {
 	s := a.selecting()
 	return a.mode != modeView || a.digits != "" || a.paste.active || a.drag.down || len(a.queued) > 0 ||
-		s != nil && s.active || a.find.query != "" || len(a.formValues) > 0
+		s != nil && s.active || a.find.query != "" || a.imageShow || len(a.formValues) > 0
 }
 
 // autoReload は読んでいる位置を保ってページを読み直す。利用者の操作ではないので、送信の承認は使わない。

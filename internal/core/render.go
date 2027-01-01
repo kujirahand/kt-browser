@@ -60,6 +60,9 @@ type Page struct {
 	// Images は表示する画像。RenderWithImages で描画したときだけ入り、Line の昇順に並ぶ。
 	Images []Image
 
+	// ImageDigits は画像の番号の表示桁数。番号を付けた画像が9種類までなら 1、10種類以上なら 2。
+	ImageDigits int
+
 	// Chars は Lines の行ごとの本文の文字数。空白・行頭の記号・リンク番号・画像の説明は数えない。
 	// 画像の ON/OFF で説明の行が増減しても、先頭からの合計を比べれば同じ本文の位置が分かる。
 	// 簡易表示のときは nil。
@@ -112,6 +115,7 @@ type Line struct {
 	Text   string
 	Links  []LinkSpan
 	Fields []LinkSpan // フォームの欄の範囲。Index は欄の番号
+	Images []LinkSpan // 画像の番号 "m1" の範囲。RenderOptions.ImageNumbers のときだけ入る
 
 	// Heading は見出しの行のレベル（<h1> なら 1）。見出しでなければ 0。
 	// 本文が "# " で始まることもあるので、Text の行頭では見分けない。
@@ -144,8 +148,31 @@ type Link struct {
 
 // Image はページ内の画像。画像は Lines[Line] のすぐ下に表示する。
 type Image struct {
-	URL  string
-	Line int
+	URL    string
+	Line   int
+	Alt    string
+	Number int // 画面に出した番号 "m1" の数。同じ URL の画像は同じ番号になる。番号が見えなければ 0
+}
+
+// imageLabel は画像の番号の表示を返す。10枚以上あるページでは "m01" のように桁をそろえ、数字だけで入力が終わるようにする。
+func (rd *renderer) imageLabel(number int) string {
+	return fmt.Sprintf("m%0*d", rd.imageDigits, number)
+}
+
+// NumberedImage は番号 number の画像を返す。画面に出ていない番号なら false を返す。
+func (p *Page) NumberedImage(number int) (Image, bool) {
+	var found Image
+	for _, img := range p.Images {
+		if img.Number == number && number > 0 && (found.Number == 0 || found.Alt == "") {
+			found = img // 同じ画像が並ぶときは、説明のあるものを使う
+		}
+	}
+	return found, found.Number > 0
+}
+
+// HasNumberedImage は画面に番号の出ている画像があるかどうかを返す。
+func (p *Page) HasNumberedImage() bool {
+	return slices.ContainsFunc(p.Images, func(img Image) bool { return img.Number > 0 })
 }
 
 // cell は描画前の1文字。link はリンク番号（0 ならリンク外）。
@@ -158,6 +185,7 @@ type cell struct {
 	// fieldLabel は欄の番号。値が "F1" で始まる行と見分けるため、label とは別に印を付ける
 	fieldLabel bool
 	image      bool // 画像の説明（リンク内で代わりに表示する alt を含む）
+	imageNo    int  // 画像の番号 "m1" の部分なら、その数
 }
 
 type renderer struct {
@@ -183,9 +211,11 @@ type renderer struct {
 	pushed       int
 	linkSeqs     []int // links[i] のアンカー候補の通し番号
 
-	inImage    bool // 画像の説明を追加している
-	showImages bool // <img> の説明を表示し、images に記録する
-	images     []Image
+	inImage     bool // 画像の説明を追加している
+	showImages  bool // <img> の説明を表示し、images に記録する
+	images      []Image
+	numbers     bool // 画像に番号を付ける
+	imageDigits int  // 画像の番号をそろえる桁数（imageLabel を参照）
 
 	forms     []Form
 	fieldRefs map[*html.Node]FieldRef
@@ -193,8 +223,8 @@ type renderer struct {
 	fields    []FieldRef // 番号を付けた欄
 	anchors   anchorMarks
 
-	pendingImages []string            // 説明を出したが、まだ下に置く行が決まっていない画像の URL
-	imageURLs     map[string]bool     // 記録した画像の URL（MaxImages 種類まで）
+	pendingImages []Image             // 説明を出したが、まだ下に置く行が決まっていない画像
+	imageURLs     map[string]int      // 記録した画像の URL（MaxImages 種類まで）と番号
 	imageTags     int                 // URL を調べた <img> の数
 	dataTables    map[*html.Node]bool // 調べた表が、データの表かどうか
 	plainTables   bool
@@ -252,7 +282,9 @@ type RenderOptions struct {
 	Images      bool // RenderWithImages と同じ
 	Width       int
 	Values      FormValues // フォームの欄に入れた値
-	WrapPre     bool       // <pre> の長い行を Width で折り返す。false なら、画面の右端から先は見えない
+	// ImageNumbers は、画像の説明の前に "m1" のような番号を付ける。Images も true のときだけ働く
+	ImageNumbers bool
+	WrapPre      bool // <pre> の長い行を Width で折り返す。false なら、画面の右端から先は見えない
 
 	plainTables bool // 表の列をそろえない（簡易描画と比べるテスト用）
 }
@@ -298,9 +330,9 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	// 回数または処理量の上限に達したらリンクなしで描き直す。
 	disabled := map[int]bool{}
 	dataTables := map[*html.Node]bool{}
-	linkDigits := minLinkDigits
+	linkDigits, imageDigits := minLinkDigits, 1
 	newRenderer := func() *renderer {
-		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images,
+		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images, numbers: opts.ImageNumbers, imageDigits: imageDigits,
 			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables, wrapPre: opts.WrapPre}
 	}
 	var rd *renderer
@@ -323,9 +355,16 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 		if len(missing) == 0 {
 			// リンクの数は描き終えるまで分からない。桁数が変わると折り返しも変わるので、番号だけの
 			// 置き換えでは済まず、3桁で描き直す。大きなページでリンクが無効にならないよう、
-			// 捨てる描画の処理量は数えない（描き直しは1回だけなので、処理量は2倍までに収まる）。
-			if linkDigits == minLinkDigits && len(rd.links) > 99 {
-				linkDigits = 3
+			// 捨てる描画の処理量は数えない（リンクと画像の番号で1回ずつまでなので、処理量は3倍までに収まる）。
+			moreLinks := linkDigits == minLinkDigits && len(rd.links) > 99
+			moreImages := imageDigits == 1 && rd.numbers && len(rd.imageURLs) > 9
+			if moreLinks || moreImages {
+				if moreLinks {
+					linkDigits = 3
+				}
+				if moreImages {
+					imageDigits = 2
+				}
 				workBudget = workBefore
 				totalCells -= rd.pushed
 				pass--
@@ -338,15 +377,17 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 			disabled[seq] = true
 		}
 	}
-	if !consistent {
+	for !consistent {
 		rd = newRenderer()
 		rd.disableAll = true
 		rd.addRootAnchors(root)
 		rd.walkChildren(root)
 		rd.flush()
 		lines = trimLines(rd.lines)
+		consistent = imageDigits > 1 || !rd.numbers || len(rd.imageURLs) <= 9
+		imageDigits = 2
 	}
-	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, LinkDigits: linkDigits, Images: rd.placedImages(lines), Chars: rd.lineChars(lines), Anchors: rd.lineAnchors(lines),
+	return &Page{Title: extractTitle(doc), Lines: lines, Links: rd.links, LinkDigits: linkDigits, ImageDigits: rd.imageDigits, Images: rd.placedImages(lines), Chars: rd.lineChars(lines), Anchors: rd.lineAnchors(lines),
 		Forms: forms, Fields: rd.shownFields(lines)}, nil
 }
 
@@ -401,10 +442,21 @@ func (rd *renderer) placedImages(lines []Line) []Image {
 	if len(rd.images) == 0 {
 		return nil
 	}
+	shown := map[int]bool{} // 番号が1行で完全に出ている画像。見えない番号で開けないようにする（shownFields と同じ）
+	for _, line := range lines {
+		for _, sp := range line.Images {
+			if sp.Label >= len(rd.imageLabel(sp.Index)) && (rd.width <= 0 || sp.End <= rd.width) {
+				shown[sp.Index] = true
+			}
+		}
+	}
 	skipped := rd.leadingBlanks()
 	var images []Image
 	for _, img := range rd.images {
 		img.Line -= skipped
+		if !shown[img.Number] {
+			img.Number = 0
+		}
 		if img.Line >= 0 && img.Line < len(lines) {
 			images = append(images, img)
 		}
@@ -761,13 +813,24 @@ func (rd *renderer) image(n *html.Node) {
 		return
 	}
 	alt = strings.Join(strings.Fields(alt), " ")
+	target, ok := rd.imageURL(n)
+	number := rd.imageURLs[target]
+	if ok && rd.numbers {
+		label := rd.imageLabel(number)
+		if len(rd.runs)+len(label) <= maxParagraphCells {
+			for _, r := range label {
+				rd.push(cell{r: r, image: true, imageNo: number})
+			}
+			rd.skipSpace = false
+		}
+	}
 	if alt == "" {
 		rd.imageText(i18n.T("[画像]"))
 	} else {
 		rd.imageText(i18n.T("[画像: %s]", alt))
 	}
-	if target, ok := rd.imageURL(n); ok {
-		rd.pendingImages = append(rd.pendingImages, target)
+	if ok {
+		rd.pendingImages = append(rd.pendingImages, Image{URL: target, Alt: alt, Number: number})
 	}
 }
 
@@ -796,14 +859,14 @@ func (rd *renderer) imageURL(n *html.Node) (string, bool) {
 		if !ok {
 			continue
 		}
-		if !rd.imageURLs[target] {
+		if rd.imageURLs[target] == 0 {
 			if len(rd.imageURLs) >= MaxImages {
 				return "", false
 			}
 			if rd.imageURLs == nil {
-				rd.imageURLs = make(map[string]bool)
+				rd.imageURLs = make(map[string]int)
 			}
-			rd.imageURLs[target] = true
+			rd.imageURLs[target] = len(rd.imageURLs) + 1
 		}
 		return target, true
 	}
@@ -821,8 +884,9 @@ func (rd *renderer) placeImages() {
 		line--
 	}
 	if line >= 0 {
-		for _, target := range rd.pendingImages {
-			rd.images = append(rd.images, Image{URL: target, Line: line})
+		for _, img := range rd.pendingImages {
+			img.Line = line
+			rd.images = append(rd.images, img)
 		}
 	}
 	rd.pendingImages = nil
@@ -1378,6 +1442,12 @@ func unbrokenLabelWidth(cells []cell, idx int) int {
 			w += RuneWidth(cells[j].r)
 		}
 		return w
+	case c.imageNo != 0 && (idx == 0 || cells[idx-1].imageNo != c.imageNo):
+		w := 0
+		for j := idx; j < len(cells) && cells[j].imageNo == c.imageNo; j++ {
+			w += RuneWidth(cells[j].r)
+		}
+		return w
 	}
 	return 0
 }
@@ -1584,7 +1654,7 @@ func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {
 	var b strings.Builder
 	b.WriteString(prefix)
 	col := DisplayWidth(prefix)
-	var links, fields spanBuilder
+	var links, fields, images spanBuilder
 	for _, c := range cells {
 		w := RuneWidth(c.r)
 		if record != nil {
@@ -1592,10 +1662,11 @@ func toLineTracked(prefix string, cells []cell, record func(cell, int)) Line {
 		}
 		links.add(c.r, c.link, col, w, c.label)
 		fields.add(c.r, c.field, col, w, c.fieldLabel)
+		images.add(c.r, c.imageNo, col, w, true)
 		b.WriteRune(c.r)
 		col += w
 	}
-	return Line{Text: b.String(), Links: links.spans, Fields: fields.spans}
+	return Line{Text: b.String(), Links: links.spans, Fields: fields.spans, Images: images.spans}
 }
 
 // spanBuilder は1行の中の、同じ番号が続く範囲を集める。範囲の末尾の空白は含めない。

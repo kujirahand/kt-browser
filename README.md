@@ -190,6 +190,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `[` / `]` | Go to the previous / next [heading](#headings-and-table-of-contents) |
 | two digits (e.g. `0` `7`) | Follow link `07`. On pages with 100 or more links, numbers are shown as `001`, so type three digits (e.g. `0` `0` `7`). A non-digit key cancels. For links numbered 1000 or higher, use `:NUMBER` |
 | `f` then a number (e.g. `f` `1`) | Operate form field `F1` (same as clicking it). When a longer number is possible, as with `1` on a page with 12 fields, press `Enter` to accept. Any other key cancels |
+| `m` and a number (e.g. `m` `1`) | [Enlarge image `m1`](#enlarge-and-save-images), only while images are numbered with `:image-show` |
 | `/` | [Find in page](#find-in-page) |
 | `a` | Toggle [cursor mode](#select-and-copy): move the cursor to choose where to start selecting, or press `Enter` on a link or form field to open or operate it |
 | `v` / `V` | Start [selecting](#select-and-copy) characters / lines |
@@ -402,6 +403,7 @@ return to the page you were reading.
 | `:toggle` | Toggle main content only / full page |
 | `:wrap` | Toggle wrapping of long lines in `<pre>` |
 | `:image on`, `:image off` | Turn images on / off |
+| `:image-show` | Number the images to [enlarge or save one](#enlarge-and-save-images) (enter it again to hide the numbers) |
 | `:theme`, `:theme NAME` | Switch to the next (named) [color theme](#color-settings) |
 | `:theme-list` | List the color themes |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
@@ -432,7 +434,7 @@ While it is on, `[Refresh 30s]` is shown at the bottom of the screen.
 
 - To stop, press `Esc`, type `:watch off` or click `[Refresh 30s]`. It also stops when you move to another page.
 - Your place in the page is kept. If loading fails, the page stays as it is with an error, and KTB tries again at the next interval.
-- While you are typing, selecting or using find in page, and while a form has values you entered, KTB waits so that nothing is lost
+- While you are typing, selecting, using find in page or [numbering images](#enlarge-and-save-images), and while a form has values you entered, KTB waits so that nothing is lost
   (`[Refresh paused]` is shown).
 - Pages are refreshed with GET; submitted forms (POST) are not sent again. A URL opened after confirming possible credentials cannot be
   refreshed automatically.
@@ -622,6 +624,24 @@ In other terminals the page is shown as text only, and images are not fetched.
   contain credentials are not fetched.
 - Inside tmux, images are shown only when tmux supports Sixel, and the terminal
   running tmux must support it too.
+
+### Enlarge and save images
+
+Type `:image-show` to put numbers such as `m1` and `m2` before the image descriptions. Press `m` `1`, or click the number, to show that
+image as large as fits on the screen. Its description (`alt`) is shown below it.
+
+| Key | Action |
+| --- | --- |
+| `d` | Save the image to the [download folder](#configuration-file) |
+| `Esc`, `q` | Close the image and return to the same place |
+
+- On pages with 10 or more different images, numbers are shown as `m01`, so type two digits: `m` `0` `1`.
+- The numbers stay after you close the image, so you can pick another one. Press `Esc` or type `:image-show` to hide them. They also
+  disappear when you move to another page.
+- In terminals without image support, you can still pick an image by number to read its description or save it.
+- When images are off, only the image you pick is fetched and shown.
+- Up to 50 different images are numbered per page. Repeated images share one number.
+- Images longer than 1,200 pixels on a side are shrunk to 1,200 pixels for display. The original image is saved.
 
 ## Display language
 

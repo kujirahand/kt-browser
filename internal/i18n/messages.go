@@ -269,6 +269,66 @@ var messages = map[string][3]string{
 		"已开启图片",
 		"이미지를 켰습니다",
 	},
+	"このページに番号を付けられる画像はありません": {
+		"There are no images to number on this page",
+		"此页面没有可编号的图片",
+		"이 페이지에는 번호를 붙일 이미지가 없습니다",
+	},
+	"画像の番号を入力（%s などで拡大、Esc 終了）": {
+		"Type an image number to enlarge it (such as %s, Esc to finish)",
+		"输入图片编号（如 %s）放大，Esc 结束",
+		"이미지 번호를 입력하세요 (%s 등으로 확대, Esc 종료)",
+	},
+	"画像の番号を消しました": {
+		"Image numbers hidden",
+		"已隐藏图片编号",
+		"이미지 번호를 숨겼습니다",
+	},
+	"画像の番号: %s_": {
+		"Image number: %s_",
+		"图片编号：%s_",
+		"이미지 번호: %s_",
+	},
+	"画像の番号の入力を取り消しました": {
+		"Image number canceled",
+		"已取消输入图片编号",
+		"이미지 번호 입력을 취소했습니다",
+	},
+	"画像 m%d はありません": {
+		"There is no image m%d",
+		"没有图片 m%d",
+		"이미지 m%d이(가) 없습니다",
+	},
+	"画像 m%d": {
+		"Image m%d",
+		"图片 m%d",
+		"이미지 m%d",
+	},
+	"画像を読み込み中": {
+		"Loading the image",
+		"正在加载图片",
+		"이미지를 불러오는 중",
+	},
+	"この画像は表示できません": {
+		"This image cannot be shown",
+		"无法显示此图片",
+		"이 이미지는 표시할 수 없습니다",
+	},
+	"[d]ダウンロード": {
+		"[d]Download",
+		"[d]下载",
+		"[d]다운로드",
+	},
+	"画像に番号 m1 などを付け、選んだ画像を拡大・保存": {
+		"Number the images (m1, ...) to enlarge or save one",
+		"为图片编号（m1 等），放大或保存所选图片",
+		"이미지에 m1 등의 번호를 붙여 선택한 이미지를 확대·저장",
+	},
+	"画像 m1 の拡大（:image-show で番号を付けている間）": {
+		"Enlarge image m1 (while numbered with :image-show)",
+		"放大图片 m1（用 :image-show 编号期间）",
+		"이미지 m1 확대 (:image-show로 번호를 붙인 동안)",
+	},
 	"画像をOFFにしました": {
 		"Images turned OFF",
 		"已关闭图片",
