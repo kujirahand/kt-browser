@@ -126,3 +126,43 @@ func TestEveryColorSettingWorks(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeList(t *testing.T) {
+	a, s, tr := newStartApp(t, 80, 24)
+	inUse := func() string {
+		t.Helper()
+		var names []string
+		for _, line := range strings.Split(bodyText(a), "\n") {
+			if strings.Contains(line, "（使用中）") {
+				names = append(names, strings.Fields(strings.Trim(line, "| "))[0])
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	command(a, "theme-list")
+	a.draw()
+	if a.res.FinalURL != themesURL || a.statusErr || !strings.HasPrefix(rowText(s, 0, 80), "kt-browser | 配色の一覧") {
+		t.Fatalf("url = %q, status = %q", a.res.FinalURL, a.status)
+	}
+	for _, p := range presets {
+		if help := themeHelp(p.name); help == "" || !strings.Contains(bodyText(a), p.name) || !strings.Contains(bodyText(a), help) {
+			t.Errorf("一覧に %s がない:\n%s", p.name, bodyText(a))
+		}
+	}
+	if got := inUse(); got != "default" {
+		t.Errorf("使用中 = %q", got)
+	}
+	command(a, "theme sepia") // 一覧を見ながら切り替えたとき
+	if got := inUse(); got != "sepia" {
+		t.Errorf("使用中 = %q", got)
+	}
+	command(a, "help") // 別のページで切り替えて戻ったとき
+	command(a, "theme dark")
+	a.back()
+	if got := inUse(); a.res.FinalURL != themesURL || got != "dark" {
+		t.Errorf("url = %q, 使用中 = %q", a.res.FinalURL, got)
+	}
+	if len(tr.sent) != 0 {
+		t.Errorf("通信した: %v", tr.sent)
+	}
+}

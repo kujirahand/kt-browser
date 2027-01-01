@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"fmt"
+	"html"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,7 +54,51 @@ func (a *App) switchTheme(name string) {
 		a.setError(i18n.T("テーマは %s から選んでください", strings.Join(names, ", ")))
 		return
 	}
+	if a.res != nil && withoutFragment(a.res.FinalURL) == themesURL {
+		a.res = a.themesPage() // 一覧の「使用中」を移す
+		a.rerender()
+	}
 	a.setStatus(i18n.T("テーマ: %s", a.themeName))
+}
+
+// themesPage は、選べる配色の一覧を HTML で作る。
+func (a *App) themesPage() *Result {
+	var rows [][2]string
+	for _, p := range presets {
+		help := themeHelp(p.name)
+		if p.name == a.themeName {
+			help = i18n.T("%s（使用中）", help)
+		}
+		rows = append(rows, [2]string{p.name, help})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "<main><h1>%s</h1>", html.EscapeString(i18n.T("配色の一覧")))
+	writeHelpTable(&b, i18n.T("名前"), i18n.T("配色"), rows)
+	for _, s := range []string{
+		i18n.T(":theme sepia のように入力すると、その配色に切り替えます。:theme だけなら、次の配色にします。"),
+		i18n.T("起動時の配色は、設定ファイルの [color] に theme = \"sepia\" のように書きます。"),
+	} {
+		fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(s))
+	}
+	b.WriteString("</main>")
+	return htmlResult(themesURL, b.String())
+}
+
+// themeHelp は配色の説明を返す。変えたら README の表も直す。
+func themeHelp(name string) string {
+	switch name {
+	case "default":
+		return i18n.T("本文の文字と背景を端末の色のままにする")
+	case "light":
+		return i18n.T("白い背景")
+	case "dark":
+		return i18n.T("暗い背景")
+	case "soft":
+		return i18n.T("明暗の差を抑えた、暗い灰色の背景")
+	case "sepia":
+		return i18n.T("紙のような、セピア調の背景")
+	}
+	return ""
 }
 
 // parseColor は色名（"blue" など）、"#rrggbb"・"#rgb"、256色番号（"0"〜"255"）、"default" を tcell.Color に変換する。

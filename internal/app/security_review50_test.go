@@ -120,8 +120,13 @@ func TestReview50OpenCandidateClearsTruncation(t *testing.T) {
 		t.Fatal("expected truncation")
 	}
 	a.draw()
-	x := strings.Index(rowText(s, 21, 80), "[open]")
-	a.handleMouse(tcell.NewEventMouse(x, 21, tcell.Button1, 0))
+	y := 0
+	for !strings.Contains(rowText(s, y, 80), ":open URL") {
+		if y++; y == 24 {
+			t.Fatal("一覧に open がない")
+		}
+	}
+	a.handleMouse(tcell.NewEventMouse(1, y, tcell.Button1, 0))
 	if a.inputTruncated || string(a.input) != "open " {
 		t.Fatalf("input = %q, truncated = %v", string(a.input), a.inputTruncated)
 	}

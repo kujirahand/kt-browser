@@ -22,9 +22,9 @@ func TestHelpCommand(t *testing.T) {
 		t.Errorf("上部バー = %q", got)
 	}
 	text := bodyText(a)
-	for _, c := range commandCandidates {
-		if !strings.Contains(text, ":"+c) {
-			t.Errorf("一覧に :%s がない", c)
+	for _, c := range commandTable() {
+		if !strings.Contains(text, c.usage) {
+			t.Errorf("一覧に %s がない", c.usage)
 		}
 	}
 	for _, key := range []string{"Ctrl+L", "b, ←, Ctrl+P", "n, →, Ctrl+N", "Ctrl+R", "Ctrl+T", "Ctrl+G", "Ctrl+Q", "Home / End", "Esc"} {
@@ -43,10 +43,10 @@ func TestHelpCandidate(t *testing.T) {
 	a, s, tr := newStartApp(t, 20, 24)
 	a.enterCommandMode()
 	a.draw()
-	if row := rowText(s, 21, 20); !strings.HasPrefix(row, "[help]") {
+	if row := rowText(s, 14, 20); !strings.HasPrefix(row, " :help") {
 		t.Fatalf("候補 = %q", row)
 	}
-	a.handleMouse(tcell.NewEventMouse(1, 21, tcell.Button1, 0))
+	a.handleMouse(tcell.NewEventMouse(1, 14, tcell.Button1, 0))
 	if a.mode != modeView || a.res.FinalURL != helpURL || len(tr.sent) != 0 {
 		t.Errorf("mode = %v, url = %q, sent = %v", a.mode, a.res.FinalURL, tr.sent)
 	}

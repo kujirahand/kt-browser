@@ -153,7 +153,7 @@ bottom bar shows `[Main only]` or `[Full page]`; clicking it toggles the mode.
 | `Ctrl+N`, `n`, `→` | Forward (during [find in page](#find-in-page), `n` goes to the next match) |
 | `Ctrl+R` | Reload |
 | `Ctrl+T` | Toggle main content only / full page |
-| `Ctrl+G`, `Ctrl+I` | Turn images on / off |
+| `Ctrl+G` | Turn images on / off |
 | `w` | Toggle wrapping of long lines in `<pre>` |
 | `Esc` | Cancel input and return to the page. Ends find in page. Cancels loading |
 | `k` / `j`, `↑` / `↓` | Scroll one line |
@@ -333,7 +333,14 @@ Links in pages are never confirmed: those that look like they contain credential
 ## Commands
 
 Type `:` then a command and press `Enter`. The leading `:` is optional.
-Pressing `:` shows the available commands. Type `:help`, or click `[help]`, to list all keys and commands. Go back to
+Pressing `:` lists the commands with descriptions, and the list narrows as you type (on a short screen, only the names are shown on one
+line). Click a command to run it; if it needs an argument, you can type the rest.
+
+Press `Tab` to complete a command name (`:his` becomes `:history`). If several commands match, the part they share is filled in, and
+pressing `Tab` again goes through them. `Shift+Tab` goes backward. For `:theme` and `:image`, the argument is completed too. Completion
+only fills in text; press `Enter` to run the command.
+
+Type `:help` to show all keys and commands as a page. Go back to
 return to the page you were reading.
 
 | Command | Action |
@@ -344,7 +351,9 @@ return to the page you were reading.
 | `:reload` | Reload |
 | `:toggle` | Toggle main content only / full page |
 | `:wrap` | Toggle wrapping of long lines in `<pre>` |
+| `:image on`, `:image off` | Turn images on / off |
 | `:theme`, `:theme NAME` | Switch to the next (named) [color theme](#color-settings) |
+| `:theme-list` | List the color themes |
 | `:open URL`, `:o URL` | Open a URL (or search, e.g. `:open go language`) |
 | `:find TEXT` | [Find in page](#find-in-page) |
 | `:NUMBER` (e.g. `:12`, `:123`) | Follow the link with that number |
@@ -523,7 +532,7 @@ In other terminals the page is shown as text only, and images are not fetched.
   or 25 megapixels, or smaller than 32 pixels on either side, are not shown.
 - Images are shrunk to fit the screen width (up to 200 columns) and 20 rows.
   Images in a table are shown below the table.
-- Opening a page also connects to the sites that host its images. Use `Ctrl+G` or
+- Opening a page also connects to the sites that host its images. Use `Ctrl+G`, `:image off`, or
   `--no-images` to turn images off; `[Images OFF]` is then shown in the bottom bar.
 - Credentials in image URLs are not sent, and image URLs that look like they
   contain credentials are not fetched.
@@ -591,7 +600,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 ### Color settings
 
 Type `:theme` while browsing to switch to the next color theme, or choose one by name, as in `:theme sepia`. The change lasts until you
-quit. To choose the theme used at startup, set `theme` in `[color]`.
+quit. Type `:theme-list` to see the themes and which one is in use. To choose the theme used at startup, set `theme` in `[color]`.
 
 | Name | Colors |
 | --- | --- |

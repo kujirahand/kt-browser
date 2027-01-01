@@ -196,13 +196,19 @@ func TestCommandCandidates(t *testing.T) {
 	a.leaveInput()
 	a.enterCommandMode()
 	a.draw()
-	row := rowText(s, 21, 80)
-	for _, c := range []string{"[open]", "[fill]", "[submit]", "[q]"} {
-		if !strings.Contains(row, c) {
+	for i, c := range []string{":help", ":open URL", ":find", ":back"} {
+		if row := rowText(s, 14+i, 80); !strings.HasPrefix(row, " "+c) {
 			t.Errorf("候補に %s がない: %q", c, row)
 		}
 	}
-	a.handleMouse(tcell.NewEventMouse(strings.Index(row, "[fill]")+1, 21, tcell.Button1, 0))
+	for _, r := range "fi" {
+		a.handleKey(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+	}
+	a.draw()
+	if row := rowText(s, 21, 80); !strings.HasPrefix(row, " :fill") {
+		t.Fatalf("絞り込んだ候補 = %q", row)
+	}
+	a.handleMouse(tcell.NewEventMouse(1, 21, tcell.Button1, 0))
 	if a.mode != modeCommand || string(a.input) != "fill F" {
 		t.Fatalf("mode = %v, input = %q", a.mode, string(a.input))
 	}
