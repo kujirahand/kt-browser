@@ -66,7 +66,8 @@ func (a *App) handleVimKey(ev *tcell.EventKey) bool {
 		return false
 	}
 	if ev.Key() == tcell.KeyRune && ev.Modifiers() == tcell.ModAlt {
-		// Esc のすぐ後に続けて打った文字は、端末では Alt を押しながら打ったものと区別できない
+		// Esc のすぐ後に続けて打った文字は、端末では Alt を押しながら打ったものと区別できない。
+		// nano 風の Alt+U よりも、Esc の後に急いで打った u を優先する
 		a.vimEscape()
 		ev = tcell.NewEventKey(tcell.KeyRune, ev.Rune(), tcell.ModNone)
 	}
@@ -304,14 +305,7 @@ func (a *App) runVimKey(op, prefix, r rune, n int, counted bool) {
 		}
 		return
 	case 'r':
-		if a.cursor < lineEnd(a.input, a.cursor) {
-			pos := a.cursor
-			a.replaceEditor(pos, nextChar(a.input, pos), []rune{r})
-			a.cursor = pos
-			if r == '\n' {
-				a.cursor++
-			}
-		}
+		a.vimReplace(r, n)
 		return
 	case 'g':
 		switch {
@@ -411,6 +405,25 @@ func (a *App) vimSimple(r rune, n int) {
 	default:
 		a.setError(i18n.T("%s には対応していません", string(r)))
 	}
+}
+
+// vimReplace はカーソルから n 文字を、それぞれ r に置き換える。Vim と同じく、行の残りが足りなければ何もせず、
+// 改行に置き換えるときは n 文字を1つの改行にする。
+func (a *App) vimReplace(r rune, n int) {
+	start, line := a.cursor, lineEnd(a.input, a.cursor)
+	end := start
+	for range n {
+		if end >= line {
+			return
+		}
+		end = nextChar(a.input, end)
+	}
+	if r == '\n' {
+		a.replaceEditor(start, end, []rune{r})
+		return
+	}
+	a.replaceEditor(start, end, slices.Repeat([]rune{r}, n))
+	a.cursor = start + n - 1
 }
 
 // vimRange は [start, end) に演算子 op を実行する。

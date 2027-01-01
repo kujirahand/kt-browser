@@ -395,7 +395,8 @@ To start with vi-style keys, write `editor = "vim"` under `[ui]` in the [configu
 | Cancel | `:q` (asks if there are changes), `:q!` `ZQ` (without asking) |
 
 - You can add a count, as in `3j` and `2dd`.
-- In insert mode, all the nano-style keys except `Esc` work.
+- In insert mode, all the nano-style keys except `Esc` and `Alt+U` work. A terminal cannot tell a character typed with `Alt` from
+  one typed after `Esc`, so it works as a normal mode command. To undo while inserting, use `Ctrl+Z`.
 - Like searching in a page, `/` ignores case. Regular expressions are not supported. After the last match, it continues from the top.
 - The top right corner shows the current line and the number of lines. A line wrapped at the edge of the screen counts as one.
 - Visual mode, searching backward with `?`, repeating with `.`, and text objects such as `iw` are not supported.

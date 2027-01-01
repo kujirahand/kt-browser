@@ -538,6 +538,19 @@ func (a *App) drawEditorRow(y, w int, row editorRow) {
 	rw.finish()
 }
 
+// tailFitting は、入力の続きを確かめられるよう、text の末尾から width 桁に収まる部分を返す。
+func tailFitting(text []rune, width int) []rune {
+	start, used := len(text), 0
+	for start > 0 && used+core.RuneWidth(text[start-1]) <= width {
+		start--
+		used += core.RuneWidth(text[start])
+	}
+	for start > 0 && start < len(text) && core.RuneWidth(text[start]) == 0 {
+		start++ // 付ける先の文字が隠れた結合文字を、案内の記号に付けない
+	}
+	return text[start:]
+}
+
 // drawEditorBar は下端に、使えるキーか、変更を捨てるかの確認を描く。キーの案内は途中で切らず、収まる分だけを出す。
 // 確定のキーは必ず見えるよう、先頭に置く。
 func (a *App) drawEditorBar(y, w int) {
@@ -564,7 +577,7 @@ func (a *App) drawEditorBar(y, w int) {
 		guides = append(guides, guide{i18n.T("[Esc]取り消し"), leave}, guide{i18n.T("[Ctrl+T]viモード"), a.toggleVim}, guide{i18n.T("[Ctrl+K]切り取り"), nil},
 			guide{i18n.T("[Ctrl+U]貼り付け"), nil}, guide{i18n.T("[Ctrl+Z]元に戻す"), nil})
 	case v.mode == vimCommand:
-		x := a.drawText(0, y, w-1, string(v.prompt)+string(v.command), styleBar)
+		x := a.drawText(0, y, w, string(v.prompt)+string(tailFitting(v.command, w-2)), styleBar)
 		a.screen.ShowCursor(x, y)
 		return
 	case v.mode == vimInsert:

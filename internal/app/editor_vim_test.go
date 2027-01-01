@@ -82,6 +82,11 @@ func TestVimKeys(t *testing.T) {
 		{"ab\ncd", "ccX\x1b", "|X\ncd"},
 		{"ab cd", "wCX\x1b", "ab |X"},
 		{"abc", "lrX", "a|Xc"},
+		{"abcd", "3rX", "XX|Xd"},
+		{"abcd", "3rXu", "|abcd"},
+		{"ab\ncd", "3rX", "|ab\ncd"}, // 行の残りが足りない
+		{"か\u3099く", "2rX", "X|X"},
+		{"abcd", "l2r\r", "a\n|d"},
 		{"a\nb", "yyp", "a\n|a\nb"},
 		{"a\nb", "jyyp", "a\nb\n|b"},
 		{"a\nb", "jyyP", "a\n|b\nb"},
@@ -269,5 +274,23 @@ func TestVimSearchScreen(t *testing.T) {
 	vimType(a, "/zz\r")
 	if !a.statusErr || a.status != "見つかりません" {
 		t.Errorf("status = %q", a.status)
+	}
+}
+
+// 画面の幅を超えて入力しても、末尾とカーソルが見える。
+func TestVimLongCommand(t *testing.T) {
+	a, s, _ := openVim(t, "")
+	s.SetSize(20, 5)
+	a.resize()
+	vimType(a, "/"+strings.Repeat("あ", 20)+"end")
+	a.draw()
+	if row := rowText(s, 4, 20); !strings.HasPrefix(row, "/") || !strings.HasSuffix(strings.TrimRight(row, " "), "あend") {
+		t.Errorf("row = %q", row)
+	}
+	if x, y, visible := s.GetCursor(); x < 17 || x > 19 || y != 4 || !visible {
+		t.Errorf("cursor = %d, %d, %v", x, y, visible)
+	}
+	if got := string(tailFitting([]rune("aか\u3099b"), 1)); got != "b" {
+		t.Errorf("tailFitting = %q", got)
 	}
 }
