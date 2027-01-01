@@ -385,6 +385,106 @@ var messages = map[string][3]string{
 		"按 Enter 确定，按 Esc 取消",
 		"Enter로 확정, Esc로 취소",
 	},
+	"[Ctrl+S]確定": {
+		"[Ctrl+S]Accept",
+		"[Ctrl+S]确定",
+		"[Ctrl+S]확정",
+	},
+	"[Esc]取り消し": {
+		"[Esc]Cancel",
+		"[Esc]取消",
+		"[Esc]취소",
+	},
+	"[Ctrl+K]切り取り": {
+		"[Ctrl+K]Cut",
+		"[Ctrl+K]剪切",
+		"[Ctrl+K]잘라내기",
+	},
+	"[Ctrl+T]viモード": {
+		"[Ctrl+T]vi mode",
+		"[Ctrl+T]vi 模式",
+		"[Ctrl+T]vi 모드",
+	},
+	"[Ctrl+T]nanoモード": {
+		"[Ctrl+T]nano mode",
+		"[Ctrl+T]nano 模式",
+		"[Ctrl+T]nano 모드",
+	},
+	"[Ctrl+U]貼り付け": {
+		"[Ctrl+U]Paste",
+		"[Ctrl+U]粘贴",
+		"[Ctrl+U]붙여넣기",
+	},
+	"[Ctrl+Z]元に戻す": {
+		"[Ctrl+Z]Undo",
+		"[Ctrl+Z]撤销",
+		"[Ctrl+Z]실행 취소",
+	},
+	"変更を破棄しますか？ (y/N)": {
+		"Discard your changes? (y/N)",
+		"要放弃更改吗？(y/N)",
+		"변경 내용을 버릴까요? (y/N)",
+	},
+	"変更を確定しますか？ (y/n、Esc で編集に戻る)": {
+		"Accept your changes? (y/n, Esc to keep editing)",
+		"要确定更改吗？(y/n，按 Esc 继续编辑)",
+		"변경 내용을 확정할까요? (y/n, Esc로 계속 편집)",
+	},
+	"確定？ (y/n)": {
+		"Accept? (y/n)",
+		"确定？(y/n)",
+		"확정? (y/n)",
+	},
+	"-- 挿入 --": {
+		"-- INSERT --",
+		"-- 插入 --",
+		"-- 삽입 --",
+	},
+	"-- ノーマル --": {
+		"-- NORMAL --",
+		"-- 普通 --",
+		"-- 일반 --",
+	},
+	"[Esc]ノーマルモード": {
+		"[Esc]Normal mode",
+		"[Esc]普通模式",
+		"[Esc]일반 모드",
+	},
+	"[i]挿入": {
+		"[i]Insert",
+		"[i]插入",
+		"[i]삽입",
+	},
+	"[u]元に戻す": {
+		"[u]Undo",
+		"[u]撤销",
+		"[u]실행 취소",
+	},
+	"[:q]取り消し": {
+		"[:q]Cancel",
+		"[:q]取消",
+		"[:q]취소",
+	},
+	"%s には対応していません": {
+		"%s is not supported",
+		"不支持 %s",
+		"%s: 지원하지 않습니다",
+	},
+	"editor の値は \"nano\" か \"vim\" を書いてください": {
+		"Write \"nano\" or \"vim\" for editor",
+		"请为 editor 填写 \"nano\" 或 \"vim\"",
+		"editor 값은 \"nano\" 또는 \"vim\"으로 쓰세요",
+	},
+	"破棄？ (y/N)": {
+		"Discard? (y/N)",
+		"放弃？(y/N)",
+		"버림? (y/N)",
+	},
+	"画面を広げてください": {
+		"Enlarge the window",
+		"请放大窗口",
+		"화면을 넓혀 주세요",
+	},
 	"送信できるフォームがありません": {
 		"There is no form to submit",
 		"没有可提交的表单",

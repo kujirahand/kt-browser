@@ -122,12 +122,13 @@ func TestFormEditCancel(t *testing.T) {
 	command(a, "F1")
 	typeText(a, "xyz")
 	pressKey(a, tcell.KeyEscape)
+	pressRune(a, 'y') // 変更があるので、破棄するか確認される
 	if a.mode != modeView || a.formValues != nil {
 		t.Fatalf("mode = %v, values = %v", a.mode, a.formValues)
 	}
 	command(a, "F1")
 	typeText(a, "c")
-	pressKey(a, tcell.KeyEnter)
+	pressKey(a, tcell.KeyCtrlS)
 	command(a, "submit")
 	if len(*sent) != 1 || !strings.HasSuffix((*sent)[0], "q=a%0D%0Abc ") {
 		t.Errorf("textarea の改行が失われた: %q", *sent)

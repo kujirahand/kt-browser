@@ -52,7 +52,11 @@ func (a *App) pasteKey(ev *tcell.EventKey) bool {
 	case tcell.KeyCtrlJ:
 		a.paste.text = append(a.paste.text, '\n')
 	case tcell.KeyTab:
-		a.paste.text = append(a.paste.text, ' ')
+		r := ' '
+		if a.mode == modeEditor {
+			r = '\t' // 貼り付けた表やコードの字下げを保つ
+		}
+		a.paste.text = append(a.paste.text, r)
 	}
 	return true
 }
@@ -68,6 +72,10 @@ func (a *App) endPaste() {
 		// 確認の答えは y 以外すべて取り消し。貼り付けた文字は、先頭が y でも承認とみなさない。
 		a.leaveInput()
 		a.setStatus(i18n.T("送信を取り消しました"))
+		return
+	}
+	if a.mode == modeEditor {
+		a.pasteEditor(p.text)
 		return
 	}
 	// 行ごとコピーすると末尾に改行が付く。途中の改行は、前後の語がつながらないよう空白にする。
