@@ -563,7 +563,8 @@ func (f *Fetcher) fetchPart(ctx context.Context, rawurl string, page *url.URL, a
 	scope := f.cookieScopeKey(cleanURL, rule)
 	var reval *cacheEntry
 	if !reload && f.cache != nil {
-		if cached := f.cache.lookup(true, scope+cleanURL); cached != nil {
+		// 画像と CSS は同じ索引を使うので、同じ URL を違う種類として受け取ったものは使わない
+		if cached := f.cache.lookup(true, scope+cleanURL); cached != nil && (cached.ContentType == "" || isType(cached.ContentType)) {
 			if cached.fresh(f.cache.now()) {
 				return cached.Body, nil
 			}

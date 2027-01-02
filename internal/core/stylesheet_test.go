@@ -41,6 +41,13 @@ func TestMatchMedia(t *testing.T) {
 		"screen (min-width: 1px)":            false,
 		"(":                                  false,
 		"(min-width: 1px":                    true, // 閉じ忘れ
+		"(not\t(min-width: 9999px))":         true,
+		"(not\n(min-width: 1px))":            false,
+		"(min-width: 1px) and (nothing)":     false,
+		"not (min-width: nanpx)":             false,
+		"(max-width: infpx)":                 false,
+		"(max-width: +infinityem)":           false,
+		"(min-width: .5e1px)":                true,
 		"&":                                  false,
 		strings.Repeat("(", 1000):            false,
 		strings.Repeat("(not ", 500) + "(a)": false,
@@ -94,6 +101,11 @@ func TestHiddenBackgrounds(t *testing.T) {
 		{"id", link + p, "#i{display:block} .a.b{display:none}", "/1.png"},
 		{"important", link + p, ".a{display:none!important} #i{display:block}", ""},
 		{"important の後", link + p, ".a{display:none ! important; display:block}", ""},
+		{"無効な宣言", link + p, ".a{display:none !foo} .b{display:none!} #i{display:none ! important x}", "/1.png"},
+		{"無効な宣言の前", link + p, ".a{display:none; display:block !foo}", ""},
+		{"style で隠して外部で見せる", "<style>.a{display:none}</style>" + link + p, "@media (min-width:900px){.a{display:block}}", "/1.png"},
+		{"style 属性で隠して外部で見せる", link + `<p class=a style="display:none;background:url(/1.png)">x`, ".a{display:block!important}", "/1.png"},
+		{"書き方の違う同じ CSS", `<link rel=stylesheet href=./a.css><style>.a{display:block}</style>` + link + p, ".a{display:none}", ""},
 		{"後の style が強い", link + "<style>.a{display:block}</style>" + p, ".a{display:none}", "/1.png"},
 		{"前の style は弱い", "<style>.a{display:block}</style>" + link + p, ".a{display:none}", ""},
 		{"style 属性が強い", link + `<p class=a style="display:block;background:url(/1.png)">x`, ".a{display:none}", "/1.png"},
@@ -126,7 +138,7 @@ func TestStylesheetLinks(t *testing.T) {
 		{"認証情報", `<link rel=stylesheet href="/user:secret@host/a.css">` + bg, ""},
 		{"背景画像がない", `<link rel=stylesheet href=a.css><p>background`, ""},
 		{"data だけ", `<link rel=stylesheet href=a.css><p style="background:url(data:x)">x`, ""},
-		{"隠れている", `<link rel=stylesheet href=a.css><p style="display:none;background:url(/1.png)">x`, ""},
+		{"隠れていても外部で見せることがある", `<link rel=stylesheet href=a.css><p style="display:none;background:url(/1.png)">x`, "https://e.x/dir/a.css"},
 	} {
 		var urls []string
 		for _, link := range StylesheetLinks([]byte(c.src), mustParseURL(t, "https://e.x/dir/")) {
@@ -137,11 +149,33 @@ func TestStylesheetLinks(t *testing.T) {
 		}
 	}
 	var many strings.Builder
+	for i := range 50 { // 取得できないものは、数に入れない
+		fmt.Fprintf(&many, "<link rel=stylesheet href='javascript:%d'><link rel=stylesheet href='/user:secret%d@host/a.css'>", i, i)
+	}
 	for i := range 100 {
 		fmt.Fprintf(&many, "<link rel=stylesheet href=%d.css>", i)
 	}
 	if n := len(StylesheetLinks([]byte(many.String()+bg), mustParseURL(t, "https://e.x/"))); n != maxStylesheets {
 		t.Errorf("%d 件", n)
+	}
+}
+
+// 同じ CSS を何度も指定しても、時間がかからない。
+func TestRepeatedStylesheetTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
+	var same, dots strings.Builder
+	for i := range 2000 {
+		same.WriteString("<link rel=stylesheet href=/a.css>")
+		fmt.Fprintf(&dots, "<link rel=stylesheet href=/%sa.css>", strings.Repeat("./", i%1000))
+	}
+	elements := strings.Repeat(`<p class=a style="background:url(/x.png)">a`, 20000)
+	css := map[string]string{"https://e.x/a.css": strings.Repeat(".other{color:red}\n", 200000) + ".b{display:none}"}
+	for name, links := range map[string]string{"同じ href": strings.Repeat(same.String(), 20), "違う href": dots.String()} {
+		start := time.Now()
+		backgroundURLs(t, links+elements, css)
+		if d := time.Since(start); d > 4*time.Second {
+			t.Errorf("%s: %v", name, d)
+		}
 	}
 }
 

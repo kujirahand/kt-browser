@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	maxStylesheets     = 30    // 1ページで取得する CSS のファイルの数
+	maxStylesheets     = 30    // 1ページで取得する CSS のファイルの数。同じ URL は1つと数える
 	maxStylesheetRules = 50000 // 取得した CSS から覚える display の規則の合計。ページを表示している間、メモリに残る
 )
 
@@ -27,14 +27,19 @@ type StylesheetLink struct {
 }
 
 // StylesheetLinks は、body の背景画像が隠れているかどうかを知るために、取得すべき CSS を文書に出てくる順に返す。
-// 表示する背景画像のないページでは、無駄な通信をしないよう、何も返さない。
+// 背景画像のないページでは、無駄な通信をしないよう、何も返さない。"a.css" と "./a.css" のように、書き方が違って
+// URL が同じものは、どちらも返す。
 func StylesheetLinks(body []byte, page *url.URL) []StylesheetLink {
 	lower := bytes.ToLower(body)
 	if !bytes.Contains(lower, []byte("background")) || !bytes.Contains(lower, []byte("stylesheet")) {
 		return nil
 	}
 	doc, err := html.ParseWithOptions(bytes.NewReader(body), html.ParseOptionEnableScripting(false))
-	if err != nil || !hasBackgroundURL(collectBackgrounds(doc, nil)) {
+	if err != nil {
+		return nil
+	}
+	// <style> や style 属性で隠していても、後ろの CSS が見せることがあるので、隠れているかどうかは調べない
+	if s, _ := collectStyles(doc, nil); !s.hasBackground(doc) {
 		return nil
 	}
 	rd := &renderer{base: documentBase(doc, page)}
@@ -42,23 +47,24 @@ func StylesheetLinks(body []byte, page *url.URL) []StylesheetLink {
 		rd.baseLen = len(rd.base.String())
 	}
 	var links []StylesheetLink
-	seen := map[string]bool{}
+	seen, targets := map[string]bool{}, map[string]bool{}
 	walkStyles(doc, func(n *html.Node) {
 		href, ok := stylesheetHref(n)
-		if !ok || seen[href] || len(seen) >= maxStylesheets {
+		if !ok || seen[href] {
 			return
 		}
 		seen[href] = true
-		if target, ok := rd.resolve(href); ok {
+		if target, ok := rd.resolve(href); ok && (targets[target] || len(targets) < maxStylesheets) {
+			targets[target] = true
 			links = append(links, StylesheetLink{Href: href, URL: target})
 		}
 	})
 	return links
 }
 
-// hasBackgroundURL は、表示しうる背景画像があるなら true を返す。"data:" のものは表示しない。
-func hasBackgroundURL(backgrounds map[*html.Node][]string) bool {
-	for _, urls := range backgrounds {
+// hasBackground は、doc に表示しうる背景画像があるなら true を返す。"data:" のものは表示しない。
+func (s *stylesheet) hasBackground(doc *html.Node) bool {
+	for _, urls := range s.allBackgrounds(doc) {
 		for _, u := range urls {
 			if len(u) <= maxURLBytes && (len(u) < 5 || !strings.EqualFold(u[:5], "data:")) {
 				return true
@@ -95,8 +101,13 @@ func stylesheetHref(n *html.Node) (string, bool) {
 // ParseStylesheets は、links の順に bodies（索引は URL）の CSS を解析する。取得できなかったものは bodies になくてよい。
 func ParseStylesheets(links []StylesheetLink, bodies map[string][]byte) Stylesheets {
 	sheets := Stylesheets{}
+	parsed := map[string]*cssRules{}
 	left := maxStylesheetRules
 	for _, link := range links {
+		if rules := parsed[link.URL]; rules != nil {
+			sheets[link.Href] = rules
+			continue
+		}
 		body, ok := bodies[link.URL]
 		if !ok {
 			continue
@@ -105,6 +116,7 @@ func ParseStylesheets(links []StylesheetLink, bodies map[string][]byte) Styleshe
 		s.parse(strings.TrimPrefix(string(body), "\ufeff"), 0)
 		s.displays.sort()
 		left -= s.displays.count
+		parsed[link.URL] = &s.displays
 		sheets[link.Href] = &s.displays
 	}
 	return sheets
@@ -134,6 +146,9 @@ func (v *visibility) isHidden(n *html.Node) bool {
 func (v *visibility) displayNone(n *html.Node) bool {
 	var best *cssRule
 	for _, rs := range v.sheets {
+		if !v.work.spend(1) { // 同じ CSS を何度も指定したページで、時間がかからないようにする
+			break
+		}
 		if rule := v.work.find(rs, n); rule != nil && (best == nil || rule.weight >= best.weight) {
 			best = rule
 		}

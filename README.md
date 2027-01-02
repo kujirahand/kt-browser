@@ -697,7 +697,8 @@ the element, and work like other images. If the element has an `aria-label`, it 
   for several screen widths show just one of them. Text and `<img>` images are shown even with `display: none`.
 - To find out what is hidden, KTB also fetches CSS in other files (`<link rel="stylesheet">`) for pages with background images: up to
   30 files and 16 MB in total per page, waiting at most 5 seconds. Files that cannot be fetched are ignored. Background images set in
-  those files are not shown, since most are decoration. `@import` is not followed. Nothing is fetched while images are off.
+  those files are not shown, since most are decoration. `@import` is not followed. Nothing is fetched while images are off,
+  except that `:image-show` fetches the CSS, even with images off or on a terminal without image support, so that hidden images are not numbered.
 - `@media` conditions are checked as if on a 1280×800 screen with a light color scheme, whatever the size of the terminal.
 - In `<style>`, tag names, classes, ids and descendant combinations such as `main .hero` are supported. Selectors with `>`, `:hover`,
   `::before` and the like, and rules inside `@supports` and other at-rules, are ignored. If several background rules match an element,

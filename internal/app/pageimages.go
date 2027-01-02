@@ -71,7 +71,9 @@ func (a *App) setImages(on bool) {
 		return
 	}
 	if on {
-		a.loadStyles(a.res, false)
+		if a.loadStyles(a.res, false); a.quit {
+			return
+		}
 	}
 	keep := a.keepPosition() // 画像の配置を捨てる前に、読んでいる位置を覚える
 	a.noImages = !on

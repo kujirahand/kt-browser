@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,17 +80,28 @@ type stylesheet struct {
 // "display: none" で隠れているものは除く。画面の幅ごとに切り抜きを変えた同じ写真を並べ、1枚だけを見せるページがあるため。
 func collectBackgrounds(doc *html.Node, external Stylesheets) map[*html.Node][]string {
 	s, sheets := collectStyles(doc, external)
-	work := cssWork(maxCSSWork)
 	vis := visibility{sheets: sheets, work: maxCSSWork, hidden: map[*html.Node]bool{}}
 	found := map[*html.Node][]string{}
-	for n := range doc.Descendants() {
-		if n.Type == html.ElementNode && n.Namespace == "" {
-			if urls := s.backgroundsOf(n, &work); len(urls) > 0 && !vis.isHidden(n) {
-				found[n] = urls
-			}
+	for n, urls := range s.allBackgrounds(doc) {
+		if !vis.isHidden(n) {
+			found[n] = urls
 		}
 	}
 	return found
+}
+
+// allBackgrounds は、隠れているものも含めて、背景画像のある要素とその URL を文書に出てくる順に返す。
+func (s *stylesheet) allBackgrounds(doc *html.Node) iter.Seq2[*html.Node, []string] {
+	return func(yield func(*html.Node, []string) bool) {
+		work := cssWork(maxCSSWork)
+		for n := range doc.Descendants() {
+			if n.Type == html.ElementNode && n.Namespace == "" {
+				if urls := s.backgroundsOf(n, &work); len(urls) > 0 && !yield(n, urls) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // collectStyles は、文書の <style> から背景画像の指定を集める。sheets は display の指定で、external のものと合わせて
@@ -103,9 +115,11 @@ func collectStyles(doc *html.Node, external Stylesheets) (s *stylesheet, sheets 
 				// <link> の前後の <style> を分けて、後に書かれたほうを強くする
 				displays += s.displays.count
 				s.displays.sort()
-				own := s.displays
+				if own := s.displays; own.count > 0 {
+					sheets = append(sheets, &own)
+				}
 				s.displays = cssRules{}
-				sheets = append(sheets, &own, external[href])
+				sheets = append(sheets, external[href])
 			}
 			return
 		}
@@ -304,9 +318,9 @@ func cssDisplay(decls string) (none, important, ok bool) {
 			return
 		}
 		value = strings.ToLower(strings.TrimSpace(stripCSSComments(value)))
-		value, flag, _ := strings.Cut(value, "!")
+		value, flag, bang := strings.Cut(value, "!")
 		strong := strings.TrimSpace(flag) == "important"
-		if value = strings.TrimSpace(value); value == "" || important && !strong {
+		if value = strings.TrimSpace(value); value == "" || bang != strong || important && !strong { // "!foo" の宣言は無効
 			return
 		}
 		none, important, ok = value == "none", strong, true

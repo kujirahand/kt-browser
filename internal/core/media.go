@@ -106,7 +106,7 @@ func evalMedia(s string, depth int) mediaResult {
 
 // evalFeature は括弧の中を調べる。"min-width: 600px"・"400px <= width < 900px" と、入れ子の条件に対応する。
 func evalFeature(s string, depth int) mediaResult {
-	if strings.HasPrefix(s, "(") || strings.HasPrefix(s, "not ") || strings.HasPrefix(s, "not(") {
+	if rest, not := strings.CutPrefix(s, "not"); strings.HasPrefix(s, "(") || not && rest != "" && !isCSSNameByte(rest[0]) {
 		return evalMedia(s, depth+1)
 	}
 	if name, value, ok := strings.Cut(s, ":"); ok {
@@ -188,6 +188,10 @@ func mediaLength(s string) (float64, bool) {
 	} else if n, ok := strings.CutSuffix(s, "em"); ok {
 		s, scale = strings.TrimSuffix(n, "r"), 16
 	} else if s != "0" {
+		return 0, false
+	}
+	// ParseFloat は "nan" や "inf" も読むが、CSS の数ではない
+	if strings.Trim(s, "0123456789.+-e") != "" {
 		return 0, false
 	}
 	v, err := strconv.ParseFloat(s, 64)

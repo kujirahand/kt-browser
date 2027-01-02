@@ -21,6 +21,8 @@ const (
 // loadStyles は、res の背景画像が CSS で隠れているかどうかを調べるために、ページが <link> で指定した CSS を取得する。
 // 画像を表示するときに、描画の前に呼ぶ。取得できなかったものは、ないものとして扱う。待つ間に利用者が中止したら、
 // CSS なしで表示する。
+//
+// 待つ間に終了（Ctrl+Q）することもあるので、呼び出し側は、続ける前に a.quit を確かめる。
 func (a *App) loadStyles(res *Result, reload bool) {
 	if res == nil || res.stylesTried || !res.IsHTML() {
 		return
@@ -55,7 +57,12 @@ func (f *Fetcher) fetchStyles(ctx context.Context, links []core.StylesheetLink, 
 		bodies = map[string][]byte{}
 		slots  = make(chan struct{}, styleWorkers)
 	)
+	started := map[string]bool{}
 	for _, link := range links {
+		if started[link.URL] {
+			continue
+		}
+		started[link.URL] = true
 		wg.Go(func() {
 			select {
 			case slots <- struct{}{}:

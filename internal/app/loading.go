@@ -29,7 +29,7 @@ func (a *App) loadingMark() string {
 	if a.spin == 0 {
 		return ""
 	}
-	return spinFrames[a.spin%len(spinFrames)] + " " + i18n.T("読み込み中") + " | "
+	return spinFrames[(a.spin-1)%len(spinFrames)] + " " + i18n.T("読み込み中") + " | "
 }
 
 type fetchResult struct {

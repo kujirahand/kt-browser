@@ -538,6 +538,9 @@ type loadOptions struct {
 // loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したか、利用者が中止したら、元のページのまま
 // 状態欄に理由を出して false を返す。
 func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
+	if a.quit { // restoreSnap の途中で終了した
+		return false
+	}
 	res, builtin := a.builtinPage(target)
 	var err error
 	if !builtin {
@@ -560,7 +563,9 @@ func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 	resCopy := *res
 	res = &resCopy
 	if a.imagesEnabled() {
-		a.loadStyles(res, opts.reloadImages)
+		if a.loadStyles(res, opts.reloadImages); a.quit {
+			return false
+		}
 	}
 	w, _ := a.screen.Size()
 	numbered := a.imageShow
@@ -703,7 +708,9 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 	resCopy.FinalURL = target
 	values, _ := cloneFormValues(snap.formValues, snap.page.Forms)
 	if a.imagesEnabled() {
-		a.loadStyles(&resCopy, false) // 画像が OFF の間に開いたページ
+		if a.loadStyles(&resCopy, false); a.quit { // 画像が OFF の間に開いたページでは、まだ取得していない
+			return false
+		}
 		w, _ = a.screen.Size()
 	}
 
