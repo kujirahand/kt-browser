@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,15 +68,40 @@ func (s *visitStore) read(path string) ([]core.Visit, error) {
 	return core.ParseVisits(body)
 }
 
+// all は保存した履歴を、古い順にすべて返す。
+func (s *visitStore) all() ([]core.Visit, error) {
+	if s.path == "" {
+		return s.memory, nil
+	}
+	return s.read(s.path)
+}
+
+// last は、前回終了したときに開いていたページの URL を返す。それが分からなければ最も新しい履歴を、履歴がなければ空文字を返す。
+func (s *visitStore) last() (string, error) {
+	list, err := s.all()
+	if err != nil {
+		return "", err
+	}
+	newest := ""
+	for _, v := range slices.Backward(list) {
+		if !v.Last && newest != "" || !recordableURL(v.URL) { // ファイルが書き換えられていても、認証情報を含む URL などは開かない
+			continue
+		}
+		if v.Last {
+			return v.URL, nil
+		}
+		newest = v.URL
+	}
+	return newest, nil
+}
+
 // search は query に合う履歴を、新しい順に limit 件まで返す。total は合うものの全件数。
 // URL の検査は1件ずつに時間がかかるので、一覧に出す分だけを調べる。そのため、limit 件を超えるときの total には、
 // 出さない URL も含まれることがある。
 func (s *visitStore) search(query string, limit int) (list []core.Visit, total int, err error) {
-	all := s.memory
-	if s.path != "" {
-		if all, err = s.read(s.path); err != nil {
-			return nil, 0, err
-		}
+	all, err := s.all()
+	if err != nil {
+		return nil, 0, err
 	}
 	found := core.SearchVisits(all, query)
 	for i, v := range found {
@@ -164,12 +190,13 @@ func (a *App) recordVisit(target string) (pos core.Position) {
 // leavePage は、別のページを開く前に、読んでいる位置を「戻る」と閲覧履歴のために記録する。
 func (a *App) leavePage() {
 	a.history.SetPosition(a.position())
-	a.saveReading()
+	a.saveReading(false)
 }
 
 // saveReading は、表示中のページの読書位置を閲覧履歴に保存する。履歴にないページは、記録しないと決めたものか、利用者が
 // 消したものなので加えない。失敗は recordVisit が知らせるので、ここでは知らせない。
-func (a *App) saveReading() {
+// 終了するとき（quitting）は、次に --continue で開けるよう、そのページに印を付ける。
+func (a *App) saveReading(quitting bool) {
 	if a.res == nil || a.page == nil || a.res.posted || a.res.StatusCode >= 400 {
 		return // エラーや送信の結果のページの位置で、同じ URL の本来のページの位置を上書きしない
 	}
@@ -183,13 +210,42 @@ func (a *App) saveReading() {
 	}
 	_ = a.visits.update(func(list []core.Visit) ([]core.Visit, bool) {
 		for i := range list {
-			if list[i].URL == target && list[i].Position != pos {
-				list[i].Position = pos
-				return list, true
+			if list[i].URL != target {
+				continue
 			}
+			changed := list[i].Position != pos
+			list[i].Position = pos
+			if quitting && !list[i].Last {
+				for j := range list {
+					list[j].Last = j == i
+				}
+				changed = true
+			}
+			return list, changed
 		}
 		return list, false
 	})
+}
+
+// openLastPage は --continue で起動したときのページを開く。openFrontPage と同じく、先に起動画面を出す。
+// 前回のページが分からなければ、理由を知らせて、いつもの起動直後のページを開く。
+func (a *App) openLastPage() {
+	target, err := a.visits.last()
+	if err == nil && target != "" {
+		a.openApproved(startURL)
+		a.open(target)
+		return
+	}
+	a.openFrontPage()
+	switch {
+	case a.statusErr: // ページのエラーを隠さない
+	case err != nil:
+		a.setError(i18n.T("閲覧履歴を読み込めません: %v", err))
+	case a.visits.err != nil:
+		a.setError(i18n.T("設定を読み込めないため、閲覧履歴をファイルに保存していません: %v", a.visits.err))
+	default:
+		a.setStatus(i18n.T("前回開いていたページの記録がありません"))
+	}
 }
 
 // resumeReading は、target を開いて表示したページを、前に読んでいた位置 pos まで動かす。

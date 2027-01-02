@@ -26,6 +26,7 @@ type Options struct {
 	Stdin    *Result     // 標準入力（ktb -）から読み取ったページ。nil でなければ最初に表示する
 	NoImages bool        // 画像を OFF にして始める
 	NoCache  bool        // キャッシュを使わない
+	Continue bool        // Start も Stdin もなければ、前回終了したときのページを開く
 	Docs     fs.FS       // 起動画面（docs/FrontPage*.md）と、そこから開く README
 	graphics graphics    // 端末に画像を表示する方法（Run が端末に問い合わせて決める）
 }
@@ -103,6 +104,7 @@ type App struct {
 	imageShow  bool       // 画像に番号を付けている（:image-show）
 	viewing    core.Image // modeImage で拡大している画像
 	noCache    bool       // キャッシュを使わない
+	resumeLast bool       // 起動時に、前回終了したときのページを開く（--continue）
 	imageCache *decodedImageCache
 	snaps      map[int]*pageSnap
 	snapOrder  []int
@@ -213,6 +215,7 @@ func newApp(s tcell.Screen, opts Options) *App {
 		stdin:       opts.Stdin,
 		noImages:    opts.NoImages,
 		noCache:     opts.NoCache,
+		resumeLast:  opts.Continue,
 		imageCache:  imgCache,
 		theme:       defaultTheme(),
 		themeName:   presets[0].name,
@@ -228,12 +231,14 @@ func newApp(s tcell.Screen, opts Options) *App {
 }
 
 func (a *App) run(start core.Target) {
-	defer a.saveReading()
+	defer a.saveReading(true)
 	defer a.stopWatch()
 	if a.stdin != nil {
 		a.openApproved(stdinURL)
 	} else if start.URL != "" {
 		a.visit(start)
+	} else if a.resumeLast {
+		a.openLastPage()
 	} else {
 		a.openFrontPage()
 	}
