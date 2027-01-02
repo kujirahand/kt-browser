@@ -48,6 +48,7 @@ func run(args []string) int {
 	// flag パッケージは -name と --name の両方を受け付けるので、1回の定義で
 	// -no-images / --no-images、-h / --help の両方に対応できる。
 	noImages := fs.Bool("no-images", false, i18n.T("画像を取得・表示しない（起動後に Ctrl+G で切り替えられる）"))
+	continueLast := fs.Bool("continue", false, i18n.T("前回終了したときに開いていたページを開く"))
 	noCache := fs.Bool("no-cache", false, i18n.T("キャッシュを使わない"))
 	dump := fs.Bool("dump", false, i18n.T("端末の画面を開かず、ページのテキストとリンクの一覧を標準出力に書き出す"))
 	format := fs.String("format", "", i18n.T("標準入力（-）の形式（auto / html / markdown / json / feed / text）"))
@@ -83,6 +84,11 @@ func run(args []string) int {
 		return 2
 	}
 
+	if *continueLast && fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "ktb:", i18n.T("--continue は、URL・検索語句・標準入力（-）と同時に指定できません"))
+		return 2
+	}
+
 	if *format != "" && (fs.NArg() != 1 || fs.Arg(0) != "-") {
 		fmt.Fprintln(os.Stderr, "ktb:", i18n.T("-format は標準入力（-）と組み合わせて指定してください"))
 		return 2
@@ -93,7 +99,7 @@ func run(args []string) int {
 		return 2
 	}
 
-	opts := app.Options{NoImages: *noImages, NoCache: *noCache, Docs: docs}
+	opts := app.Options{NoImages: *noImages, NoCache: *noCache, Continue: *continueLast, Docs: docs}
 	if fs.NArg() == 1 {
 		if fs.Arg(0) == "-" {
 			inFormat, err := app.ParseInputFormat(*format)

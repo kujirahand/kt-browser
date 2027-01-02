@@ -1320,6 +1320,21 @@ var messages = map[string][3]string{
 		"不获取也不显示图片（启动后可用 Ctrl+G 切换）",
 		"이미지를 가져오거나 표시하지 않습니다 (실행 중 Ctrl+G로 전환)",
 	},
+	"前回終了したときに開いていたページを開く": {
+		"Open the page that was open when KTB last quit",
+		"打开上次退出时所在的页面",
+		"지난번 종료할 때 열려 있던 페이지를 엽니다",
+	},
+	"--continue は、URL・検索語句・標準入力（-）と同時に指定できません": {
+		"--continue cannot be combined with a URL, search words, or stdin '-'",
+		"--continue 不能与网址、搜索词或标准输入（-）同时指定",
+		"--continue는 URL, 검색어, 표준 입력(-)과 함께 지정할 수 없습니다",
+	},
+	"前回開いていたページの記録がありません": {
+		"No record of the last open page",
+		"没有上次打开页面的记录",
+		"지난번에 열었던 페이지의 기록이 없습니다",
+	},
 	"キャッシュを使わない": {
 		"Do not use the cache",
 		"不使用缓存",

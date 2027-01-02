@@ -102,6 +102,7 @@ Usage (the command is named `kt-browser` when installed with the installer):
 ```text
 ktb [options] [URL or search words | -]
 
+  -continue, --continue     open the page that was open when KTB last quit
   -dump, --dump             write the page text and a list of links to standard output without opening the terminal UI
   -format format            input format for stdin '-' (auto / html / markdown / json / feed / text)
   -no-cache, --no-cache     do not use the cache
@@ -146,6 +147,18 @@ Links:
 - A document from standard input has no URL of its own, so its relative links are listed as placeholder URLs starting with
   `https://ktb.invalid/`.
 - Saved cookies, the cache and the browsing history are neither read nor written. Pages that need a login are fetched logged out.
+
+With `--continue`, KTB opens the page that was open when it last quit, at the position where you were reading.
+
+```sh
+kt-browser --continue
+```
+
+- It uses the [browsing history](#browsing-history). If KTB quit on a page that is not recorded there (the start page, the result of
+  a submitted form, an error page and so on), or did not quit normally (for example, the terminal was closed), the newest page in
+  the history is opened.
+- If there is no history, or `save_history = false` is set, the usual front page is opened.
+- "Back" returns to the start page. It cannot be combined with a URL, search words or `-` (exit status 2).
 
 If no URL is given, KTB shows a start page with a search box and more. To show another page, set the [front
 page](#front-page). The start page and the READMEs are built into KTB, so they open without a connection. Type a URL or search

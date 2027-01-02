@@ -182,3 +182,13 @@ func TestRunDump(t *testing.T) {
 		}
 	}
 }
+
+// TestRunContinueArgs は、--continue と開くページの指定を同時に受け付けないことを確かめる。
+func TestRunContinueArgs(t *testing.T) {
+	for _, arg := range []string{"https://example.com/", "-"} {
+		code, stdout, stderr := runKTBWithStdin(t, []byte("hi"), "--continue", arg)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "--continue") {
+			t.Errorf("%q: code=%d stdout=%q stderr=%q", arg, code, stdout, stderr)
+		}
+	}
+}
