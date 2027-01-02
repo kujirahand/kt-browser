@@ -30,6 +30,8 @@ func TestRuby(t *testing.T) {
 		{"<ruby><b>漢<rt>かん</b>本文</ruby>。次", "漢(かん)本文。次", "漢本文。次"}, // 書式要素の中の閉じ忘れ
 		{"<b><ruby>漢<rt>かん</b>本文<p>次の段落</p>", "漢(かん)本文\n\n次の段落", "漢本文\n\n次の段落"},
 		{"<ruby><table><tr><td>漢<rt>かん</rt></td><td>b</td></tr></table></ruby>", "漢(かん) │ b", "漢 │ b"},
+		{"<b><ruby>漢<rt>かん</rt></ruby><p><ruby>字<rt>じ</b>本文</p>後", "漢(かん)\n\n字(じ)本文\n\n後", "漢\n\n字本文\n\n後"},
+		{"<ruby><pre>漢<rt>かん</rt></pre></ruby>後", "漢(かん)\n\n後", "漢\n\n後"},
 		{"<ruby><i>漢<rp>(</i>本文</ruby>。次", "漢本文。次", "漢本文。次"},
 		{"<ruby>漢<rt><b>か</b>ん</rt>字</ruby>", "漢(かん)字", "漢字"},
 		{"<b><ruby>漢<rt>かん</ruby></b>次", "漢(かん)次", "漢次"},
@@ -89,13 +91,13 @@ func TestRubyLinks(t *testing.T) {
 
 // ルビの中の移動先は、ルビを省いても残る。
 func TestRubyAnchors(t *testing.T) {
-	src := "<p>前<p><ruby>漢<rt id=q><a name=z></a>かん</rt></ruby>"
+	src := "<p>前<p><ruby id=r>漢<rt id=q><a name=z></a>かん</rt><rp id=p>)</rp></ruby><p>次<p>後"
 	for _, hide := range []bool{false, true} {
 		page, err := RenderPage(strings.NewReader(src), nil, RenderOptions{Width: 80, HideRuby: hide})
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"q", "z"} {
+		for _, name := range []string{"r", "q", "z", "p"} {
 			if line, ok := page.Anchor(name); !ok || line != 2 {
 				t.Errorf("省く = %v: %s = %d, %v", hide, name, line, ok)
 			}
@@ -144,6 +146,8 @@ func TestRubyMarkdown(t *testing.T) {
 		{"a <ruby>new<rt>x</rt> word<rt>y</rt></ruby> b", "a new(x) word(y) b", "a new word b"},
 		{"<ruby>aa<rt>b</rt><br><br>hello<rt>x</rt></ruby>", "aa(b)\n\nhello(x)", "aa\n\nhello"},
 		{"<ruby>漢<rt> かん </rt>字<rt> じ </rt></ruby>", "漢(かん)字(じ)", "漢字"},
+		{"これは<ruby><!--x--> <rb> 漢</rb><rt>かん</rt></ruby>", "これは漢(かん)", "これは漢"},
+		{"a <ruby>\n<b>\n漢</b><rt>かん</rt></ruby> b", "a **漢**(かん) b", "a **漢** b"},
 		{"<code><ruby>漢字<rt>かんじ</rt><rtc><rt>kan</rt><rt>ji</rt></rtc></ruby></code>", "`漢字(かんじ)(kanji)`", "`漢字`"},
 		{"<b><ruby>漢<rt>かん</rt></ruby></b>", "**漢(かん)**", "**漢**"},
 		{"<code><ruby>漢<rp>(</rp><rt>か</rt><rt>ん</rt><rt></rt></ruby></code>", "`漢(かん)`", "`漢`"},

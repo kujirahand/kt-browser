@@ -1288,6 +1288,7 @@ func (rd *renderer) flushPre() {
 	if rd.stopped {
 		return
 	}
+	rd.closeNote()
 	runs := rd.takeRuns()
 	start := len(rd.lines)
 	var row preRow

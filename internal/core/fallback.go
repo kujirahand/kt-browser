@@ -472,10 +472,10 @@ func (f *fallback) endFormat(tag atom.Atom) {
 	if len(opened) == 0 || opened[len(opened)-1] <= top.scope { // セルの外の <b> は、中の </b> では閉じない
 		return
 	}
-	start := opened[len(opened)-1]
+	start := max(opened[len(opened)-1], top.special+1) // "<b><p><ruby>…</b>" では、<p> は閉じずに <ruby> だけを閉じる
 	f.formats[tag] = opened[:len(opened)-1]
 	if max(f.last(atom.Ruby), f.last(atom.Rt), f.last(atom.Rtc), f.last(atom.Rp)) >= start {
-		f.closeFrom(start, top.special+1)
+		f.popTo(int(start))
 	}
 }
 

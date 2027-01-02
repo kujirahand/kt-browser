@@ -79,6 +79,7 @@ type mdWriter struct {
 	lastMark string // text の markEnd までが、この記号で閉じた強調
 	markEnd  int
 
+	skipSpace bool // <ruby> を始めてから、まだ文字を書いていない
 	rubyDepth int  // 辿っている <ruby> の深さ
 	rubyStart int  // <ruby> を始めたときの text の長さ
 	rubyEnd   int  // text の rubyEnd までが、<rt> の括弧で終わっている（0 なら終わっていない）
@@ -178,6 +179,7 @@ func (w *mdWriter) put(s string) {
 		w.space = false
 	}
 	w.text = append(w.text, s...)
+	w.skipSpace = false
 }
 
 func (w *mdWriter) addText(s string) {
@@ -188,7 +190,7 @@ func (w *mdWriter) addText(s string) {
 	for i, r := range s {
 		switch {
 		case unicode.IsSpace(r):
-			w.space = true
+			w.space = w.space || !w.skipSpace
 		case unicode.IsControl(r):
 			continue
 		default:
@@ -322,12 +324,7 @@ func isStructure(a atom.Atom) bool {
 // ---- 要素 ----
 
 func (w *mdWriter) children(n *html.Node) {
-	w.siblings(n.FirstChild)
-}
-
-// siblings は c と、その後に続く兄弟の要素を書く。
-func (w *mdWriter) siblings(c *html.Node) {
-	for ; c != nil && !w.full && w.rd.canWalk(); c = c.NextSibling {
+	for c := n.FirstChild; c != nil && !w.full && w.rd.canWalk(); c = c.NextSibling {
 		w.rd.depth++
 		w.node(c)
 		w.rd.depth--

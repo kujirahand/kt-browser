@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"strings"
 	"unicode"
 
 	"golang.org/x/net/html"
@@ -133,6 +132,7 @@ func (rd *renderer) rubyElement(n *html.Node) bool {
 			rd.trimRuby()
 		}
 		rd.hiddenAnchors(n)
+		rd.markLastCell()
 	case len(rd.ruby.marks) > 0 && isRubyNote(n.DataAtom):
 		rd.beginNote(n.DataAtom)
 		rd.walkChildren(n)
@@ -153,6 +153,18 @@ func (rd *renderer) hiddenAnchors(n *html.Node) {
 	}
 }
 
+// markLastCell は、位置を待っている名前を直前の文字の位置にする。省いたルビの移動先を、次の段落にしないため。
+func (rd *renderer) markLastCell() {
+	if len(rd.runs) == 0 || len(rd.anchors.pending) == 0 {
+		return
+	}
+	if c := &rd.runs[len(rd.runs)-1]; c.mark > 0 {
+		rd.anchors.assign(int(c.mark))
+	} else {
+		rd.markCell(c)
+	}
+}
+
 // ---- Markdown ----
 
 // ruby は <ruby> を「漢字(かんじ)」の形で書く。
@@ -160,15 +172,10 @@ func (w *mdWriter) ruby(n *html.Node) {
 	saved := w.rubyStart
 	w.rubyStart = len(w.text)
 	w.rubyDepth++
-	c := n.FirstChild
-	for ; c != nil && c.Type == html.TextNode; c = c.NextSibling { // 始めの改行を、本文の空白にしない
-		if text := strings.TrimLeftFunc(c.Data, unicode.IsSpace); text != "" {
-			w.addText(text)
-			c = c.NextSibling
-			break
-		}
-	}
-	w.siblings(c)
+	skip := w.skipSpace
+	w.skipSpace = true // 始めの改行を、本文の空白にしない
+	w.children(n)
+	w.skipSpace = w.skipSpace && skip
 	w.rubyDepth--
 	w.rubyEnd = 0
 	w.space = w.space && len(w.text) <= w.rubyStart
