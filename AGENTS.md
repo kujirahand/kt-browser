@@ -50,6 +50,7 @@ go test -race ./... -count=1
 | `internal/core/content.go` | 「本文のみ」で表示する範囲の選択 |
 | `internal/core/table.go` | 表の整形（列をそろえる、`列名: 値`、配置用の表の判定） |
 | `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
+| `internal/core/ruby.go` | ルビを「漢字(かんじ)」の形にする処理（通常・簡易描画と Markdown） |
 | `internal/core/form.go` | フォームの読み取り、欄の表示、送信内容の組み立て |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
 | `internal/core/bookmark.go` | 設定ファイル（TOML）の `[bookmark]` の読み取りと書き換え |

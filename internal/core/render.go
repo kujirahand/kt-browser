@@ -63,7 +63,7 @@ type Page struct {
 	// ImageDigits は画像の番号の表示桁数。番号を付けた画像が9種類までなら 1、10種類以上なら 2。
 	ImageDigits int
 
-	// Chars は Lines の行ごとの本文の文字数。空白・行頭の記号・リンク番号・画像の説明は数えない。
+	// Chars は Lines の行ごとの本文の文字数。空白・行頭の記号・リンク番号・画像の説明・ルビは数えない。
 	// 画像の ON/OFF で説明の行が増減しても、先頭からの合計を比べれば同じ本文の位置が分かる。
 	// 簡易表示のときは nil。
 	Chars []int
@@ -185,6 +185,7 @@ type cell struct {
 	// fieldLabel は欄の番号。値が "F1" で始まる行と見分けるため、label とは別に印を付ける
 	fieldLabel bool
 	image      bool // 画像の説明（リンク内で代わりに表示する alt を含む）
+	ruby       bool // ルビとその括弧。省く設定に変えても読書位置がずれないよう、本文の文字に数えない
 	imageNo    int  // 画像の番号 "m1" の部分なら、その数
 }
 
@@ -222,6 +223,7 @@ type renderer struct {
 	values    FormValues
 	fields    []FieldRef // 番号を付けた欄
 	anchors   anchorMarks
+	ruby      rubyState
 
 	pendingImages []Image             // 説明を出したが、まだ下に置く行が決まっていない画像
 	imageURLs     map[string]int      // 記録した画像の URL（MaxImages 種類まで）と番号
@@ -285,6 +287,7 @@ type RenderOptions struct {
 	// ImageNumbers は、画像の説明の前に "m1" のような番号を付ける。Images も true のときだけ働く
 	ImageNumbers bool
 	WrapPre      bool // <pre> の長い行を Width で折り返す。false なら、画面の右端から先は見えない
+	HideRuby     bool // ルビを省く。false なら「漢字(かんじ)」の形で出す
 
 	plainTables bool // 表の列をそろえない（簡易描画と比べるテスト用）
 }
@@ -333,7 +336,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	linkDigits, imageDigits := minLinkDigits, 1
 	newRenderer := func() *renderer {
 		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images, numbers: opts.ImageNumbers, imageDigits: imageDigits,
-			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables, wrapPre: opts.WrapPre}
+			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables, wrapPre: opts.WrapPre, ruby: rubyState{hide: opts.HideRuby}}
 	}
 	var rd *renderer
 	var lines []Line
@@ -724,6 +727,10 @@ func (rd *renderer) walkNode(n *html.Node) {
 		return
 	}
 
+	if rd.rubyElement(n) {
+		return
+	}
+
 	if rd.pre > 0 {
 		switch n.DataAtom {
 		case atom.A, atom.Br, atom.Img:
@@ -1044,6 +1051,7 @@ func (rd *renderer) tableRow(n *html.Node) {
 }
 
 func (rd *renderer) cellSeparator() {
+	rd.closeNote()
 	rd.runs = trimRightSpace(rd.runs)
 	for _, r := range columnSeparator() {
 		rd.push(cell{r: r})
@@ -1173,7 +1181,7 @@ func (rd *renderer) addText(s string) {
 			continue
 		}
 		if unicode.IsSpace(r) {
-			if rd.skipSpace || len(rd.runs) == 0 || rd.runs[len(rd.runs)-1].r == ' ' {
+			if rd.skipSpace || rd.ruby.note > 0 && !rd.ruby.open || len(rd.runs) == 0 || rd.runs[len(rd.runs)-1].r == ' ' {
 				continue
 			}
 			rd.addCell(' ')
@@ -1203,6 +1211,15 @@ func (rd *renderer) addCell(r rune) {
 // 達したら以降のセルは捨てる。連続する幅0の文字（結合文字など）は MaxCombining 個までとし、
 // 超えた分は捨てる。追加したら true。
 func (rd *renderer) push(c cell) bool {
+	if len(rd.ruby.marks) > 0 {
+		rd.beforeRuby(c.r)
+	}
+	c.ruby = rd.ruby.note > 0
+	return rd.appendCell(c, true)
+}
+
+// appendCell は c を段落に加える。mark が true なら、ページ内リンクの移動先の印を付ける。
+func (rd *renderer) appendCell(c cell, mark bool) bool {
 	if rd.stopped || len(rd.runs) >= maxParagraphCells {
 		return false
 	}
@@ -1214,7 +1231,9 @@ func (rd *renderer) push(c cell) bool {
 	} else {
 		rd.zeroRun = 0
 	}
-	rd.markCell(&c)
+	if mark { // 捨てる文字に付けないよう、加えると決まってから付ける
+		rd.markCell(&c)
+	}
 	rd.runs = append(rd.runs, c)
 	rd.pushed++
 	return true
@@ -1238,12 +1257,12 @@ func (rd *renderer) flush() bool {
 		// リンク番号と本文が別の行に分かれないようにする
 		return false
 	}
-	runs := rd.runs
+	rd.closeNote() // "かん</rt><br>" の ")" が、次の行に出ないようにする
+	runs := rd.takeRuns()
 	if len(runs) > maxParagraphCells {
 		runs = runs[:maxParagraphCells]
 	}
 	cells := trimLeftSpace(trimRightSpace(runs))
-	rd.runs, rd.zeroRun = nil, 0
 	rd.skipSpace = false
 	if len(cells) == 0 {
 		return false
@@ -1269,8 +1288,8 @@ func (rd *renderer) flushPre() {
 	if rd.stopped {
 		return
 	}
-	runs := rd.runs
-	rd.runs, rd.zeroRun = nil, 0
+	rd.closeNote()
+	runs := rd.takeRuns()
 	start := len(rd.lines)
 	var row preRow
 	// add は cells を画面の1行として追加する。wrapped は、折り返した続きの行であることを示す。打ち切ったら false。
@@ -1627,7 +1646,7 @@ func (rd *renderer) recordCell(c cell, row, end int) {
 	if c.mark > 0 && rd.anchors.rows[c.mark-1] < 0 {
 		rd.anchors.rows[c.mark-1] = row
 	}
-	if c.r != ' ' && !c.label && !c.image {
+	if c.r != ' ' && !c.label && !c.image && !c.ruby {
 		rd.countChars(row, 1)
 	}
 	if c.label {

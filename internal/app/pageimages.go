@@ -109,7 +109,7 @@ func (a *App) position() core.Position {
 	lines := a.page.Lines
 	top = min(top, len(lines))
 	pos := core.Position{Line: top, Blank: top < len(lines) && lines[top].Text == "",
-		Width: a.renderWidth, Images: a.imagesEnabled() || a.imageShow, WrapPre: a.wrapPre, ContentOnly: a.contentOnly}
+		Width: a.renderWidth, Images: a.imagesEnabled() || a.imageShow, WrapPre: a.wrapPre, HideRuby: a.hideRuby, ContentOnly: a.contentOnly}
 	if row, ok := a.anchorRow(); ok && row == a.scroll {
 		pos.AtAnchor = true
 	}
@@ -138,7 +138,7 @@ func pageChars(page *core.Page) []int {
 
 // scrollTo は pos を画面の先頭にする。
 func (a *App) scrollTo(pos core.Position) {
-	same := pos.Width == a.renderWidth && pos.Images == (a.imagesEnabled() || a.imageShow) && pos.WrapPre == a.wrapPre && pos.ContentOnly == a.contentOnly
+	same := pos.Width == a.renderWidth && pos.Images == (a.imagesEnabled() || a.imageShow) && pos.WrapPre == a.wrapPre && pos.HideRuby == a.hideRuby && pos.ContentOnly == a.contentOnly
 	if row, ok := a.anchorRow(); ok && pos.AtAnchor && !same {
 		a.scroll = row
 		return
@@ -165,7 +165,7 @@ func (a *App) render(res *Result, width int, values core.FormValues) (*core.Page
 
 // renderOptions は今の設定での描画の条件を返す。
 func (a *App) renderOptions(contentOnly bool, width int, values core.FormValues) core.RenderOptions {
-	return core.RenderOptions{ContentOnly: contentOnly, Images: a.imagesEnabled() || a.imageShow, ImageNumbers: a.imageShow, WrapPre: a.wrapPre, Width: width, Values: values}
+	return core.RenderOptions{ContentOnly: contentOnly, Images: a.imagesEnabled() || a.imageShow, ImageNumbers: a.imageShow, WrapPre: a.wrapPre, HideRuby: a.hideRuby, Width: width, Values: values}
 }
 
 // resetImages は画像の取得をやめ、届いた画像を端末に送ったものも含めて捨てる。

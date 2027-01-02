@@ -104,6 +104,7 @@ type App struct {
 	imageShow  bool       // 画像に番号を付けている（:image-show）
 	viewing    core.Image // modeImage で拡大している画像
 	noCache    bool       // キャッシュを使わない
+	hideRuby   bool       // ルビを省く（設定ファイルの show_ruby = false）
 	resumeLast bool       // 起動時に、前回終了したときのページを開く（--continue）
 	imageCache *decodedImageCache
 	snaps      map[int]*pageSnap
@@ -187,6 +188,7 @@ func Run(opts Options) error {
 	a.loadCursorMode()
 	a.loadEditor()
 	a.loadPageOverlap()
+	a.loadShowRuby()
 	a.loadColors()
 	a.loadDownloadDir()
 	a.clipboard = systemClipboard(s)
@@ -1142,6 +1144,17 @@ func (a *App) loadPageOverlap() {
 	}
 	if n, err := core.ParsePageOverlap(src); err == nil {
 		a.pageOverlap = n
+	}
+}
+
+// loadShowRuby は設定ファイルの [ui] show_ruby を読み込む。読めなければ既定のままにする。
+func (a *App) loadShowRuby() {
+	src, err := a.bookmarks.read(a.bookmarks.path)
+	if err != nil {
+		return
+	}
+	if show, err := core.ParseShowRuby(src); err == nil {
+		a.hideRuby = !show
 	}
 }
 

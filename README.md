@@ -508,6 +508,22 @@ two columns wide (environment variable `RUNEWIDTH_EASTASIAN=1`), `|` `-` `+` are
 - A table that contains another table, or one without column names that arranges headings, lists and so on, is treated as
   page layout, and its content is shown as ordinary text.
 
+## Ruby text
+
+Ruby text (`<ruby>`), such as readings of kanji, is shown in the form `漢字(かんじ)`. The form is the same whether or not the page
+includes its own parentheses (`<rp>`).
+
+To leave out ruby text and read only the base text, write the following in the [configuration file](#configuration-file). It takes
+effect the next time KTB starts.
+
+```toml
+[ui]
+show_ruby = false
+```
+
+- While ruby text is left out, find in page also finds `漢字` in words split by ruby text, such as `漢(かん)字(じ)`.
+- [`:save-text` and `:save-md`](#saving-pages) save the page in the same form as the screen. `--dump` always includes ruby text.
+
 ## Forms
 
 Fields inside a `<form>` are shown with numbers such as `F1` and `F2`. To operate a field, press `f` and then
@@ -711,6 +727,7 @@ cursor_mode = false
 save_history = true
 editor = "nano"
 page_overlap = 1
+show_ruby = true
 download_dir = "~/Downloads"
 
 [search]
@@ -741,6 +758,7 @@ cookie_file = "~/.local/share/ktb/cookies.txt"
 | `save_history` in `[ui]` | Set to `false` to keep the [browsing history](#browsing-history) out of files (default `true`) |
 | `editor` in `[ui]` | Keys used when you start [editing a textarea](#editing-a-textarea): `nano` (default) or `vim` |
 | `page_overlap` in `[ui]` | Lines of the previous screen kept when you [scroll one screen](#keys): a whole number from `0` to `100` (default `1`). `0` keeps none |
+| `show_ruby` in `[ui]` | Set to `false` to leave out [ruby text](#ruby-text) and show only the base text (default `true`) |
 | `download_dir` in `[ui]` | Folder where downloaded files are saved (default `~/Downloads`) |
 | `[search]` | [Search engines](#search-engines): the default one, and others chosen by input such as `w words` |
 | `[color]` | [Color settings](#color-settings): the theme and individual colors |

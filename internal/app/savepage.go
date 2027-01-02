@@ -119,7 +119,7 @@ func (a *App) pageMarkdown() (string, error) {
 		return core.CodeBlock(body, ""), nil
 	}
 	return core.HTMLToMarkdown([]byte(body), parseURLOr(withoutFragment(res.FinalURL), nil),
-		core.RenderOptions{ContentOnly: a.contentOnly, Images: a.imagesEnabled()}, displayURL)
+		core.RenderOptions{ContentOnly: a.contentOnly, Images: a.imagesEnabled(), HideRuby: a.hideRuby}, displayURL)
 }
 
 func pathOf(raw string) string {

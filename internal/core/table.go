@@ -297,6 +297,7 @@ func (rd *renderer) cellRuns(td *html.Node) []cell {
 	if !rd.consumeWork() {
 		return nil
 	}
+	rd.closeNote()
 	savedRuns, savedZero, savedSkip := rd.runs, rd.zeroRun, rd.skipSpace
 	rd.runs, rd.zeroRun, rd.skipSpace = nil, 0, false
 	rd.inline++
@@ -305,6 +306,7 @@ func (rd *renderer) cellRuns(td *html.Node) []cell {
 	rd.walkChildren(td)
 	rd.depth--
 	rd.inline--
+	rd.closeNote()
 	runs := trimLeftSpace(trimRightSpace(rd.runs))
 	rd.runs, rd.zeroRun, rd.skipSpace = savedRuns, savedZero, savedSkip
 	return runs
@@ -582,7 +584,7 @@ func (rd *renderer) emitJoinedRow(row tableRow) {
 func textCells(runs []cell) int {
 	n := 0
 	for _, c := range runs {
-		if c.r != ' ' && !c.label && !c.image {
+		if c.r != ' ' && !c.label && !c.image && !c.ruby {
 			n++
 		}
 	}

@@ -27,6 +27,7 @@ var (
 	ErrCursorMode       = i18n.Error("cursor_mode の値は true か false を書いてください")
 	ErrSaveHistory      = i18n.Error("save_history の値は true か false を書いてください")
 	ErrEditor           = i18n.Error("editor の値は \"nano\" か \"vim\" を書いてください")
+	ErrShowRuby         = i18n.Error("show_ruby の値は true か false を書いてください")
 	ErrPageOverlap      = i18n.Error("page_overlap の値は、0 から 100 までの整数で書いてください")
 	ErrDownloadDir      = i18n.Error("download_dir の値は、引用符で囲んで1行に書いてください")
 	ErrUserAgent        = i18n.Error("user_agent の値は、引用符で囲んで1行に書いてください")
@@ -115,6 +116,8 @@ type configFile struct {
 	badCursorMode  bool         // cursor_mode が true / false でない
 	noHistory      bool         // [ui] の save_history が false
 	badSaveHistory bool         // save_history が true / false でない
+	hideRuby       bool         // [ui] の show_ruby が false
+	badShowRuby    bool         // show_ruby が true / false でない
 	editor         string       // [ui] の editor
 	badEditor      bool         // editor が "nano" でも "vim" でもない
 	pageOverlap    int          // [ui] の page_overlap
@@ -234,6 +237,10 @@ func parseConfig(src string) (*configFile, error) {
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "save_history") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, ok := parseConfigBool(rest)
 			c.noHistory, c.badSaveHistory = !value, !ok
+		}
+		if name := keys[len(keys)-1]; strings.EqualFold(name, "show_ruby") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
+			value, ok := parseConfigBool(rest)
+			c.hideRuby, c.badShowRuby = !value, !ok
 		}
 		if name := keys[len(keys)-1]; strings.EqualFold(name, "editor") && (ui && len(keys) == 1 || root && len(keys) == 2 && keys[0] == "ui") {
 			value, after, ok := parseConfigString(rest)
@@ -568,6 +575,18 @@ func ParseSaveHistory(src string) (bool, error) {
 		return false, ErrSaveHistory
 	}
 	return !c.noHistory, nil
+}
+
+// ParseShowRuby は設定ファイルの内容 src から、ルビを表示するか（[ui] の show_ruby）を返す。なければ true。
+func ParseShowRuby(src string) (bool, error) {
+	c, err := parseConfig(src)
+	if err == nil && c.badShowRuby {
+		err = ErrShowRuby
+	}
+	if err != nil {
+		return true, err
+	}
+	return !c.hideRuby, nil
 }
 
 // ParseEditor は設定ファイルの内容 src から、textarea の編集の操作（[ui] の editor）を返す。"nano" か "vim" で、なければ "nano"。

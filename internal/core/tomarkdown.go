@@ -44,7 +44,7 @@ func htmlToMarkdown(src []byte, page *url.URL, opts RenderOptions, showURL func(
 	if base != nil {
 		rd.baseLen = len(base.String())
 	}
-	w := &mdWriter{rd: rd, showURL: showURL, contentOnly: opts.ContentOnly}
+	w := &mdWriter{rd: rd, showURL: showURL, contentOnly: opts.ContentOnly, hideRuby: opts.HideRuby}
 	w.children(root)
 	w.flush()
 	if rd.stopped || w.full {
@@ -58,6 +58,7 @@ type mdWriter struct {
 	rd          *renderer // 処理量の上限、リンクの解決、表の種類の判定に使う
 	showURL     func(string) string
 	contentOnly bool
+	hideRuby    bool
 
 	out  strings.Builder
 	full bool // 出力が上限に達した
@@ -77,6 +78,12 @@ type mdWriter struct {
 	marks    string // 開いている強調の記号
 	lastMark string // text の markEnd までが、この記号で閉じた強調
 	markEnd  int
+
+	skipSpace bool // <ruby> を始めてから、まだ文字を書いていない
+	rubyDepth int  // 辿っている <ruby> の深さ
+	rubyStart int  // <ruby> を始めたときの text の長さ
+	rubyEnd   int  // text の rubyEnd までが、<rt> の括弧で終わっている（0 なら終わっていない）
+	inNote    bool // <rt> か <rtc> の中
 }
 
 // ---- 行の書き出し ----
@@ -126,6 +133,7 @@ func (w *mdWriter) flush() {
 	}
 	text := strings.TrimRight(string(w.text), "\n")
 	w.text, w.space, w.lead, w.lastMark = w.text[:0], false, false, ""
+	w.rubyStart, w.rubyEnd = 0, 0
 	if text == "" {
 		return
 	}
@@ -171,6 +179,7 @@ func (w *mdWriter) put(s string) {
 		w.space = false
 	}
 	w.text = append(w.text, s...)
+	w.skipSpace = false
 }
 
 func (w *mdWriter) addText(s string) {
@@ -181,7 +190,7 @@ func (w *mdWriter) addText(s string) {
 	for i, r := range s {
 		switch {
 		case unicode.IsSpace(r):
-			w.space = true
+			w.space = w.space || !w.skipSpace
 		case unicode.IsControl(r):
 			continue
 		default:
@@ -251,12 +260,15 @@ func escapeLineStart(line string) string {
 // capture は fn が加える文字を、1行にまとめて返す。前後の空白は、lead と trail に分ける。
 func (w *mdWriter) capture(fn func()) (text string, lead, trail bool) {
 	saved, savedSpace, savedLead, savedMark, savedEnd := w.text, w.space, w.lead, w.lastMark, w.markEnd
+	savedStart, savedRuby := w.rubyStart, w.rubyEnd
+	w.rubyStart, w.rubyEnd = 0, 0
 	w.text, w.space, w.lead, w.lastMark = nil, false, false, ""
 	w.inline++
 	fn()
 	w.inline--
 	text, lead, trail = string(w.text), w.lead, w.space
 	w.text, w.space, w.lead, w.lastMark, w.markEnd = saved, savedSpace, savedLead, savedMark, savedEnd
+	w.rubyStart, w.rubyEnd = savedStart, savedRuby
 	w.rd.chargeWork(len(text)) // 入れ子の数だけ写すので、処理量に数える
 	return text, lead, trail
 }
@@ -350,7 +362,18 @@ func (w *mdWriter) node(n *html.Node) {
 		w.heading(n, level)
 		return
 	}
+	if w.rubyDepth > 0 {
+		switch n.DataAtom {
+		case atom.Rp:
+			return
+		case atom.Rt, atom.Rtc:
+			w.rubyNote(n)
+			return
+		}
+	}
 	switch n.DataAtom {
+	case atom.Ruby:
+		w.ruby(n)
 	case atom.A:
 		w.link(n)
 	case atom.Img:
@@ -573,7 +596,8 @@ func (w *mdWriter) image(n *html.Node) {
 
 // rawText は <pre> や <code> の中の文字を、そのまま集める。
 func (w *mdWriter) rawText(n *html.Node) string {
-	var b strings.Builder
+	var b bytes.Buffer
+	ruby, noteEnd := w.rubyDepth, 0
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
 		for c := n.FirstChild; c != nil && w.rd.canWalk(); c = c.NextSibling {
@@ -591,9 +615,20 @@ func (w *mdWriter) rawText(n *html.Node) string {
 			case c.DataAtom == atom.Br:
 				b.WriteByte('\n')
 			case c.DataAtom == atom.Script || c.DataAtom == atom.Style || c.DataAtom == atom.Template:
+			case ruby > 0 && (c.DataAtom == atom.Rp || w.hideRuby && isRubyNote(c.DataAtom)):
 			default:
 				w.rd.depth++
-				walk(c)
+				switch {
+				case c.DataAtom == atom.Ruby:
+					ruby++
+					walk(c)
+					ruby--
+					noteEnd = 0
+				case ruby > 0 && isRubyNote(c.DataAtom) && !w.inNote:
+					noteEnd = w.rawNote(&b, c, noteEnd, func() { walk(c) })
+				default:
+					walk(c)
+				}
 				w.rd.depth--
 			}
 		}
