@@ -132,6 +132,7 @@ func (w *mdWriter) flush() {
 	}
 	text := strings.TrimRight(string(w.text), "\n")
 	w.text, w.space, w.lead, w.lastMark = w.text[:0], false, false, ""
+	w.rubyStart, w.rubyEnd = 0, 0
 	if text == "" {
 		return
 	}
@@ -626,7 +627,7 @@ func (w *mdWriter) rawText(n *html.Node) string {
 					walk(c)
 					ruby--
 					noteEnd = 0
-				case ruby > 0 && isRubyNote(c.DataAtom):
+				case ruby > 0 && isRubyNote(c.DataAtom) && !w.inNote:
 					noteEnd = w.rawNote(&b, c, noteEnd, func() { walk(c) })
 				default:
 					walk(c)

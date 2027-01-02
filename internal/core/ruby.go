@@ -65,6 +65,9 @@ func (rd *renderer) beginNote(tag atom.Atom) {
 }
 
 func (rd *renderer) endNote(tag atom.Atom) {
+	if rd.ruby.open && rd.pre == 0 {
+		rd.runs = trimRightSpace(rd.runs) // "<rt> かん </rt>字" の空白を、本文に残さない
+	}
 	rd.ruby.note--
 	if tag == atom.Rtc {
 		rd.closeNote()
@@ -108,6 +111,16 @@ func (rd *renderer) rubyParen(r rune) {
 	}
 }
 
+// takeRuns は、組み立て中の段落を取り出して空にする。
+func (rd *renderer) takeRuns() []cell {
+	runs := rd.runs
+	rd.runs, rd.zeroRun = nil, 0
+	for i := range rd.ruby.marks {
+		rd.ruby.marks[i].runs = 0
+	}
+	return runs
+}
+
 // rubyElement は、<ruby> と、その中の <rt> などを描画する。ほかの要素なら false を返す。
 func (rd *renderer) rubyElement(n *html.Node) bool {
 	switch {
@@ -148,7 +161,7 @@ func (w *mdWriter) ruby(n *html.Node) {
 	w.rubyDepth--
 	w.rubyEnd = 0
 	w.space = w.space && len(w.text) <= w.rubyStart
-	w.rubyStart = saved
+	w.rubyStart = min(saved, len(w.text)) // 途中で段落を書き出すと、text は短くなる
 }
 
 // rubyNote は <rt> か <rtc> を括弧に入れて書く。続く <rt> は、前の括弧の中にまとめる。
@@ -190,7 +203,10 @@ func (w *mdWriter) rawNote(b *bytes.Buffer, n *html.Node, end int, walk func()) 
 		b.WriteByte('(')
 	}
 	body := b.Len()
-	if walk(); b.Len() == body && body > start {
+	w.inNote = true
+	walk()
+	w.inNote = false
+	if b.Len() == body && body > start {
 		b.Truncate(start)
 		return end
 	}

@@ -50,6 +50,7 @@ type fallback struct {
 	stack    []fallbackEntry
 	open     map[atom.Atom][]int32 // 開いている要素の stack 上の位置
 	skips    int                   // 開いている要素のうち、中身を表示しないものの数
+	formats  map[atom.Atom][]int32 // 最も外側の <ruby> の中で開いた書式要素の、開いたときの stack の長さ
 	rowCells []int                 // 開いている tr ごとのセル数
 	tables   []fallbackTable       // 出力をためている表
 	prefixes []fallbackPrefix      // 開いている見出しと li ごとの、開始前の接頭辞
@@ -280,6 +281,9 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	// 書式要素は「<b><nav>…</b>…</nav>」のように交差して閉じられ、閉じ忘れも多い。
 	// 表示に影響しないので、入れ子にも深さにも数えない。
 	if isFormattingTag(tag) {
+		if f.last(atom.Ruby) >= 0 {
+			f.formats[tag] = append(f.formats[tag], int32(len(f.stack)))
+		}
 		return
 	}
 	if !foreign && !f.closeImplied(tag) {
@@ -414,6 +418,9 @@ func (f *fallback) endTag(tag atom.Atom) {
 	if tag == atom.P || tag == atom.Br {
 		f.leaveForeign() // 開始タグと同じく、SVG の中の「</p>」「</br>」も SVG を終わらせる
 	}
+	if isFormattingTag(tag) {
+		f.endFormat(tag)
+	}
 	pos := f.last(tag)
 	top := f.top()
 	switch tag {
@@ -452,6 +459,27 @@ func (f *fallback) endTag(tag atom.Atom) {
 			f.closeFrom(pos, top.special)
 		}
 	}
+}
+
+// endFormat は、"<ruby><b>漢<rt>かん</b>本文" のように、書式要素の中で閉じ忘れたルビを閉じる。
+// 書式要素は stack に積まないので、ここで閉じないと、後の本文までルビとして扱ってしまう。
+func (f *fallback) endFormat(tag atom.Atom) {
+	ruby, opened := f.last(atom.Ruby), f.formats[tag]
+	for len(opened) > 0 && int(opened[len(opened)-1]) > len(f.stack) { // 外側の要素と一緒に閉じた
+		opened = opened[:len(opened)-1]
+	}
+	if ruby < 0 || len(opened) == 0 {
+		return
+	}
+	start := opened[len(opened)-1]
+	f.formats[tag] = opened[:len(opened)-1]
+	note := int32(-1)
+	for _, a := range []atom.Atom{atom.Rt, atom.Rtc, atom.Rp} {
+		if pos := f.last(a); pos >= start && pos > ruby && (note < 0 || pos < note) {
+			note = pos
+		}
+	}
+	f.closeFrom(note, f.top().special)
 }
 
 // endForm は </form> を処理する。「<form><div></form>続き</div>」では、パーサーは form だけを
@@ -547,6 +575,9 @@ func (f *fallback) push(tag atom.Atom) {
 		out.trimRuby()
 	}
 	e.skip = f.skipTag(tag) || note
+	if tag == atom.Ruby && f.last(atom.Ruby) < 0 {
+		f.formats = map[atom.Atom][]int32{}
+	}
 	if e.skip {
 		f.skips++
 	}

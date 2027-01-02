@@ -1179,7 +1179,7 @@ func (rd *renderer) addText(s string) {
 			continue
 		}
 		if unicode.IsSpace(r) {
-			if rd.skipSpace || len(rd.runs) == 0 || rd.runs[len(rd.runs)-1].r == ' ' {
+			if rd.skipSpace || rd.ruby.note > 0 && !rd.ruby.open || len(rd.runs) == 0 || rd.runs[len(rd.runs)-1].r == ' ' {
 				continue
 			}
 			rd.addCell(' ')
@@ -1252,12 +1252,11 @@ func (rd *renderer) flush() bool {
 		return false
 	}
 	rd.closeNote() // "かん</rt><br>" の ")" が、次の行に出ないようにする
-	runs := rd.runs
+	runs := rd.takeRuns()
 	if len(runs) > maxParagraphCells {
 		runs = runs[:maxParagraphCells]
 	}
 	cells := trimLeftSpace(trimRightSpace(runs))
-	rd.runs, rd.zeroRun = nil, 0
 	rd.skipSpace = false
 	if len(cells) == 0 {
 		return false
@@ -1283,8 +1282,7 @@ func (rd *renderer) flushPre() {
 	if rd.stopped {
 		return
 	}
-	runs := rd.runs
-	rd.runs, rd.zeroRun = nil, 0
+	runs := rd.takeRuns()
 	start := len(rd.lines)
 	var row preRow
 	// add は cells を画面の1行として追加する。wrapped は、折り返した続きの行であることを示す。打ち切ったら false。

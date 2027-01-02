@@ -24,6 +24,13 @@ func TestRuby(t *testing.T) {
 		{"<p>文<ruby>字<rt>じ</ruby><p>次", "文字(じ)\n\n次", "文字\n\n次"},
 		{"<table><tr><td><ruby>漢<rt>かん</ruby><td>b</table>", "漢(かん) │ b", "漢 │ b"},
 		{"<p>a<ruby></ruby> b", "a b", "a b"},
+		{"<ruby><b>漢<rt>かん</b>本文</ruby>。次", "漢(かん)本文。次", "漢本文。次"}, // 書式要素の中の閉じ忘れ
+		{"<ruby><i>漢<rp>(</i>本文</ruby>。次", "漢本文。次", "漢本文。次"},
+		{"<ruby>漢<rt><b>か</b>ん</rt>字</ruby>", "漢(かん)字", "漢字"},
+		{"<b><ruby>漢<rt>かん</ruby></b>次", "漢(かん)次", "漢次"},
+		{"<ruby>漢<rt> かん </rt>字<rt> じ </rt></ruby>", "漢(かん)字(じ)", "漢字"},
+		{"<ruby>を<rt> </rt>読<rt>よ</rt></ruby>む", "を読(よ)む", "を読む"},
+		{"a<ruby>漢<rt>かん</rt><br>字 <rt>じ</rt>体</ruby>", "a漢(かん)\n字(じ)体", "a漢\n字体"},
 	} {
 		for _, hide := range []bool{false, true} {
 			want := c.show
@@ -84,6 +91,9 @@ func TestRubyMarkdown(t *testing.T) {
 		{"<ruby><ruby>漢<rt>かん</rt></ruby><rt>kan</rt></ruby>", "漢(かん)(kan)", "漢"},
 		{"これは<ruby>\n 漢字\n <rt>\nかんじ</rt>\n</ruby>\nです", "これは漢字(かんじ) です", "これは漢字 です"},
 		{"a <ruby>new<rt>x</rt> word<rt>y</rt></ruby> b", "a new(x) word(y) b", "a new word b"},
+		{"<ruby>aa<rt>b</rt><br><br>hello<rt>x</rt></ruby>", "aa(b)\n\nhello(x)", "aa\n\nhello"},
+		{"<ruby>漢<rt> かん </rt>字<rt> じ </rt></ruby>", "漢(かん)字(じ)", "漢字"},
+		{"<code><ruby>漢字<rt>かんじ</rt><rtc><rt>kan</rt><rt>ji</rt></rtc></ruby></code>", "`漢字(かんじ)(kanji)`", "`漢字`"},
 		{"<b><ruby>漢<rt>かん</rt></ruby></b>", "**漢(かん)**", "**漢**"},
 		{"<code><ruby>漢<rp>(</rp><rt>か</rt><rt>ん</rt><rt></rt></ruby></code>", "`漢(かん)`", "`漢`"},
 		{"<pre>a <ruby>漢<rt></rt><rt>かん</rt></ruby></pre>", "```\na 漢(かん)\n```", "```\na 漢\n```"},
