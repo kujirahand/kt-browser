@@ -25,6 +25,9 @@ func TestCSSBackground(t *testing.T) {
 		{"background-image: linear-gradient(red, blue), url(a.png), url(b.png)", "a.png b.png", true},
 		{"background-image: image-set(url(a.png) 1x, url(a2.png) 2x)", "a.png", true},
 		{"background: url(a.png); background: none", "", true},
+		{"background-image: url(/a.png); background-image: image-set('/a.webp' type('image/webp'), '/a.png' 1x)", "/a.webp", true},
+		{`background: -webkit-image-set( "a.png" 1x)`, "a.png", true},
+		{"&:hover{color: red; background: url(b.png)} background: url(a.png); --x: {a:b}; color: red", "a.png", true},
 		{"background-image: url(a.png); background-color: red", "a.png", true},
 		{"/* background: url(x.png); */ background /**/ : /* url(y.png) */ url(a.png)", "a.png", true},
 		{"background: url(#mask)", "", true},
@@ -70,6 +73,7 @@ func TestBackgroundImages(t *testing.T) {
 		{"消す指定", `<style>p{background:url(/1.png)} .n{background:none}</style><p class=n>a`, []string{"a"}, ""},
 		{"使わない規則", `<style>@import "x.css"; @media print{p{background:url(/1.png)}} p:hover,p::before,div>p,*{background:url(/2.png)}</style>
 <style media=print>p{background:url(/3.png)}</style><div><p>a</div>`, []string{"a"}, ""},
+		{"セレクターの中のコメント", `<style>.a /* c, d */ .b/**/, h2 /*{*/ {background:url(/1.png)}</style><div class=a><p class=b>x</div>`, []string{"[背景画像] x"}, "/1.png"},
 		{"template の中の指定", `<template><style>p{background:url(/1.png)}</style></template><p>a`, []string{"a"}, ""},
 		{"表と行", `<p>前<table style="background:url(/1.png)"><tr style="background:url(/2.png)"><td>x<td>y<tbody style="background:url(/3.png)"><tr><td>z</table>`,
 			[]string{"前", "[背景画像] [背景画像] [背景画像]", "", "x │ y", "z"}, "/1.png /2.png /3.png"},
@@ -150,6 +154,23 @@ func TestBackgroundLimits(t *testing.T) {
 	}
 }
 
+// ".icon.名前" の規則が多くても、後ろの要素まで調べられる。
+func TestBackgroundIconSet(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("<style>")
+	for i := range 300 {
+		fmt.Fprintf(&b, ".icon.i%d{background:url(/%d.png)}", i, i)
+	}
+	b.WriteString("</style>")
+	for i := range 3000 {
+		fmt.Fprintf(&b, `<i class="icon x%d"></i>`, i)
+	}
+	b.WriteString(`<p class="icon i5">a<p class="icon i0">b`)
+	if page := renderImages(t, b.String(), 80); len(page.Images) != 2 || page.Images[0].URL != "https://e.x/5.png" {
+		t.Errorf("images = %+v", page.Images)
+	}
+}
+
 // 細工した CSS でも、時間がかからず、リンクが無効にならない。
 func TestBackgroundTime(t *testing.T) {
 	testenv.SkipTimingUnderRace(t)
@@ -162,15 +183,17 @@ func TestBackgroundTime(t *testing.T) {
 		fmt.Fprintf(&attrs, " a%d", i)
 	}
 	for name, src := range map[string]string{
-		"属性の多い祖先": "<style>" + strings.Repeat(".b .a{background:url(x)}", 5000) + "</style><div" + attrs.String() + ">" + strings.Repeat("<p class=a>a", 3000),
-		"規則と要素":   "<style>" + many.String() + "</style>" + strings.Repeat("<p class=a>a", 3000),
-		"開き括弧":    "<style>" + strings.Repeat("a{", 500000) + "</style>",
-		"url":     "<style>p{background:" + strings.Repeat("url(", 400000) + "</style><p>a",
-		"コメント":    "<style>" + strings.Repeat("/*", 500000) + "</style>",
-		"コメントの並び": "<style>" + strings.Repeat("/**/", 400000) + "p{background:url(/x.png)}</style><p>a",
-		"カンマ":     "<style>p{background:" + strings.Repeat(",", 1500000) + "}" + strings.Repeat(",", 400000) + "</style><p>a",
-		"宣言":      "<style>p{" + strings.Repeat("background:url(a);", 100000) + "}</style><p>a",
-		"同じ画像":    strings.Repeat(`<p style="background:url(/x.png)">a`, 30000),
+		"属性の多い祖先":   "<style>" + strings.Repeat(".b .a{background:url(x)}", 5000) + "</style><div" + attrs.String() + ">" + strings.Repeat("<p class=a>a", 3000),
+		"規則と要素":     "<style>" + many.String() + "</style>" + strings.Repeat("<p class=a>a", 3000),
+		"開き括弧":      "<style>" + strings.Repeat("a{", 500000) + "</style>",
+		"url":       "<style>p{background:" + strings.Repeat("url(", 400000) + "</style><p>a",
+		"コメント":      "<style>" + strings.Repeat("/*", 500000) + "</style>",
+		"コメントの並び":   "<style>" + strings.Repeat("/**/", 400000) + "p{background:url(/x.png)}</style><p>a",
+		"入れ子":       "<style>p{" + strings.Repeat("{}a{", 400000) + "background:url(/x.png)}</style><p>a",
+		"image-set": "<style>p{background:" + strings.Repeat("image-set(", 180000) + "}</style><p>a",
+		"カンマ":       "<style>p{background:" + strings.Repeat(",", 1500000) + "}" + strings.Repeat(",", 400000) + "</style><p>a",
+		"宣言":        "<style>p{" + strings.Repeat("background:url(a);", 100000) + "}</style><p>a",
+		"同じ画像":      strings.Repeat(`<p style="background:url(/x.png)">a`, 30000),
 	} {
 		start := time.Now()
 		page := renderImages(t, `<a href="/l">l</a>`+src, 80)

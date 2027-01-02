@@ -114,7 +114,7 @@ func (s *stylesheet) parse(css string) {
 			continue
 		}
 		if urls, ok := cssBackground(strings.TrimSuffix(css[start:i], "}")); ok {
-			s.add(selector, urls)
+			s.add(stripCSSComments(selector), urls)
 		}
 	}
 }
@@ -132,7 +132,13 @@ func (s *stylesheet) add(selectors string, urls []string) {
 		if last.id != "" {
 			key = "#" + last.id
 		} else if len(last.classes) > 0 {
-			key = "." + last.classes[0]
+			// ".icon.home" ".icon.mail" が並ぶとき、どれも ".icon" で引くと、すべてのアイコンで全部の規則を調べてしまう
+			key = "." + last.classes[len(last.classes)-1]
+			for _, name := range last.classes {
+				if len(s.rules["."+name]) < len(s.rules[key]) {
+					key = "." + name
+				}
+			}
 		}
 		s.count++
 		s.rules[key] = append(s.rules[key], &cssRule{s.count, path, urls})
@@ -188,7 +194,10 @@ func cssBackground(decls string) (urls []string, ok bool) {
 	}
 	for i := 0; i < len(decls); i++ {
 		start := i
-		i = cssEnd(decls, i, ";")
+		if i = cssEnd(decls, i, ";{"); i < len(decls) && decls[i] == '{' { // "&:hover {…}" のような入れ子の規則
+			i = cssEnd(decls, i+1, "}")
+			continue
+		}
 		name, value, found := strings.Cut(trimCSS(decls[start:i]), ":")
 		if !found {
 			continue
@@ -216,20 +225,34 @@ func cssLayers(value string) []string {
 	return urls
 }
 
-// cssURL は s の最初の url(…) の中身を返す。なければ空文字。
+// cssURL は s の最初の url(…) の中身を返す。image-set("a.webp" 1x) のように、文字列で書いたものも読む。なければ空文字。
 func cssURL(s string) string {
+	const imageSet = "image-set("
+	set := false
 	for i := 0; i < len(s); {
+		if len(s)-i >= len(imageSet) && strings.EqualFold(s[i:i+len(imageSet)], imageSet) {
+			set = true
+			i += len(imageSet)
+			continue
+		}
+		if set && (s[i] == '"' || s[i] == '\'') {
+			return cssString(s[i:])
+		}
 		if isURLFunc(s, i) {
 			inner := strings.TrimLeft(s[i+4:cssURLEnd(s, i)], cssSpaces)
 			if inner != "" && (inner[0] == '"' || inner[0] == '\'') {
-				end := cssStringEnd(inner, 0)
-				return strings.TrimSpace(cssUnescape(strings.TrimSuffix(inner[1:end], inner[:1])))
+				return cssString(inner)
 			}
 			return cssUnescape(strings.TrimRight(strings.TrimSuffix(inner, ")"), cssSpaces))
 		}
 		i = cssNext(s, i)
 	}
 	return ""
+}
+
+// cssString は、引用符で始まる s の、最初の文字列の中身を返す。
+func cssString(s string) string {
+	return strings.TrimSpace(cssUnescape(strings.TrimSuffix(s[1:cssStringEnd(s, 0)], s[:1])))
 }
 
 const cssSpaces = " \t\r\n\f"
@@ -327,6 +350,21 @@ func trimCSS(s string) string {
 			return s
 		}
 	}
+}
+
+func stripCSSComments(s string) string {
+	if !strings.Contains(s, "/*") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		next := cssNext(s, i)
+		if !strings.HasPrefix(s[i:], "/*") {
+			b.WriteString(s[i:next])
+		}
+		i = next
+	}
+	return b.String()
 }
 
 // cssUnescape は "\26 " や "\(" のようなエスケープを戻す。
