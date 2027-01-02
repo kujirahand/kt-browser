@@ -673,6 +673,7 @@ label. Support is detected at startup, using one of these methods:
 In other terminals the page is shown as text only, and images are not fetched.
 
 - PNG, JPEG, GIF (first frame only) and WebP are supported.
+- CSS [background images](#background-images) are shown too, as `[Background image]`.
 - Up to 50 images are fetched per page, in the background. Images larger than 5 MB
   or 25 megapixels, or smaller than 32 pixels on either side, are not shown.
 - Images are shrunk to fit the screen width (up to 200 columns) and 20 rows.
@@ -683,6 +684,19 @@ In other terminals the page is shown as text only, and images are not fetched.
   contain credentials are not fetched.
 - Inside tmux, images are shown only when tmux supports Sixel, and the terminal
   running tmux must support it too.
+
+### Background images
+
+Images set with `url(...)` in the CSS `background` and `background-image` properties are shown as `[Background image]` at the start of
+the element, and work like other images. If the element has an `aria-label`, it is shown as `[Background image: description]`.
+
+- KTB reads `style` attributes and `<style>` elements in the page. CSS in other files (`<link rel="stylesheet">`) is not fetched.
+- In `<style>`, tag names, classes, ids and descendant combinations such as `main .hero` are supported. Selectors with `>`, `:hover`,
+  `::before` and the like, and rules inside `@media` and other at-rules, are ignored. If several rules match an element, the last one
+  is used.
+- The same image is shown only once per page. Images that cannot be fetched (such as `data:` URLs) are not shown. Position and size
+  are ignored.
+- [`:save-md`](#saving-pages) keeps them as images.
 
 ### Enlarge and save images
 

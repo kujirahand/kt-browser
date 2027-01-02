@@ -225,12 +225,14 @@ type renderer struct {
 	anchors   anchorMarks
 	ruby      rubyState
 
-	pendingImages []Image             // 説明を出したが、まだ下に置く行が決まっていない画像
-	imageURLs     map[string]int      // 記録した画像の URL（MaxImages 種類まで）と番号
-	imageTags     int                 // URL を調べた <img> の数
-	dataTables    map[*html.Node]bool // 調べた表が、データの表かどうか
-	plainTables   bool
-	tableDepth    int // 辿っている表の深さ。0 でない間は画像の位置を決めない
+	pendingImages   []Image                 // 説明を出したが、まだ下に置く行が決まっていない画像
+	imageURLs       map[string]int          // 記録した画像の URL（MaxImages 種類まで）と番号
+	imageTags       int                     // URL を調べた <img> の数
+	backgrounds     map[*html.Node][]string // 背景画像のある要素と、その URL。画像を出さないときは nil
+	seenBackgrounds map[string]bool         // 調べた背景画像の URL（書かれたまま）
+	dataTables      map[*html.Node]bool     // 調べた表が、データの表かどうか
+	plainTables     bool
+	tableDepth      int // 辿っている表の深さ。0 でない間は画像の位置を決めない
 
 	runs    []cell // 組み立て中の段落
 	zeroRun int    // runs の末尾に連続する幅0の文字の数
@@ -324,6 +326,10 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	if base != nil {
 		baseLen = len(base.String())
 	}
+	var backgrounds map[*html.Node][]string
+	if opts.Images {
+		backgrounds = collectBackgrounds(doc)
+	}
 	root := doc
 	if contentOnly {
 		root = contentRoot(doc, opts.Images, forms, fieldRefs)
@@ -335,7 +341,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	dataTables := map[*html.Node]bool{}
 	linkDigits, imageDigits := minLinkDigits, 1
 	newRenderer := func() *renderer {
-		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images, numbers: opts.ImageNumbers, imageDigits: imageDigits,
+		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images, backgrounds: backgrounds, numbers: opts.ImageNumbers, imageDigits: imageDigits,
 			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables, wrapPre: opts.WrapPre, ruby: rubyState{hide: opts.HideRuby}}
 	}
 	var rd *renderer
@@ -679,6 +685,7 @@ func (rd *renderer) walkChildren(n *html.Node) {
 	if !rd.canWalk() {
 		return
 	}
+	rd.background(n)
 	for c := n.FirstChild; c != nil && rd.canWalk(); c = c.NextSibling {
 		rd.walk(c)
 	}
@@ -821,8 +828,21 @@ func (rd *renderer) image(n *html.Node) {
 	}
 	alt = strings.Join(strings.Fields(alt), " ")
 	target, ok := rd.imageURL(n)
+	text := i18n.T("[画像]")
+	if alt != "" {
+		text = i18n.T("[画像: %s]", alt)
+	}
+	if !ok {
+		rd.imageText(text)
+		return
+	}
+	rd.placeImage(target, alt, text)
+}
+
+// placeImage は画像の番号と説明 text を出し、画像 target をその下に置く。
+func (rd *renderer) placeImage(target, alt, text string) {
 	number := rd.imageURLs[target]
-	if ok && rd.numbers {
+	if rd.numbers {
 		label := rd.imageLabel(number)
 		if len(rd.runs)+len(label) <= maxParagraphCells {
 			for _, r := range label {
@@ -831,14 +851,8 @@ func (rd *renderer) image(n *html.Node) {
 			rd.skipSpace = false
 		}
 	}
-	if alt == "" {
-		rd.imageText(i18n.T("[画像]"))
-	} else {
-		rd.imageText(i18n.T("[画像: %s]", alt))
-	}
-	if ok {
-		rd.pendingImages = append(rd.pendingImages, Image{URL: target, Alt: alt, Number: number})
-	}
+	rd.imageText(text)
+	rd.pendingImages = append(rd.pendingImages, Image{URL: target, Alt: alt, Number: number})
 }
 
 func (rd *renderer) imageText(s string) {
@@ -862,22 +876,29 @@ func (rd *renderer) imageURL(n *html.Node) (string, bool) {
 		if src == "" || len(src) > maxURLBytes {
 			continue
 		}
-		target, ok := rd.resolve(src)
-		if !ok {
-			continue
+		if target, ok := rd.recordImage(src); ok || target != "" {
+			return target, ok
 		}
-		if rd.imageURLs[target] == 0 {
-			if len(rd.imageURLs) >= MaxImages {
-				return "", false
-			}
-			if rd.imageURLs == nil {
-				rd.imageURLs = make(map[string]int)
-			}
-			rd.imageURLs[target] = len(rd.imageURLs) + 1
-		}
-		return target, true
 	}
 	return "", false
+}
+
+// recordImage は src を取得先に直し、番号を割り当てる。画像が多すぎて割り当てられなければ、取得先と false を返す。
+func (rd *renderer) recordImage(src string) (string, bool) {
+	target, ok := rd.resolve(src)
+	if !ok {
+		return "", false
+	}
+	if rd.imageURLs[target] == 0 {
+		if len(rd.imageURLs) >= MaxImages {
+			return target, false
+		}
+		if rd.imageURLs == nil {
+			rd.imageURLs = make(map[string]int)
+		}
+		rd.imageURLs[target] = len(rd.imageURLs) + 1
+	}
+	return target, true
 }
 
 // placeImages は説明を出し終えた画像の位置を、最後に出力した行の下に決める。

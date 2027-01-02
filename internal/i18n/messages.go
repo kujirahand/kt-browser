@@ -488,6 +488,16 @@ var messages = map[string][3]string{
 		"[图片]",
 		"[이미지]",
 	},
+	"[背景画像]": {
+		"[Background image]",
+		"[背景图片]",
+		"[배경 이미지]",
+	},
+	"[背景画像: %s]": {
+		"[Background image: %s]",
+		"[背景图片: %s]",
+		"[배경 이미지: %s]",
+	},
 	"[画像: %s]": {
 		"[Image: %s]",
 		"[图片: %s]",

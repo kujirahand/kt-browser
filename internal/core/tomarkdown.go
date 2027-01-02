@@ -40,7 +40,7 @@ func htmlToMarkdown(src []byte, page *url.URL, opts RenderOptions, showURL func(
 	if opts.ContentOnly {
 		root = contentRoot(doc, opts.Images, forms, refs)
 	}
-	rd := &renderer{base: base, work: &work, dataTables: map[*html.Node]bool{}, fieldRefs: refs, forms: forms}
+	rd := &renderer{base: base, work: &work, dataTables: map[*html.Node]bool{}, fieldRefs: refs, forms: forms, backgrounds: collectBackgrounds(doc)}
 	if base != nil {
 		rd.baseLen = len(base.String())
 	}
@@ -324,6 +324,9 @@ func isStructure(a atom.Atom) bool {
 // ---- 要素 ----
 
 func (w *mdWriter) children(n *html.Node) {
+	if !w.full && w.rd.canWalk() {
+		w.background(n)
+	}
 	for c := n.FirstChild; c != nil && !w.full && w.rd.canWalk(); c = c.NextSibling {
 		w.rd.depth++
 		w.node(c)
