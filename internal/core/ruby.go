@@ -106,7 +106,7 @@ func (rd *renderer) closeNote() (spaces []cell) {
 }
 
 func (rd *renderer) rubyParen(r rune) {
-	if rd.appendCell(cell{r: r, link: rd.linkCur}) && rd.linkCur != 0 {
+	if rd.appendCell(cell{r: r, link: rd.linkCur, ruby: true}, false) && rd.linkCur != 0 {
 		rd.linkText.WriteRune(r)
 	}
 }
@@ -132,6 +132,7 @@ func (rd *renderer) rubyElement(n *html.Node) bool {
 		if n.DataAtom != atom.Rp {
 			rd.trimRuby()
 		}
+		rd.hiddenAnchors(n)
 	case len(rd.ruby.marks) > 0 && isRubyNote(n.DataAtom):
 		rd.beginNote(n.DataAtom)
 		rd.walkChildren(n)
@@ -140,6 +141,16 @@ func (rd *renderer) rubyElement(n *html.Node) bool {
 		return false
 	}
 	return true
+}
+
+// hiddenAnchors は、表示しない n の中の id なども、ページ内リンクの移動先として覚える。
+func (rd *renderer) hiddenAnchors(n *html.Node) {
+	for c := n.FirstChild; c != nil && rd.canWalk() && rd.consumeWork(); c = c.NextSibling {
+		rd.addAnchor(c)
+		rd.depth++
+		rd.hiddenAnchors(c)
+		rd.depth--
+	}
 }
 
 // ---- Markdown ----

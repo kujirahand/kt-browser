@@ -3,6 +3,9 @@ package core
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/kujirahand/kt-browser/internal/testenv"
 )
 
 func TestRuby(t *testing.T) {
@@ -25,6 +28,8 @@ func TestRuby(t *testing.T) {
 		{"<table><tr><td><ruby>漢<rt>かん</ruby><td>b</table>", "漢(かん) │ b", "漢 │ b"},
 		{"<p>a<ruby></ruby> b", "a b", "a b"},
 		{"<ruby><b>漢<rt>かん</b>本文</ruby>。次", "漢(かん)本文。次", "漢本文。次"}, // 書式要素の中の閉じ忘れ
+		{"<b><ruby>漢<rt>かん</b>本文<p>次の段落</p>", "漢(かん)本文\n\n次の段落", "漢本文\n\n次の段落"},
+		{"<ruby><table><tr><td>漢<rt>かん</rt></td><td>b</td></tr></table></ruby>", "漢(かん) │ b", "漢 │ b"},
 		{"<ruby><i>漢<rp>(</i>本文</ruby>。次", "漢本文。次", "漢本文。次"},
 		{"<ruby>漢<rt><b>か</b>ん</rt>字</ruby>", "漢(かん)字", "漢字"},
 		{"<b><ruby>漢<rt>かん</ruby></b>次", "漢(かん)次", "漢次"},
@@ -78,6 +83,52 @@ func TestRubyLinks(t *testing.T) {
 		}
 		if want := map[bool]string{false: "漢(かん)", true: "漢"}[hide]; page.Links[0].Text != want {
 			t.Errorf("リンクの文字 = %q", page.Links[0].Text)
+		}
+	}
+}
+
+// ルビの中の移動先は、ルビを省いても残る。
+func TestRubyAnchors(t *testing.T) {
+	src := "<p>前<p><ruby>漢<rt id=q><a name=z></a>かん</rt></ruby>"
+	for _, hide := range []bool{false, true} {
+		page, err := RenderPage(strings.NewReader(src), nil, RenderOptions{Width: 80, HideRuby: hide})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"q", "z"} {
+			if line, ok := page.Anchor(name); !ok || line != 2 {
+				t.Errorf("省く = %v: %s = %d, %v", hide, name, line, ok)
+			}
+		}
+	}
+}
+
+// 段落の上限で捨てた文字ではなく、次に出た文字を移動先にする。
+func TestAnchorAfterParagraphLimit(t *testing.T) {
+	src := "<p>" + strings.Repeat("a", maxParagraphCells) + "<span id=x>b</span><p>NEXT<p>後"
+	page, err := RenderPage(strings.NewReader(src), nil, RenderOptions{Width: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line, _ := page.Anchor("x"); page.Lines[line].Text != "NEXT" {
+		t.Errorf("移動先 = %q", page.Lines[line].Text)
+	}
+}
+
+// 閉じ忘れた書式要素を、終了タグのたびに調べ直さない。
+func TestRubyFallbackTime(t *testing.T) {
+	testenv.SkipTimingUnderRace(t)
+	const n = 300000
+	for _, src := range []string{
+		"<ruby>" + strings.Repeat("<b>", n) + "</ruby>" + strings.Repeat("</b>", n),
+		"<table><tr>" + strings.Repeat("<b>", n) + "<td>" + strings.Repeat("</b>", n),
+	} {
+		start := time.Now()
+		if _, err := RenderPage(strings.NewReader(src+tooDeep), nil, RenderOptions{Width: 80, HideRuby: true}); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("%q…: %v", src[:12], d)
 		}
 	}
 }

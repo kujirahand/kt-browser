@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,6 +23,28 @@ func TestShowRuby(t *testing.T) {
 		}
 		if text, err := a.pageMarkdown(); err != nil || strings.TrimSpace(text) != c.want {
 			t.Errorf("%s: Markdown = %q, %v", c.value, text, err)
+		}
+	}
+}
+
+// ルビの表示を変えて開き直しても、読んでいた段落から始まる。
+func TestShowRubyKeepsPosition(t *testing.T) {
+	var b strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&b, "<p>段落%d <ruby>漢字<rt>%s</rt></ruby>", i, strings.Repeat("かんじ", 20))
+	}
+	a, _ := newTestApp(t, 40, 12)
+	a.res = htmlResult("https://h.test/", b.String())
+	a.contentOnly = true
+	a.rerender()
+	scrollToText(t, a, "段落30 ")
+	for _, hide := range []bool{true, false} {
+		pos := a.position()
+		a.hideRuby = hide
+		a.rerender()
+		a.scrollTo(pos)
+		if got := topText(a); !strings.HasPrefix(got, "段落30 ") {
+			t.Errorf("省く = %v: 先頭 = %q", hide, got)
 		}
 	}
 }

@@ -63,7 +63,7 @@ type Page struct {
 	// ImageDigits は画像の番号の表示桁数。番号を付けた画像が9種類までなら 1、10種類以上なら 2。
 	ImageDigits int
 
-	// Chars は Lines の行ごとの本文の文字数。空白・行頭の記号・リンク番号・画像の説明は数えない。
+	// Chars は Lines の行ごとの本文の文字数。空白・行頭の記号・リンク番号・画像の説明・ルビは数えない。
 	// 画像の ON/OFF で説明の行が増減しても、先頭からの合計を比べれば同じ本文の位置が分かる。
 	// 簡易表示のときは nil。
 	Chars []int
@@ -185,6 +185,7 @@ type cell struct {
 	// fieldLabel は欄の番号。値が "F1" で始まる行と見分けるため、label とは別に印を付ける
 	fieldLabel bool
 	image      bool // 画像の説明（リンク内で代わりに表示する alt を含む）
+	ruby       bool // ルビとその括弧。省く設定に変えても読書位置がずれないよう、本文の文字に数えない
 	imageNo    int  // 画像の番号 "m1" の部分なら、その数
 }
 
@@ -1050,6 +1051,7 @@ func (rd *renderer) tableRow(n *html.Node) {
 }
 
 func (rd *renderer) cellSeparator() {
+	rd.closeNote()
 	rd.runs = trimRightSpace(rd.runs)
 	for _, r := range columnSeparator() {
 		rd.push(cell{r: r})
@@ -1212,11 +1214,12 @@ func (rd *renderer) push(c cell) bool {
 	if len(rd.ruby.marks) > 0 {
 		rd.beforeRuby(c.r)
 	}
-	rd.markCell(&c)
-	return rd.appendCell(c)
+	c.ruby = rd.ruby.note > 0
+	return rd.appendCell(c, true)
 }
 
-func (rd *renderer) appendCell(c cell) bool {
+// appendCell は c を段落に加える。mark が true なら、ページ内リンクの移動先の印を付ける。
+func (rd *renderer) appendCell(c cell, mark bool) bool {
 	if rd.stopped || len(rd.runs) >= maxParagraphCells {
 		return false
 	}
@@ -1227,6 +1230,9 @@ func (rd *renderer) appendCell(c cell) bool {
 		rd.zeroRun++
 	} else {
 		rd.zeroRun = 0
+	}
+	if mark { // 捨てる文字に付けないよう、加えると決まってから付ける
+		rd.markCell(&c)
 	}
 	rd.runs = append(rd.runs, c)
 	rd.pushed++
@@ -1639,7 +1645,7 @@ func (rd *renderer) recordCell(c cell, row, end int) {
 	if c.mark > 0 && rd.anchors.rows[c.mark-1] < 0 {
 		rd.anchors.rows[c.mark-1] = row
 	}
-	if c.r != ' ' && !c.label && !c.image {
+	if c.r != ' ' && !c.label && !c.image && !c.ruby {
 		rd.countChars(row, 1)
 	}
 	if c.label {

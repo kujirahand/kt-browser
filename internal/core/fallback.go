@@ -50,7 +50,7 @@ type fallback struct {
 	stack    []fallbackEntry
 	open     map[atom.Atom][]int32 // 開いている要素の stack 上の位置
 	skips    int                   // 開いている要素のうち、中身を表示しないものの数
-	formats  map[atom.Atom][]int32 // 最も外側の <ruby> の中で開いた書式要素の、開いたときの stack の長さ
+	formats  map[atom.Atom][]int32 // 閉じていない書式要素の、開いたときの stack の長さ
 	rowCells []int                 // 開いている tr ごとのセル数
 	tables   []fallbackTable       // 出力をためている表
 	prefixes []fallbackPrefix      // 開いている見出しと li ごとの、開始前の接頭辞
@@ -81,6 +81,7 @@ func renderTokens(r io.Reader, opts RenderOptions, workBudget int) (*Page, error
 		rd:          &renderer{width: opts.Width, wrapPre: opts.WrapPre, ruby: rubyState{hide: opts.HideRuby}, contentOnly: contentOnly, disableAll: true, work: &workBudget},
 		contentOnly: contentOnly,
 		open:        map[atom.Atom][]int32{},
+		formats:     map[atom.Atom][]int32{},
 	}
 	f.active = f.rd
 	z := html.NewTokenizer(r)
@@ -281,9 +282,7 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	// 書式要素は「<b><nav>…</b>…</nav>」のように交差して閉じられ、閉じ忘れも多い。
 	// 表示に影響しないので、入れ子にも深さにも数えない。
 	if isFormattingTag(tag) {
-		if f.last(atom.Ruby) >= 0 {
-			f.formats[tag] = append(f.formats[tag], int32(len(f.stack)))
-		}
+		f.formats[tag] = append(f.formats[tag], int32(len(f.stack)))
 		return
 	}
 	if !foreign && !f.closeImplied(tag) {
@@ -461,25 +460,23 @@ func (f *fallback) endTag(tag atom.Atom) {
 	}
 }
 
-// endFormat は、"<ruby><b>漢<rt>かん</b>本文" のように、書式要素の中で閉じ忘れたルビを閉じる。
-// 書式要素は stack に積まないので、ここで閉じないと、後の本文までルビとして扱ってしまう。
+// endFormat は、"<ruby><b>漢<rt>かん</b>本文" や "<b><ruby>漢<rt>かん</b>本文" のように、書式要素の中で閉じ忘れた
+// ルビを閉じる。書式要素は stack に積まないので、ここで閉じないと、後の本文までルビとして扱ってしまう。
 func (f *fallback) endFormat(tag atom.Atom) {
-	ruby, opened := f.last(atom.Ruby), f.formats[tag]
+	opened := f.formats[tag]
 	for len(opened) > 0 && int(opened[len(opened)-1]) > len(f.stack) { // 外側の要素と一緒に閉じた
 		opened = opened[:len(opened)-1]
 	}
-	if ruby < 0 || len(opened) == 0 {
+	f.formats[tag] = opened // 終了タグのたびに同じものを調べ直さない
+	top := f.top()
+	if len(opened) == 0 || opened[len(opened)-1] <= top.scope { // セルの外の <b> は、中の </b> では閉じない
 		return
 	}
 	start := opened[len(opened)-1]
 	f.formats[tag] = opened[:len(opened)-1]
-	note := int32(-1)
-	for _, a := range []atom.Atom{atom.Rt, atom.Rtc, atom.Rp} {
-		if pos := f.last(a); pos >= start && pos > ruby && (note < 0 || pos < note) {
-			note = pos
-		}
+	if max(f.last(atom.Ruby), f.last(atom.Rt), f.last(atom.Rtc), f.last(atom.Rp)) >= start {
+		f.closeFrom(start, top.special+1)
 	}
-	f.closeFrom(note, f.top().special)
 }
 
 // endForm は </form> を処理する。「<form><div></form>続き</div>」では、パーサーは form だけを
@@ -575,9 +572,6 @@ func (f *fallback) push(tag atom.Atom) {
 		out.trimRuby()
 	}
 	e.skip = f.skipTag(tag) || note
-	if tag == atom.Ruby && f.last(atom.Ruby) < 0 {
-		f.formats = map[atom.Atom][]int32{}
-	}
 	if e.skip {
 		f.skips++
 	}
@@ -598,6 +592,9 @@ func (f *fallback) openTable(outer *renderer) *renderer {
 		width: outer.width, wrapPre: outer.wrapPre, ruby: rubyState{hide: outer.ruby.hide}, contentOnly: outer.contentOnly, disableAll: true, work: outer.work,
 		prefix: outer.prefix, indent: outer.indent, level: outer.level, listDepth: outer.listDepth, inline: outer.inline,
 	}
+	if len(outer.ruby.marks) > 0 { // 表の中のルビも、ルビとして扱う
+		rd.ruby.marks = []rubyMark{{}}
+	}
 	if len(trimLeftSpace(outer.runs)) > 0 {
 		rd.prefix = rd.indent // 「<li>文字<table>」の「- 」は、先に文字のほうに付く
 	}
@@ -609,6 +606,7 @@ func (f *fallback) openTable(outer *renderer) *renderer {
 func (f *fallback) closeTable() {
 	t := f.tables[len(f.tables)-1]
 	f.tables = f.tables[:len(f.tables)-1]
+	t.rd.closeNote()
 	f.use(t.rd).flushOutside()
 	outer := f.use(t.outer)
 	// 閉じた表の描画先は stack や tables の空き領域から参照されたまま残るので、中身は手放す。
