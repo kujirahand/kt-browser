@@ -26,7 +26,8 @@ type contentFinder struct {
 //  2. 最初の role="main"
 //  3. 文書全体。<article> には絞り込まない。記事一覧では複数並び、その外にも本文があることが多いため
 //
-// JavaScript が後から中身を入れる空の <main> を選ぶと、何も表示されなくなるので飛ばす。
+// JavaScript が後から中身を入れる空の <main> を選ぶと、何も表示されなくなるので飛ばす。CSS の背景画像は、空の <main> にも
+// 飾りとして付くので、中身とみなさない。
 func contentRoot(doc *html.Node, images bool, forms []Form, fields map[*html.Node]FieldRef) *html.Node {
 	f := &contentFinder{images: images, forms: forms, fields: fields}
 	f.walk(doc, 0)
