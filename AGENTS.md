@@ -51,6 +51,8 @@ go test -race ./... -count=1
 | `internal/core/table.go` | 表の整形（列をそろえる、`列名: 値`、配置用の表の判定） |
 | `internal/core/fallback.go` | HTML パーサーが失敗したとき（入れ子が512段超など）の、トークナイザーによる簡易描画 |
 | `internal/core/css.go` | `<style>` と `style` 属性からの、背景画像の読み取り（簡易的な CSS の解析） |
+| `internal/core/stylesheet.go` | 取得すべき CSS（`<link>`）の一覧と、`display: none` で隠れた背景画像の判定 |
+| `internal/core/media.go` | CSS の `@media` の条件の判定 |
 | `internal/core/ruby.go` | ルビを「漢字(かんじ)」の形にする処理（通常・簡易描画と Markdown） |
 | `internal/core/form.go` | フォームの読み取り、欄の表示、送信内容の組み立て |
 | `internal/core/command.go` | `:open` などのコマンドの解析 |
@@ -69,7 +71,8 @@ go test -race ./... -count=1
 | `internal/app/bookmarks.go` | ブックマークの追加・削除・一覧と保存 |
 | `internal/app/visits.go` | 閲覧履歴の記録・保存・一覧。戻る・進むの履歴（`core/history.go`）とは別のもの |
 | `internal/app/watch.go` | ページの自動更新（`:watch`）。タイマーはイベントループを起こすだけで、更新は `checkWatch` が行う |
-| `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い |
+| `internal/app/loading.go` | 読み込みの待機と中止、その間に届いた操作の扱い、タイトルバーのアニメーション |
+| `internal/app/styles.go` | ページの CSS の取得。画像を表示するときだけ、描画の前に行う |
 | `internal/app/commands.go` | コマンドの表（一覧・補完・`:help` で共有）と、`:` の入力中の一覧と `Tab` での補完 |
 | `internal/app/theme.go` | 配色のプリセットと、設定ファイルの色の重ね方（色の値の読み取りと `:theme` は `color.go`） |
 | `internal/app/find.go` | ページ内検索の候補の移動と強調 |
@@ -211,6 +214,8 @@ URL のパス・クエリ・フラグメントの検査は、入力ガード・�
   消える場合も同じ。速度を優先して決めた仕様なので、不具合として直さない（Issue #11）
 - 番号ラベルが画面に出ないリンクは登録しない。見えないリンクを番号で開けないようにするため
 - ページ由来の制御文字を端末に出さない。文字は `rowWriter` を通して描く。画像の位置を示す `U+10EEEE` も置き換える
+- ページの CSS は、背景画像を隠すかどうかの判定だけに使う。`display: none` で文字やリンクを隠さない。JavaScript で開く部分の本文が
+  読めなくなるため。取得は画像と同じ `Fetcher.fetchPart` を使い、送信関門を通す
 - 画像は、寸法を読んで画素数の上限を確かめてから復号する。取得は `Fetcher.FetchImage` を使い、
   送信関門を通す。ページへの送信の承認（`FetchApproved`）は画像に引き継がない
 

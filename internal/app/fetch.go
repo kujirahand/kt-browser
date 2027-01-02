@@ -75,6 +75,9 @@ type Result struct {
 
 	posted  bool // フォームの POST の応答。同じ URL を開き直しても、同じ内容になるとは限らない
 	noStore bool // Cache-Control: no-store の応答。「戻る」のためにも残さない
+
+	styles      core.Stylesheets // ページが <link> で指定した CSS（loadStyles を参照）
+	stylesTried bool             // CSS の取得を試した。失敗しても、描き直すたびには試さない
 }
 
 // IsHTML は本文が HTML なら true、プレーンテキスト・JSON・XML なら false を返す。
@@ -305,6 +308,7 @@ func (f *Fetcher) fetch(ctx context.Context, rawurl, approved string, post *post
 const (
 	pageAccept     = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1"
 	imageAccept    = "image/png,image/jpeg,image/webp,image/gif;q=0.8"
+	styleAccept    = "text/css"
 	downloadAccept = "*/*"
 )
 
@@ -539,6 +543,12 @@ func (f *Fetcher) FetchImage(ctx context.Context, rawurl string, page *url.URL) 
 }
 
 func (f *Fetcher) fetchImage(ctx context.Context, rawurl string, page *url.URL, reload bool) ([]byte, error) {
+	return f.fetchPart(ctx, rawurl, page, imageAccept, isImageType, reload)
+}
+
+// fetchPart は page の部品（画像と CSS）を取得する。CSS も、Cookie とキャッシュの扱いは画像と同じにする。
+// accept は要求する種類、isType は受け付ける Content-Type。
+func (f *Fetcher) fetchPart(ctx context.Context, rawurl string, page *url.URL, accept string, isType func(string) bool, reload bool) ([]byte, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, i18n.Error("URLが不正です")
@@ -553,7 +563,8 @@ func (f *Fetcher) fetchImage(ctx context.Context, rawurl string, page *url.URL, 
 	scope := f.cookieScopeKey(cleanURL, rule)
 	var reval *cacheEntry
 	if !reload && f.cache != nil {
-		if cached := f.cache.lookup(true, scope+cleanURL); cached != nil {
+		// 画像と CSS は同じ索引を使うので、同じ URL を違う種類として受け取ったものは使わない
+		if cached := f.cache.lookup(true, scope+cleanURL); cached != nil && (cached.ContentType == "" || isType(cached.ContentType)) {
 			if cached.fresh(f.cache.now()) {
 				return cached.Body, nil
 			}
@@ -570,7 +581,7 @@ func (f *Fetcher) fetchImage(ctx context.Context, rawurl string, page *url.URL, 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	resp, tracker, err := f.request(ctx, cleanURL, "", imageAccept, nil, rule, reval)
+	resp, tracker, err := f.request(ctx, cleanURL, "", accept, nil, rule, reval)
 	if err != nil {
 		return nil, err
 	}
@@ -583,7 +594,7 @@ func (f *Fetcher) fetchImage(ctx context.Context, rawurl string, page *url.URL, 
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	ct := resp.Header.Get("Content-Type")
-	if ct != "" && !isImageType(ct) {
+	if ct != "" && !isType(ct) {
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, ct)
 	}
 	limit := f.MaxBodySize

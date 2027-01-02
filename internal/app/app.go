@@ -164,6 +164,7 @@ type App struct {
 	hits        []hitArea
 	prevButtons tcell.ButtonMask
 	quit        bool
+	spin        int // 読み込み中のアニメーションのコマ。0 なら出さない
 }
 
 // Run は端末を初期化してブラウザを起動し、終了するまで戻らない。
@@ -537,6 +538,9 @@ type loadOptions struct {
 // loadWith は target を fetch で取得して表示する。履歴は変更しない。失敗したか、利用者が中止したら、元のページのまま
 // 状態欄に理由を出して false を返す。
 func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
+	if a.quit { // restoreSnap の途中で終了した
+		return false
+	}
 	res, builtin := a.builtinPage(target)
 	var err error
 	if !builtin {
@@ -558,6 +562,11 @@ func (a *App) loadWith(target string, fetch fetchFunc, opts loadOptions) bool {
 	}
 	resCopy := *res
 	res = &resCopy
+	if a.imagesEnabled() {
+		if a.loadStyles(res, opts.reloadImages); a.quit {
+			return false
+		}
+	}
 	w, _ := a.screen.Size()
 	numbered := a.imageShow
 	a.imageShow = false
@@ -698,6 +707,12 @@ func (a *App) restoreSnap(doc int, target string, pos core.Position) bool {
 	resCopy := *snap.res
 	resCopy.FinalURL = target
 	values, _ := cloneFormValues(snap.formValues, snap.page.Forms)
+	if a.imagesEnabled() {
+		if a.loadStyles(&resCopy, false); a.quit { // 画像が OFF の間に開いたページでは、まだ取得していない
+			return false
+		}
+		w, _ = a.screen.Size()
+	}
 
 	numbered := a.imageShow
 	a.imageShow = false
@@ -786,6 +801,7 @@ func renderResult(res *Result, opts core.RenderOptions) (*core.Page, error) {
 	default:
 		return textPage(body, opts.Width), nil
 	}
+	opts.Stylesheets = res.styles
 	// 今の "#..." を、href="" のリンクなどに引き継がない
 	return core.RenderPage(bytes.NewReader(body), parseURLOr(withoutFragment(res.FinalURL), nil), opts)
 }
@@ -1733,7 +1749,7 @@ func (a *App) draw() {
 	}
 
 	a.fillRow(0, w, a.theme.topBar)
-	a.drawText(0, 0, w, a.topBarText(), a.theme.topBar)
+	a.drawText(0, 0, w, a.loadingMark()+a.topBarText(), a.theme.topBar)
 
 	if a.mode == modeURL && a.inputFits(modeURL) {
 		a.drawInput(1, w, "URL> ")

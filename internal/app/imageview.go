@@ -16,6 +16,11 @@ func (a *App) setImageNumbers(on bool) {
 	if a.res == nil || on == a.imageShow {
 		return
 	}
+	if on {
+		if a.loadStyles(a.res, false); a.quit {
+			return
+		}
+	}
 	page, scroll, pos := a.page, a.scroll, a.position()
 	a.imageShow = on
 	a.rerender()

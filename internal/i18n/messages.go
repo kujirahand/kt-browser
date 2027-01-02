@@ -379,6 +379,11 @@ var messages = map[string][3]string{
 		"图片 m%d",
 		"이미지 m%d",
 	},
+	"読み込み中": {
+		"Loading",
+		"加载中",
+		"불러오는 중",
+	},
 	"画像を読み込み中": {
 		"Loading the image",
 		"正在加载图片",
