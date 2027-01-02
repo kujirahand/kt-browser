@@ -39,7 +39,7 @@ const (
 	maxRenderWork   = 50000000 // 再描画全体のノード・文字・URL解決の処理量上限
 	maxRenderPasses = 1000     // 番号ラベルが表示されなかったリンクを外して描き直す回数の上限（最初の描画を含む）
 
-	// MaxImages は1ページで扱う画像の URL の種類の上限。超えた画像は説明の文字だけを表示する。
+	// MaxImages は1ページで扱う <img> の画像の URL の種類の上限。超えた画像は説明の文字だけを表示する。
 	MaxImages = 50
 
 	maxImageTags = 1000 // URL を調べる <img> の数の上限。同じ画像を並べたページで行数と処理量を抑える
@@ -229,6 +229,7 @@ type renderer struct {
 	imageURLs       map[string]int          // 記録した画像の URL（MaxImages 種類まで）と番号
 	imageTags       int                     // URL を調べた <img> の数
 	backgrounds     map[*html.Node][]string // 背景画像のある要素と、その URL。画像を出さないときは nil
+	backgroundCount int                     // 出した背景画像の種類
 	seenBackgrounds map[string]bool         // 調べた背景画像の URL（書かれたまま）
 	dataTables      map[*html.Node]bool     // 調べた表が、データの表かどうか
 	plainTables     bool
@@ -781,6 +782,7 @@ func (rd *renderer) walkNode(n *html.Node) {
 	case atom.Pre:
 		rd.preformatted(n)
 	case atom.Table:
+		rd.tableBackgrounds(n)
 		rd.table(n)
 	case atom.Tr:
 		rd.tableRow(n)
@@ -876,21 +878,21 @@ func (rd *renderer) imageURL(n *html.Node) (string, bool) {
 		if src == "" || len(src) > maxURLBytes {
 			continue
 		}
-		if target, ok := rd.recordImage(src); ok || target != "" {
+		if target, ok := rd.recordImage(src, MaxImages+rd.backgroundCount); ok || target != "" {
 			return target, ok
 		}
 	}
 	return "", false
 }
 
-// recordImage は src を取得先に直し、番号を割り当てる。画像が多すぎて割り当てられなければ、取得先と false を返す。
-func (rd *renderer) recordImage(src string) (string, bool) {
+// recordImage は src を取得先に直し、番号を割り当てる。画像が limit 種類を超えて割り当てられなければ、取得先と false を返す。
+func (rd *renderer) recordImage(src string, limit int) (string, bool) {
 	target, ok := rd.resolve(src)
 	if !ok {
 		return "", false
 	}
 	if rd.imageURLs[target] == 0 {
-		if len(rd.imageURLs) >= MaxImages {
+		if len(rd.imageURLs) >= limit {
 			return target, false
 		}
 		if rd.imageURLs == nil {

@@ -70,6 +70,9 @@ func TestBackgroundImages(t *testing.T) {
 		{"消す指定", `<style>p{background:url(/1.png)} .n{background:none}</style><p class=n>a`, []string{"a"}, ""},
 		{"使わない規則", `<style>@import "x.css"; @media print{p{background:url(/1.png)}} p:hover,p::before,div>p,*{background:url(/2.png)}</style>
 <style media=print>p{background:url(/3.png)}</style><div><p>a</div>`, []string{"a"}, ""},
+		{"template の中の指定", `<template><style>p{background:url(/1.png)}</style></template><p>a`, []string{"a"}, ""},
+		{"表と行", `<p>前<table style="background:url(/1.png)"><tr style="background:url(/2.png)"><td>x<td>y<tbody style="background:url(/3.png)"><tr><td>z</table>`,
+			[]string{"前", "[背景画像] [背景画像] [背景画像]", "", "x │ y", "z"}, "/1.png /2.png /3.png"},
 		{"壊れた規則の後", `<style><!-- } p{color:red;} ;/*{*/ .a{x:"}"; background:url(/1.png)} --></style><p class=a>a`, []string{"[背景画像] a"}, "/1.png"},
 		{"入れ子の規則", `<style>.a{color:red; &:hover{background:url(/2.png)}} .b{background:url(/1.png)}</style><p class=a>a<p class=b>b`, []string{"a", "", "[背景画像] b"}, "/1.png"},
 	} {
@@ -114,6 +117,39 @@ func TestBackgroundMarkdown(t *testing.T) {
 	}
 }
 
+func TestBackgroundMarkdownOnce(t *testing.T) {
+	src := `<img src=/a.png alt=x><p style="background:url(/a.png)">b<p style="background:url(../a.png)">c<ul style="background:url(/b.png)"><li>d</ul><table style="background:url(/c.png)"><tr><th>e<th>f</table>`
+	if got, want := toMarkdown(t, src, false), "![x](https://h.test/a.png)\n\nb\n\nc\n\n![](https://h.test/b.png)\n\n- d\n\n![](https://h.test/c.png)\n\n| e | f |\n| --- | --- |\n"; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// 飾りの背景画像が多くても、<img> の画像とリンクは使える。
+func TestBackgroundLimits(t *testing.T) {
+	var b strings.Builder
+	for i := range 900 {
+		fmt.Fprintf(&b, `<i style="background:url(/bg%d.png)"></i>`, i)
+	}
+	for i := range MaxImages {
+		fmt.Fprintf(&b, `<img src="/%d.png" alt=x>`, i)
+	}
+	b.WriteString("<a href=/x>l</a>")
+	base := mustParseURL(t, "https://e.x/?"+strings.Repeat("q", 5000))
+	page, err := RenderWithImages(strings.NewReader(b.String()), base, false, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backgrounds := 0
+	for _, img := range page.Images {
+		if strings.Contains(img.URL, "/bg") {
+			backgrounds++
+		}
+	}
+	if backgrounds != maxBackgrounds || len(page.Images) != MaxPageImages || len(page.Links) != 1 {
+		t.Errorf("背景 = %d, 画像 = %d, リンク = %d", backgrounds, len(page.Images), len(page.Links))
+	}
+}
+
 // 細工した CSS でも、時間がかからず、リンクが無効にならない。
 func TestBackgroundTime(t *testing.T) {
 	testenv.SkipTimingUnderRace(t)
@@ -121,7 +157,12 @@ func TestBackgroundTime(t *testing.T) {
 	for i := range 20000 {
 		fmt.Fprintf(&many, ".x .y%d .a{background:url(/%d.png)}", i, i)
 	}
+	var attrs strings.Builder
+	for i := range 50000 {
+		fmt.Fprintf(&attrs, " a%d", i)
+	}
 	for name, src := range map[string]string{
+		"属性の多い祖先": "<style>" + strings.Repeat(".b .a{background:url(x)}", 5000) + "</style><div" + attrs.String() + ">" + strings.Repeat("<p class=a>a", 3000),
 		"規則と要素":   "<style>" + many.String() + "</style>" + strings.Repeat("<p class=a>a", 3000),
 		"開き括弧":    "<style>" + strings.Repeat("a{", 500000) + "</style>",
 		"url":     "<style>p{background:" + strings.Repeat("url(", 400000) + "</style><p>a",

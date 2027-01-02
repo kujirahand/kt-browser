@@ -18,8 +18,13 @@ const (
 	maxSelectorParts = 8         // ".a .b .c" のように並べられる数
 	maxInlineStyle   = 16 * 1024 // 読む style 属性の長さ。画像を data: で埋め込んだ長いものを、処理量に数えない
 	maxCSSWork       = 5000000   // 規則と要素を突き合わせる処理量。使い切ったら、残りの要素では <style> を使わない
+	maxBackgrounds   = 20        // 1ページで表示する背景画像の種類。飾りが多くても、<img> の分（MaxImages）は減らさない
+	maxBackgroundTry = 100       // 取得先を調べる背景画像の URL の数
 	maxCSSLayers     = 20        // 1つの要素に重ねられる背景画像の数
 )
+
+// MaxPageImages は1ページで取得する画像の種類の上限。<img> と背景画像を合わせた数。
+const MaxPageImages = MaxImages + maxBackgrounds
 
 // cssCompound は "div.hero#top" のような、1つの要素に対する条件。
 type cssCompound struct {
@@ -63,20 +68,24 @@ func collectBackgrounds(doc *html.Node) map[*html.Node][]string {
 func collectStyles(doc *html.Node) *stylesheet {
 	s := &stylesheet{rules: map[string][]*cssRule{}, work: maxCSSWork}
 	size := 0
-	for n := range doc.Descendants() {
-		if n.Type != html.ElementNode || n.DataAtom != atom.Style || n.Namespace != "" {
-			continue
+	var walk func(n *html.Node, depth int)
+	walk = func(n *html.Node, depth int) {
+		if n.DataAtom == atom.Template || depth > maxDepth { // <template> の中の指定は、ページには働かない
+			return
 		}
-		if media, _ := attr(n, "media"); !screenMedia(media) {
-			continue
-		}
+		media, _ := attr(n, "media")
+		style := n.DataAtom == atom.Style && n.Namespace == "" && screenMedia(media)
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if size += len(c.Data); size > maxCSSBytes {
-				return s
+			if c.Type == html.ElementNode {
+				walk(c, depth+1)
+			} else if style {
+				if size += len(c.Data); size <= maxCSSBytes {
+					s.parse(c.Data)
+				}
 			}
-			s.parse(c.Data)
 		}
 	}
+	walk(doc, 0)
 	return s
 }
 
@@ -367,7 +376,7 @@ func (s *stylesheet) backgrounds(n *html.Node) []string {
 			return urls
 		}
 	}
-	if s.count == 0 {
+	if s.count == 0 || !s.spend(len(n.Attr)) {
 		return nil
 	}
 	var best *cssRule
@@ -414,7 +423,7 @@ func (s *stylesheet) matches(n *html.Node, path []cssCompound) bool {
 }
 
 func (s *stylesheet) matchesOne(n *html.Node, c cssCompound) bool {
-	if n.Type != html.ElementNode || !s.spend(1) || c.tag != "" && c.tag != n.Data {
+	if n.Type != html.ElementNode || !s.spend(1+len(n.Attr)) || c.tag != "" && c.tag != n.Data {
 		return false
 	}
 	if c.id != "" {
@@ -448,16 +457,22 @@ func hasClass(class, want string) bool {
 func (rd *renderer) newBackgrounds(n *html.Node, resolve func(string) (string, bool)) []string {
 	var targets []string
 	for _, src := range rd.backgrounds[n] {
-		if len(src) > maxURLBytes || rd.seenBackgrounds[src] || len(rd.seenBackgrounds) >= maxImageTags {
+		if len(src) > maxURLBytes || rd.seenBackgrounds[src] || len(rd.seenBackgrounds) >= maxBackgroundTry || rd.backgroundCount >= maxBackgrounds {
+			continue
+		}
+		if len(src) >= 5 && strings.EqualFold(src[:5], "data:") { // 小さな飾りに多い。調べる数に入れない
 			continue
 		}
 		if rd.seenBackgrounds == nil {
 			rd.seenBackgrounds = map[string]bool{}
 		}
 		rd.seenBackgrounds[src] = true
+		used := rd.resolveBytes
 		if target, ok := resolve(src); ok {
 			targets = append(targets, target)
+			rd.backgroundCount++
 		}
+		rd.resolveBytes = used // 数を限っているので、リンクを解決する分を減らさない
 	}
 	return targets
 }
@@ -469,7 +484,7 @@ func (rd *renderer) background(n *html.Node) {
 	}
 	targets := rd.newBackgrounds(n, func(src string) (string, bool) {
 		known := len(rd.imageURLs)
-		target, ok := rd.recordImage(src)
+		target, ok := rd.recordImage(src, MaxPageImages)
 		return target, ok && len(rd.imageURLs) > known // <img> で出したものは、もう出さない
 	})
 	if len(targets) == 0 {
@@ -495,9 +510,56 @@ func backgroundLabel(n *html.Node) string {
 	return strings.Join(strings.Fields(label), " ")
 }
 
+// tableParts は、表 n と、その行と行のまとまりのうち、背景画像のあるものを返す。
+func (rd *renderer) tableParts(n *html.Node) []*html.Node {
+	if len(rd.backgrounds) == 0 {
+		return nil
+	}
+	var parts []*html.Node
+	add := func(n *html.Node) {
+		if len(rd.backgrounds[n]) > 0 {
+			parts = append(parts, n)
+		}
+	}
+	add(n)
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		switch c.DataAtom {
+		case atom.Tr:
+			add(c)
+		case atom.Thead, atom.Tbody, atom.Tfoot:
+			add(c)
+			for tr := c.FirstChild; tr != nil; tr = tr.NextSibling {
+				if tr.DataAtom == atom.Tr {
+					add(tr)
+				}
+			}
+		}
+	}
+	return parts
+}
+
+// tableBackgrounds は、表と行の背景画像を、列が崩れないよう表の前に出す。
+func (rd *renderer) tableBackgrounds(n *html.Node) {
+	parts := rd.tableParts(n)
+	if len(parts) > 0 && rd.inline == 0 {
+		rd.flush()
+	}
+	for _, part := range parts {
+		rd.background(part)
+	}
+}
+
 // background は n の背景画像を、画像の記法で書く。
 func (w *mdWriter) background(n *html.Node) {
-	for _, target := range w.rd.newBackgrounds(n, w.target) {
+	targets := w.rd.newBackgrounds(n, func(src string) (string, bool) {
+		target, ok := w.target(src)
+		if !ok || w.images[target] {
+			return "", false
+		}
+		w.images[target] = true
+		return target, true
+	})
+	for _, target := range targets {
 		text, _, _ := w.capture(func() { w.addText(backgroundLabel(n)) })
 		w.put("![" + text + "](" + target + ")")
 		w.space = true

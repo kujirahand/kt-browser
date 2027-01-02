@@ -186,7 +186,7 @@ func (a *App) resetImages() {
 }
 
 // requestImages は表示中のページの、まだ取得していない画像を取得し始める。
-// 表示モードを切り替えると画像が増えることがあるが、1ページでの取得数は core.MaxImages までとする。
+// 表示モードを切り替えると画像が増えることがあるが、1ページでの取得数は core.MaxPageImages までとする。
 func (a *App) requestImages() {
 	a.requestImagesWith(false)
 }
@@ -199,7 +199,7 @@ func (a *App) requestImagesWith(reload bool) {
 	var urls []string
 	cachedHit := false
 	for _, img := range a.page.Images {
-		if _, ok := a.requested[img.URL]; ok || len(a.requested) >= core.MaxImages {
+		if _, ok := a.requested[img.URL]; ok || len(a.requested) >= core.MaxPageImages {
 			continue
 		}
 		if a.requested == nil {

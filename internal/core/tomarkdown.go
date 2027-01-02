@@ -44,7 +44,7 @@ func htmlToMarkdown(src []byte, page *url.URL, opts RenderOptions, showURL func(
 	if base != nil {
 		rd.baseLen = len(base.String())
 	}
-	w := &mdWriter{rd: rd, showURL: showURL, contentOnly: opts.ContentOnly, hideRuby: opts.HideRuby}
+	w := &mdWriter{images: map[string]bool{}, rd: rd, showURL: showURL, contentOnly: opts.ContentOnly, hideRuby: opts.HideRuby}
 	w.children(root)
 	w.flush()
 	if rd.stopped || w.full {
@@ -59,6 +59,7 @@ type mdWriter struct {
 	showURL     func(string) string
 	contentOnly bool
 	hideRuby    bool
+	images      map[string]bool // 書いた画像の URL
 
 	out  strings.Builder
 	full bool // 出力が上限に達した
@@ -488,6 +489,8 @@ func (w *mdWriter) list(n *html.Node) {
 		w.flush()
 		return
 	}
+	w.background(n)
+	w.flush()
 	number := 0
 	if n.DataAtom == atom.Ol {
 		number = 1
@@ -593,6 +596,7 @@ func (w *mdWriter) image(n *html.Node) {
 		w.addText(alt)
 		return
 	}
+	w.images[src] = true
 	text, _, _ := w.capture(func() { w.addText(alt) })
 	w.put("![" + text + "](" + src + ")")
 }
@@ -724,6 +728,10 @@ func codeLanguage(pre *html.Node) string {
 
 // table はデータの表を Markdown の表にする。配置用の表は、セルを順に普通の段落として出す。
 func (w *mdWriter) table(n *html.Node) {
+	w.flush()
+	for _, part := range w.rd.tableParts(n) {
+		w.background(part)
+	}
 	w.flush()
 	if w.inline > 0 || !w.rd.isDataTable(n) {
 		w.children(n)
