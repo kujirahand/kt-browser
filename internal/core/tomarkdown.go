@@ -40,7 +40,7 @@ func htmlToMarkdown(src []byte, page *url.URL, opts RenderOptions, showURL func(
 	if opts.ContentOnly {
 		root = contentRoot(doc, opts.Images, forms, refs)
 	}
-	rd := &renderer{base: base, work: &work, dataTables: map[*html.Node]bool{}, fieldRefs: refs, forms: forms, backgrounds: collectBackgrounds(doc)}
+	rd := &renderer{base: base, work: &work, dataTables: map[*html.Node]bool{}, fieldRefs: refs, forms: forms, backgrounds: collectBackgrounds(doc, opts.Stylesheets)}
 	if base != nil {
 		rd.baseLen = len(base.String())
 	}

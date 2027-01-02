@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +15,9 @@ import (
 
 const (
 	maxCSSBytes      = 2 << 20   // 1ページで読む <style> の中身の合計。超える <style> は読まない
-	maxCSSRules      = 5000      // 覚える背景の指定の数
+	maxCSSRules      = 5000      // <style> から覚える規則の数。背景と display を別に数える
+	maxCSSNest       = 8         // "@media" などを重ねられる深さ
+	maxMediaQuery    = 4096      // 読む "@media" の条件の長さ
 	maxSelectorParts = 8         // ".a .b .c" のように並べられる数
 	maxInlineStyle   = 16 * 1024 // 読む style 属性の長さ。画像を data: で埋め込んだ長いものを、処理量に数えない
 	maxCSSWork       = 5000000   // 規則と要素を突き合わせる処理量。使い切ったら、残りの要素では <style> を使わない
@@ -32,31 +35,56 @@ type cssCompound struct {
 	classes []string
 }
 
-// cssRule は背景の指定のある規則。urls が空なら、"background: none" のように画像を消す指定。
+// cssRule は背景か display の指定のある規則。
 type cssRule struct {
-	order int
-	path  []cssCompound // 祖先から順に並べた条件。最後が、背景を付ける要素
-	urls  []string
+	weight int // 強さ。display だけで比べる（cssWeight を参照）。背景では常に 0
+	order  int
+	path   []cssCompound // 祖先から順に並べた条件。最後が、指定の付く要素
+	urls   []string      // 背景画像。空なら、"background: none" のように画像を消す指定
+	none   bool          // "display: none"
 }
 
-// stylesheet は、<style> から読み取った背景画像の指定。
-//
-// 分かるのは、タグ名・クラス・id と、その子孫の組み合わせだけ。詳細度は比べず、後に書かれたものを使う。
-// ":hover" などの状態や、"@media" の中の規則は、いつ働くか分からないので使わない。
-type stylesheet struct {
-	rules map[string][]*cssRule // 最後の条件の "#id"・".class"・"tag" のどれか1つから引く
+// before は、r より other が強ければ true を返す。
+func (r *cssRule) before(other *cssRule) bool {
+	return cmp.Or(cmp.Compare(r.weight, other.weight), cmp.Compare(r.order, other.order)) < 0
+}
+
+// cssRules は1種類の指定の規則の集まり。
+type cssRules struct {
+	byKey map[string][]*cssRule // 最後の条件の "#id"・".class"・"tag" のどれか1つから引く。後のものほど強い
 	count int
-	work  int // 残りの処理量
+	limit int
+}
+
+func (rs *cssRules) full() bool { return rs.count >= rs.limit }
+
+// sort は、規則を弱い順に並べる。読み終えた後に1回呼ぶ。
+func (rs *cssRules) sort() {
+	for _, rules := range rs.byKey {
+		slices.SortStableFunc(rules, func(a, b *cssRule) int { return cmp.Compare(a.weight, b.weight) })
+	}
+}
+
+// stylesheet は、CSS から読み取った背景画像と display の指定。
+//
+// 分かるのは、タグ名・クラス・id と、その子孫の組み合わせだけ。背景画像の詳細度は比べず、後に書かれたものを使う。
+// ":hover" などの状態の付いた規則は、いつ働くか分からないので使わない。
+type stylesheet struct {
+	backgrounds, displays cssRules
 }
 
 // collectBackgrounds は、背景画像のある要素と、その URL（書かれたまま）を返す。描き直しのたびに調べずに済むよう、
 // 描画の前に1回だけ調べる。処理量は描画とは別に数え、規則の多いページでもリンクが無効にならないようにする。
-func collectBackgrounds(doc *html.Node) map[*html.Node][]string {
-	s := collectStyles(doc)
+//
+// "display: none" で隠れているものは除く。画面の幅ごとに切り抜きを変えた同じ写真を並べ、1枚だけを見せるページがあるため。
+func collectBackgrounds(doc *html.Node, external Stylesheets) map[*html.Node][]string {
+	s, sheets := collectStyles(doc, external)
+	work := cssWork(maxCSSWork)
+	vis := visibility{sheets: sheets, work: maxCSSWork, hidden: map[*html.Node]bool{}}
 	found := map[*html.Node][]string{}
 	for n := range doc.Descendants() {
 		if n.Type == html.ElementNode && n.Namespace == "" {
-			if urls := s.backgrounds(n); len(urls) > 0 {
+			if urls := s.backgroundsOf(n, &work); len(urls) > 0 && !vis.isHidden(n) {
 				found[n] = urls
 			}
 		}
@@ -64,41 +92,59 @@ func collectBackgrounds(doc *html.Node) map[*html.Node][]string {
 	return found
 }
 
-// collectStyles は、文書の <style> から背景画像の指定を集める。
-func collectStyles(doc *html.Node) *stylesheet {
-	s := &stylesheet{rules: map[string][]*cssRule{}, work: maxCSSWork}
-	size := 0
+// collectStyles は、文書の <style> から背景画像の指定を集める。sheets は display の指定で、external のものと合わせて
+// 文書に出てくる順に並べる。
+func collectStyles(doc *html.Node, external Stylesheets) (s *stylesheet, sheets []*cssRules) {
+	s = &stylesheet{backgrounds: cssRules{limit: maxCSSRules}}
+	size, displays := 0, 0
+	walkStyles(doc, func(n *html.Node) {
+		if n.DataAtom == atom.Link {
+			if href, ok := stylesheetHref(n); ok && external[href] != nil {
+				// <link> の前後の <style> を分けて、後に書かれたほうを強くする
+				displays += s.displays.count
+				s.displays.sort()
+				own := s.displays
+				s.displays = cssRules{}
+				sheets = append(sheets, &own, external[href])
+			}
+			return
+		}
+		s.displays.limit = maxCSSRules - displays
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if size += len(c.Data); size <= maxCSSBytes {
+				s.parse(c.Data, 0)
+			}
+		}
+	})
+	s.displays.sort()
+	return s, append(sheets, &s.displays)
+}
+
+// walkStyles は、ページに働く <style> と <link> を、文書に出てくる順に visit に渡す。
+func walkStyles(doc *html.Node, visit func(*html.Node)) {
 	var walk func(n *html.Node, depth int)
 	walk = func(n *html.Node, depth int) {
 		if n.DataAtom == atom.Template || depth > maxDepth { // <template> の中の指定は、ページには働かない
 			return
 		}
-		media, _ := attr(n, "media")
-		style := n.DataAtom == atom.Style && n.Namespace == "" && screenMedia(media)
+		if (n.DataAtom == atom.Style || n.DataAtom == atom.Link) && n.Namespace == "" {
+			if media, _ := attr(n, "media"); len(media) <= maxMediaQuery && matchMedia(media) {
+				visit(n)
+			}
+			return
+		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			if c.Type == html.ElementNode {
 				walk(c, depth+1)
-			} else if style {
-				if size += len(c.Data); size <= maxCSSBytes {
-					s.parse(c.Data)
-				}
 			}
 		}
 	}
 	walk(doc, 0)
-	return s
 }
 
-func screenMedia(media string) bool {
-	switch strings.ToLower(strings.TrimSpace(media)) {
-	case "", "all", "screen":
-		return true
-	}
-	return false
-}
-
-func (s *stylesheet) parse(css string) {
-	for i := 0; i < len(css) && s.count < maxCSSRules; {
+// parse は css の規則を加える。depth は "@media" などの入れ子の深さ。
+func (s *stylesheet) parse(css string, depth int) {
+	for i := 0; i < len(css) && !(s.backgrounds.full() && s.displays.full()); {
 		start := i
 		i = cssEnd(css, i, "{;}")
 		if i >= len(css) {
@@ -110,17 +156,63 @@ func (s *stylesheet) parse(css string) {
 		}
 		start = i
 		i = min(cssEnd(css, i, "}")+1, len(css))
+		inner := strings.TrimSuffix(css[start:i], "}")
 		if selector = trimCSS(selector); strings.HasPrefix(selector, "@") {
+			if depth < maxCSSNest && activeAtRule(selector) {
+				s.parse(inner, depth+1)
+			}
 			continue
 		}
-		if urls, ok := cssBackground(strings.TrimSuffix(css[start:i], "}")); ok {
-			s.add(stripCSSComments(selector), urls)
+		if urls, ok := cssBackground(inner); ok && !s.backgrounds.full() {
+			s.backgrounds.add(stripCSSComments(selector), cssRule{urls: urls}, false)
+		}
+		if none, important, ok := cssDisplay(inner); ok && !s.displays.full() {
+			// 元の CSS は大きいので、その一部を指す文字列で全体をメモリに残さない
+			selector = strings.Clone(stripCSSComments(selector))
+			s.displays.add(selector, cssRule{none: none, weight: cssWeight(important, nil)}, true)
 		}
 	}
 }
 
-func (s *stylesheet) add(selectors string, urls []string) {
-	for i := 0; i < len(selectors) && s.count < maxCSSRules; i++ {
+// activeAtRule は、中の規則をそのまま使う "@media (…)" と "@layer" なら true を返す。
+func activeAtRule(s string) bool {
+	n := 1
+	for n < len(s) && isCSSNameByte(s[n]) {
+		n++
+	}
+	switch strings.ToLower(s[:n]) {
+	case "@media":
+		return len(s) <= maxMediaQuery && matchMedia(stripCSSComments(s[n:]))
+	case "@layer":
+		return true
+	}
+	return false
+}
+
+// cssWeight は、"!important" と、path の id・クラス・タグ名の数を、この順に比べられる1つの数にする。
+func cssWeight(important bool, path []cssCompound) int {
+	weight := 0
+	if important {
+		weight = importantWeight
+	}
+	for _, c := range path {
+		if c.id != "" {
+			weight += 1 << 20
+		}
+		weight += min(len(c.classes), 100) << 10
+		if c.tag != "" {
+			weight++
+		}
+	}
+	return weight
+}
+
+// importantWeight は、"!important" のない、どの規則よりも強い。
+const importantWeight = 1 << 28
+
+// add は "," で並べた selectors のそれぞれに、rule の指定を加える。weigh なら詳細度を rule.weight に足す。
+func (rs *cssRules) add(selectors string, rule cssRule, weigh bool) {
+	for i := 0; i < len(selectors) && !rs.full(); i++ {
 		start := i
 		i = cssEnd(selectors, i, ",")
 		path, ok := parseSelector(trimCSS(selectors[start:i]))
@@ -135,13 +227,21 @@ func (s *stylesheet) add(selectors string, urls []string) {
 			// ".icon.home" ".icon.mail" が並ぶとき、どれも ".icon" で引くと、すべてのアイコンで全部の規則を調べてしまう
 			key = "." + last.classes[len(last.classes)-1]
 			for _, name := range last.classes {
-				if len(s.rules["."+name]) < len(s.rules[key]) {
+				if len(rs.byKey["."+name]) < len(rs.byKey[key]) {
 					key = "." + name
 				}
 			}
 		}
-		s.count++
-		s.rules[key] = append(s.rules[key], &cssRule{s.count, path, urls})
+		if rs.byKey == nil {
+			rs.byKey = map[string][]*cssRule{}
+		}
+		rs.count++
+		added := rule
+		added.order, added.path = rs.count, path
+		if weigh {
+			added.weight += cssWeight(false, path)
+		}
+		rs.byKey[key] = append(rs.byKey[key], &added)
 	}
 }
 
@@ -189,8 +289,35 @@ func isCSSNameByte(b byte) bool {
 
 // cssBackground は宣言の並び decls から、背景画像の URL を読む。背景の指定がなければ false を返す。
 func cssBackground(decls string) (urls []string, ok bool) {
-	if !strings.Contains(strings.ToLower(decls), "background") {
-		return nil, false
+	cssDeclarations(decls, "background", func(name, value string) {
+		if name == "background" || name == "background-image" {
+			urls, ok = cssLayers(value), true
+		}
+	})
+	return urls, ok
+}
+
+// cssDisplay は decls の display が none かどうかを返す。指定がなければ ok は false。
+func cssDisplay(decls string) (none, important, ok bool) {
+	cssDeclarations(decls, "display", func(name, value string) {
+		if name != "display" || len(value) > 1000 { // 正しい値は短い
+			return
+		}
+		value = strings.ToLower(strings.TrimSpace(stripCSSComments(value)))
+		value, flag, _ := strings.Cut(value, "!")
+		strong := strings.TrimSpace(flag) == "important"
+		if value = strings.TrimSpace(value); value == "" || important && !strong {
+			return
+		}
+		none, important, ok = value == "none", strong, true
+	})
+	return none, important, ok
+}
+
+// cssDeclarations は decls の宣言を順に visit に渡す。word がどこにもなければ、調べずに済ませる。
+func cssDeclarations(decls, word string, visit func(name, value string)) {
+	if !strings.Contains(strings.ToLower(decls), word) {
+		return
 	}
 	for i := 0; i < len(decls); i++ {
 		start := i
@@ -203,12 +330,8 @@ func cssBackground(decls string) (urls []string, ok bool) {
 			continue
 		}
 		name, _, _ = strings.Cut(name, "/*")
-		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "background", "background-image":
-			urls, ok = cssLayers(value), true
-		}
+		visit(strings.ToLower(strings.TrimSpace(name)), value)
 	}
-	return urls, ok
 }
 
 // cssLayers は、"," で重ねた背景のそれぞれから、最初の url(…) を取り出す。image-set(…) は、解像度の違う
@@ -401,57 +524,68 @@ func cssUnescape(s string) string {
 
 // ---- 要素との対応 ----
 
+// cssWork は、規則と要素を突き合わせる残りの処理量。
+type cssWork int
+
 // spend は処理量 n を使う。足りなければ false を返す。
-func (s *stylesheet) spend(n int) bool {
-	s.work -= n
-	return s.work >= 0
+func (w *cssWork) spend(n int) bool {
+	*w -= cssWork(n)
+	return *w >= 0
 }
 
-// backgrounds は n の背景画像の URL を、書かれたまま返す。
-func (s *stylesheet) backgrounds(n *html.Node) []string {
+// backgroundsOf は n の背景画像の URL を、書かれたまま返す。
+func (s *stylesheet) backgroundsOf(n *html.Node, work *cssWork) []string {
 	if style, _ := attr(n, "style"); len(style) <= maxInlineStyle {
 		if urls, ok := cssBackground(style); ok {
 			return urls
 		}
 	}
-	if s.count == 0 || !s.spend(len(n.Attr)) {
+	if rule := work.find(&s.backgrounds, n); rule != nil {
+		return rule.urls
+	}
+	return nil
+}
+
+// find は rs のうち、n に当てはまる一番強い規則を返す。なければ nil。
+func (w *cssWork) find(rs *cssRules, n *html.Node) *cssRule {
+	if rs.count == 0 || !w.spend(len(n.Attr)) {
 		return nil
 	}
 	var best *cssRule
 	look := func(key string) {
-		for _, rule := range slices.Backward(s.rules[key]) { // 後のものほど強い
-			if best != nil && rule.order < best.order || !s.spend(1) {
+		for _, rule := range slices.Backward(rs.byKey[key]) { // 後のものほど強い
+			if best != nil && rule.before(best) || !w.spend(1) {
 				return
 			}
-			if s.matches(n, rule.path) {
+			if w.matches(n, rule.path) {
 				best = rule
 				return
 			}
 		}
 	}
 	look(n.Data)
-	if id, _ := attr(n, "id"); id != "" && s.spend(len(id)) {
+	if id, _ := attr(n, "id"); id != "" && w.spend(len(id)) {
 		look("#" + id)
 	}
-	if class, _ := attr(n, "class"); class != "" && s.spend(len(class)) {
+	if class, _ := attr(n, "class"); class != "" && w.spend(len(class)) {
 		for name := range strings.FieldsSeq(class) {
 			look("." + name)
 		}
 	}
-	if best == nil || s.work < 0 { // 調べ終えていなければ、"background: none" を見落としているかもしれない
+	if *w < 0 { // 調べ終えていなければ、"background: none" などを見落としているかもしれない
 		return nil
 	}
-	return best.urls
+	return best
 }
 
 // matches は n が path に合うなら true を返す。祖先は、近いものから順に当てはめる。
-func (s *stylesheet) matches(n *html.Node, path []cssCompound) bool {
+func (w *cssWork) matches(n *html.Node, path []cssCompound) bool {
 	last := len(path) - 1
-	if !s.matchesOne(n, path[last]) {
+	if !w.matchesOne(n, path[last]) {
 		return false
 	}
 	for last--; last >= 0; last-- {
-		for n = n.Parent; n != nil && !s.matchesOne(n, path[last]); n = n.Parent {
+		for n = n.Parent; n != nil && !w.matchesOne(n, path[last]); n = n.Parent {
 		}
 		if n == nil {
 			return false
@@ -460,8 +594,8 @@ func (s *stylesheet) matches(n *html.Node, path []cssCompound) bool {
 	return true
 }
 
-func (s *stylesheet) matchesOne(n *html.Node, c cssCompound) bool {
-	if n.Type != html.ElementNode || !s.spend(1+len(n.Attr)) || c.tag != "" && c.tag != n.Data {
+func (w *cssWork) matchesOne(n *html.Node, c cssCompound) bool {
+	if n.Type != html.ElementNode || !w.spend(1+len(n.Attr)) || c.tag != "" && c.tag != n.Data {
 		return false
 	}
 	if c.id != "" {
@@ -474,7 +608,7 @@ func (s *stylesheet) matchesOne(n *html.Node, c cssCompound) bool {
 	}
 	class, _ := attr(n, "class")
 	for _, want := range c.classes {
-		if !s.spend(len(class)) || !hasClass(class, want) {
+		if !w.spend(len(class)) || !hasClass(class, want) {
 			return false
 		}
 	}

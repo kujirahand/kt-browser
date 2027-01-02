@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -16,6 +17,20 @@ const maxQueuedEvents = maxFieldRunes + 1000
 // fetchFunc はページを取得する。UI とは別の goroutine で動き、中止した後もしばらく動き続けることがあるので、
 // App の状態を読み書きしてはならない。
 type fetchFunc func(ctx context.Context) (*Result, error)
+
+// spinInterval は、読み込み中のアニメーションを進める間隔。最初の1コマもこの時間だけ待つので、すぐに開けるページでは
+// 何も出ず、画面がちらつかない。
+const spinInterval = 120 * time.Millisecond
+
+var spinFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+// loadingMark は、読み込み中にタイトルバーの先頭に出す文字を返す。
+func (a *App) loadingMark() string {
+	if a.spin == 0 {
+		return ""
+	}
+	return spinFrames[a.spin%len(spinFrames)] + " " + i18n.T("読み込み中") + " | "
+}
 
 type fetchResult struct {
 	res *Result
@@ -49,6 +64,24 @@ func awaitTask[T any](a *App, fn func(context.Context) (T, error)) (val T, err e
 		}
 	}()
 
+	// アニメーションのコマを進める。描画が追い付かないときは、知らせを待ち行列にためない
+	tick := new(atomic.Bool) // 知らせを送って、まだ描いていないなら true
+	go func() {
+		ticker := time.NewTicker(spinInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if !tick.Swap(true) && a.screen.PostEvent(tcell.NewEventInterrupt(tick)) != nil {
+					tick.Store(false)
+				}
+			}
+		}
+	}()
+	defer func() { a.spin = 0 }()
+
 	pasting, last := a.paste.active, time.Time{}
 	for {
 		switch ev := a.screen.PollEvent().(type) {
@@ -58,6 +91,10 @@ func awaitTask[T any](a *App, fn func(context.Context) (T, error)) (val T, err e
 		case *tcell.EventInterrupt:
 			if ev.Data() == any(done) {
 				return done.val, done.err, true
+			}
+			if ev.Data() == any(tick) {
+				tick.Store(false)
+				a.spin++
 			}
 			a.collectImages()
 			a.draw()

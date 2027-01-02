@@ -292,6 +292,9 @@ type RenderOptions struct {
 	WrapPre      bool // <pre> の長い行を Width で折り返す。false なら、画面の右端から先は見えない
 	HideRuby     bool // ルビを省く。false なら「漢字(かんじ)」の形で出す
 
+	// Stylesheets は、ページが <link> で指定した CSS。背景画像が隠れているかどうかの判定だけに使う。なくてもよい
+	Stylesheets Stylesheets
+
 	plainTables bool // 表の列をそろえない（簡易描画と比べるテスト用）
 }
 
@@ -329,7 +332,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	}
 	var backgrounds map[*html.Node][]string
 	if opts.Images {
-		backgrounds = collectBackgrounds(doc)
+		backgrounds = collectBackgrounds(doc, opts.Stylesheets)
 	}
 	root := doc
 	if contentOnly {

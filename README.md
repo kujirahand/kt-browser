@@ -222,6 +222,8 @@ entries. Keep pressing `↓` to return to what you were typing.
 - The history is not saved to a file, and is gone when you quit KTB.
 - Input in form fields, `:fill` values, input that may contain credentials, and commands with errors are not remembered.
 
+While loading takes time, an animation such as `⠹ Loading` is shown at the start of the title bar at the top of the screen.
+
 Press `Esc` while a page is loading to cancel it and stay on the current page. `Ctrl+Q` quits. Other input is carried out after
 loading finishes. Input during a form POST is discarded, so that the form is not sent twice. Even if you cancel a POST, the
 server may already have received it.
@@ -690,10 +692,16 @@ In other terminals the page is shown as text only, and images are not fetched.
 Images set with `url(...)` in the CSS `background` and `background-image` properties are shown as `[Background image]` at the start of
 the element, and work like other images. If the element has an `aria-label`, it is shown as `[Background image: description]`.
 
-- KTB reads `style` attributes and `<style>` elements in the page. CSS in other files (`<link rel="stylesheet">`) is not fetched.
+- The background images shown are those set in `style` attributes and in `<style>` elements in the page.
+- They are not shown if the element or one of its ancestors is hidden with `display: none`. Pages that list the same photo cropped
+  for several screen widths show just one of them. Text and `<img>` images are shown even with `display: none`.
+- To find out what is hidden, KTB also fetches CSS in other files (`<link rel="stylesheet">`) for pages with background images: up to
+  30 files and 16 MB in total per page, waiting at most 5 seconds. Files that cannot be fetched are ignored. Background images set in
+  those files are not shown, since most are decoration. `@import` is not followed. Nothing is fetched while images are off.
+- `@media` conditions are checked as if on a 1280×800 screen with a light color scheme, whatever the size of the terminal.
 - In `<style>`, tag names, classes, ids and descendant combinations such as `main .hero` are supported. Selectors with `>`, `:hover`,
-  `::before` and the like, and rules inside `@media` and other at-rules, are ignored. If several rules match an element, the last one
-  is used.
+  `::before` and the like, and rules inside `@supports` and other at-rules, are ignored. If several background rules match an element,
+  the last one is used.
 - Up to 20 different images are shown per page, counted separately from `<img>` images. Backgrounds of tables and rows are shown above
   the table.
 - The same image is shown only once per page. Images that cannot be fetched (such as `data:` URLs) are not shown. Position and size
