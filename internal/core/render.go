@@ -222,6 +222,7 @@ type renderer struct {
 	values    FormValues
 	fields    []FieldRef // 番号を付けた欄
 	anchors   anchorMarks
+	ruby      rubyState
 
 	pendingImages []Image             // 説明を出したが、まだ下に置く行が決まっていない画像
 	imageURLs     map[string]int      // 記録した画像の URL（MaxImages 種類まで）と番号
@@ -285,6 +286,7 @@ type RenderOptions struct {
 	// ImageNumbers は、画像の説明の前に "m1" のような番号を付ける。Images も true のときだけ働く
 	ImageNumbers bool
 	WrapPre      bool // <pre> の長い行を Width で折り返す。false なら、画面の右端から先は見えない
+	HideRuby     bool // ルビを省く。false なら「漢字(かんじ)」の形で出す
 
 	plainTables bool // 表の列をそろえない（簡易描画と比べるテスト用）
 }
@@ -333,7 +335,7 @@ func renderPage(r io.Reader, base *url.URL, opts RenderOptions, cellBudget, work
 	linkDigits, imageDigits := minLinkDigits, 1
 	newRenderer := func() *renderer {
 		return &renderer{base: base, baseLen: baseLen, width: width, contentOnly: contentOnly, showImages: opts.Images, numbers: opts.ImageNumbers, imageDigits: imageDigits,
-			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables, wrapPre: opts.WrapPre}
+			linkDigits: linkDigits, disabled: disabled, forms: forms, fieldRefs: fieldRefs, values: opts.Values, dataTables: dataTables, plainTables: opts.plainTables, wrapPre: opts.WrapPre, ruby: rubyState{hide: opts.HideRuby}}
 	}
 	var rd *renderer
 	var lines []Line
@@ -721,6 +723,10 @@ func (rd *renderer) walkNode(n *html.Node) {
 	rd.addAnchor(n)
 	if ref, ok := rd.fieldRefs[n]; ok {
 		rd.formField(ref)
+		return
+	}
+
+	if rd.rubyElement(n) {
 		return
 	}
 
@@ -1203,6 +1209,14 @@ func (rd *renderer) addCell(r rune) {
 // 達したら以降のセルは捨てる。連続する幅0の文字（結合文字など）は MaxCombining 個までとし、
 // 超えた分は捨てる。追加したら true。
 func (rd *renderer) push(c cell) bool {
+	if len(rd.ruby.marks) > 0 {
+		rd.beforeRuby(c.r)
+	}
+	rd.markCell(&c)
+	return rd.appendCell(c)
+}
+
+func (rd *renderer) appendCell(c cell) bool {
 	if rd.stopped || len(rd.runs) >= maxParagraphCells {
 		return false
 	}
@@ -1214,7 +1228,6 @@ func (rd *renderer) push(c cell) bool {
 	} else {
 		rd.zeroRun = 0
 	}
-	rd.markCell(&c)
 	rd.runs = append(rd.runs, c)
 	rd.pushed++
 	return true
@@ -1238,6 +1251,7 @@ func (rd *renderer) flush() bool {
 		// リンク番号と本文が別の行に分かれないようにする
 		return false
 	}
+	rd.closeNote() // "かん</rt><br>" の ")" が、次の行に出ないようにする
 	runs := rd.runs
 	if len(runs) > maxParagraphCells {
 		runs = runs[:maxParagraphCells]

@@ -19,6 +19,7 @@ type fallbackEntry struct {
 	table   int32     // 表の部品の境界（table と template）
 	item    int32     // li・dt・dd の暗黙の終了の境界
 	special int32     // span などインライン要素の境界（ブロック要素など）
+	skip    bool      // 中身を表示しない
 	effect  bool      // 開始時に改行などを出力したので、終了時にも対応する処理をする
 	foreign bool      // SVG・MathML の要素（<svg> と <math> 自身を含む）
 	anchor  bool      // 開始前の inAnchor。中で閉じ忘れた <a> の影響を、isAnchorMarker の要素の外に出さない
@@ -72,11 +73,11 @@ func renderTokensFallback(r io.Reader, contentOnly bool, width, workBudget int) 
 	return renderTokens(r, RenderOptions{ContentOnly: contentOnly, Width: width}, workBudget)
 }
 
-// renderTokens は opts のうち、ContentOnly・Width・WrapPre だけに従う。
+// renderTokens は opts のうち、ContentOnly・Width・WrapPre・HideRuby だけに従う。
 func renderTokens(r io.Reader, opts RenderOptions, workBudget int) (*Page, error) {
 	contentOnly := opts.ContentOnly
 	f := &fallback{
-		rd:          &renderer{width: opts.Width, wrapPre: opts.WrapPre, contentOnly: contentOnly, disableAll: true, work: &workBudget},
+		rd:          &renderer{width: opts.Width, wrapPre: opts.WrapPre, ruby: rubyState{hide: opts.HideRuby}, contentOnly: contentOnly, disableAll: true, work: &workBudget},
 		contentOnly: contentOnly,
 		open:        map[atom.Atom][]int32{},
 	}
@@ -296,7 +297,7 @@ func (f *fallback) startTag(z *html.Tokenizer, selfClosing bool) {
 	}
 	if tag == atom.Main && !foreign && f.contentOnly && !f.inMain && !f.hidden() {
 		// 通常描画と同じく最初の <main> だけを表示するため、それまでの出力を捨てる
-		f.rd = &renderer{width: f.rd.width, wrapPre: f.rd.wrapPre, contentOnly: true, disableAll: true, work: f.rd.work}
+		f.rd = &renderer{width: f.rd.width, wrapPre: f.rd.wrapPre, ruby: rubyState{hide: f.rd.ruby.hide}, contentOnly: true, disableAll: true, work: f.rd.work}
 		f.active = f.rd
 		f.rowCells, f.tables, f.prefixes = nil, nil, nil
 		f.inMain, f.root, f.full = true, len(f.stack), false
@@ -350,6 +351,12 @@ func (f *fallback) closeImplied(tag atom.Atom) bool {
 		f.closeFrom(f.last(atom.Li), f.top().item)
 	case atom.Dt, atom.Dd:
 		f.closeFrom(max(f.last(atom.Dt), f.last(atom.Dd)), f.top().item)
+	case atom.Rb, atom.Rtc, atom.Rp, atom.Rt:
+		if ruby := f.last(atom.Ruby); ruby >= 0 && ruby >= f.top().scope {
+			for top := f.top().tag; hasImpliedEnd(top) && !(top == atom.Rtc && (tag == atom.Rp || tag == atom.Rt)); top = f.top().tag {
+				f.popTo(len(f.stack) - 1)
+			}
+		}
 	case atom.Option, atom.Optgroup:
 		f.closeFrom(f.last(atom.Option), f.top().special)
 		if tag == atom.Optgroup {
@@ -489,7 +496,7 @@ func (f *fallback) popTo(n int) {
 			s := f.open[e.tag]
 			f.open[e.tag] = s[:len(s)-1]
 		}
-		if f.skipTag(e.tag) {
+		if e.skip {
 			f.skips--
 		}
 		if isAnchorMarker(e.tag) {
@@ -535,7 +542,12 @@ func (f *fallback) push(tag atom.Atom) {
 	if foreign && isIntegrationPoint(tag) {
 		e.scope, e.special, e.item = pos, pos, pos
 	}
-	if f.skipTag(tag) {
+	note := !foreign && out.ruby.skips(tag)
+	if note && tag != atom.Rp && !f.skipping() {
+		out.trimRuby()
+	}
+	e.skip = f.skipTag(tag) || note
+	if e.skip {
 		f.skips++
 	}
 	isRoot := f.inMain && int(pos) == f.root
@@ -552,7 +564,7 @@ func (f *fallback) push(tag atom.Atom) {
 // openTable は表の中身の出力先を作る。改行などの状態は表の外から引き継ぐ。
 func (f *fallback) openTable(outer *renderer) *renderer {
 	rd := &renderer{
-		width: outer.width, wrapPre: outer.wrapPre, contentOnly: outer.contentOnly, disableAll: true, work: outer.work,
+		width: outer.width, wrapPre: outer.wrapPre, ruby: rubyState{hide: outer.ruby.hide}, contentOnly: outer.contentOnly, disableAll: true, work: outer.work,
 		prefix: outer.prefix, indent: outer.indent, level: outer.level, listDepth: outer.listDepth, inline: outer.inline,
 	}
 	if len(trimLeftSpace(outer.runs)) > 0 {
@@ -613,10 +625,15 @@ func (rd *renderer) flushOutside() {
 
 // openEffect は要素の開始に伴う改行や区切りを出力する。終了時の処理も必要なら true を返す。
 func (f *fallback) openEffect(rd *renderer, tag atom.Atom) bool {
-	if rd.pre > 0 {
-		return false
-	}
 	switch {
+	case tag == atom.Ruby:
+		rd.beginRuby()
+		return true
+	case isRubyNote(tag) && len(rd.ruby.marks) > 0:
+		rd.beginNote(tag)
+		return true
+	case rd.pre > 0:
+		return false
 	case tag == atom.Table:
 		// 表の前に移す文字が後から来ることがあるので、改行などは closeTable で出力する
 	case tag == atom.Tr:
@@ -678,6 +695,10 @@ func (f *fallback) closeEffect(e fallbackEntry) {
 	}
 	rd := f.use(e.out)
 	switch {
+	case e.tag == atom.Ruby:
+		rd.endRuby()
+	case isRubyNote(e.tag):
+		rd.endNote(e.tag)
 	case e.tag == atom.Tr:
 		rd.inline--
 		f.rowCells = f.rowCells[:len(f.rowCells)-1]
@@ -745,7 +766,8 @@ func isTablePart(a atom.Atom) bool {
 // hasImpliedEnd は、終了タグを省略でき、</form> で一緒に閉じる要素なら true を返す。
 func hasImpliedEnd(a atom.Atom) bool {
 	switch a {
-	case atom.Dd, atom.Dt, atom.Li, atom.Option, atom.Optgroup, atom.P:
+	case atom.Dd, atom.Dt, atom.Li, atom.Option, atom.Optgroup, atom.P,
+		atom.Rb, atom.Rp, atom.Rt, atom.Rtc:
 		return true
 	}
 	return false

@@ -165,7 +165,7 @@ func (a *App) render(res *Result, width int, values core.FormValues) (*core.Page
 
 // renderOptions は今の設定での描画の条件を返す。
 func (a *App) renderOptions(contentOnly bool, width int, values core.FormValues) core.RenderOptions {
-	return core.RenderOptions{ContentOnly: contentOnly, Images: a.imagesEnabled() || a.imageShow, ImageNumbers: a.imageShow, WrapPre: a.wrapPre, Width: width, Values: values}
+	return core.RenderOptions{ContentOnly: contentOnly, Images: a.imagesEnabled() || a.imageShow, ImageNumbers: a.imageShow, WrapPre: a.wrapPre, HideRuby: a.hideRuby, Width: width, Values: values}
 }
 
 // resetImages は画像の取得をやめ、届いた画像を端末に送ったものも含めて捨てる。

@@ -1442,6 +1442,11 @@ var messages = map[string][3]string{
 		"请为 cursor_mode 填写 true 或 false",
 		"cursor_mode 값은 true 또는 false로 쓰세요",
 	},
+	"show_ruby の値は true か false を書いてください": {
+		"Write true or false for show_ruby",
+		"请为 show_ruby 填写 true 或 false",
+		"show_ruby 값은 true 또는 false로 쓰세요",
+	},
 	"設定ファイルの [search] を読み取れません。検索先は \"https://example.com/?q=%s\" のように書いてください": {
 		"Cannot read [search] in the configuration file. Write a search URL like \"https://example.com/?q=%s\"",
 		"无法读取配置文件中的 [search]。请按 \"https://example.com/?q=%s\" 的形式填写搜索网址",
